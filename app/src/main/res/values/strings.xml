@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">InstaDM</string>
+    <string name="app_name">InstaDMX</string>
     <string name="chat_back">Back</string>
     <string name="chat_today">Today</string>
     <string name="chat_yesterday">Yesterday</string>
@@ -80,7 +80,7 @@
     <string name="camera_use_video">Use video</string>
     <string name="camera_capture_failed">Couldn\'t capture media.</string>
     <string name="camera_permission_title">Allow camera access</string>
-    <string name="camera_permission_body">InstaDM needs camera access to take photos and videos.</string>
+    <string name="camera_permission_body">InstaDMX needs camera access to take photos and videos.</string>
     <string name="camera_permission_allow">Allow camera</string>
     <string name="camera_permission_settings">Open settings</string>
     <string name="picker_title">Photos and videos</string>
@@ -312,7 +312,7 @@
     <string name="inbox_login">Log in</string>
     <string name="login_title">Log in to Instagram</string>
     <string name="login_validating">Signing in…</string>
-    <string name="login_footer">Your password is entered only on Instagram. InstaDM stores only the session cookies.</string>
+    <string name="login_footer">Your password is entered only on Instagram. InstaDMX stores only the session cookies.</string>
     <string name="login_error">Couldn\'t sign in. Check your connection and try again.</string>
     <string name="login_reload">Reload</string>
     <string name="login_retry">Try again</string>
@@ -331,7 +331,7 @@
     <string name="notification_action_like">Like</string>
     <string name="notification_action_reply">Reply</string>
     <string name="notification_channel_playback">Voice playback</string>
-    <string name="notification_channel_playback_description">Shows the voice note that keeps playing while InstaDM is out of sight.</string>
+    <string name="notification_channel_playback_description">Shows the voice note that keeps playing while InstaDMX is out of sight.</string>
     <string name="voice_playback_notification">Playing voice message</string>
     <string name="music_playback_notification">Song preview playing</string>
     <string name="notification_group_chat">Group chat</string>
@@ -339,7 +339,7 @@
     <string name="banner_dismiss">Dismiss</string>
     <string name="settings_section_updates">Updates</string>
     <string name="settings_auto_check_updates">Check for updates automatically</string>
-    <string name="settings_auto_check_updates_supporting">Once a day while InstaDM is open.</string>
+    <string name="settings_auto_check_updates_supporting">Once a day while InstaDMX is open.</string>
     <string name="settings_check_updates">Check for updates</string>
     <string name="settings_check_updates_supporting">Version %1$s · %2$s</string>
     <string name="settings_check_updates_action">Check</string>
@@ -351,9 +351,23 @@
     <string name="updates_check_failed">Couldn\'t check for updates.</string>
     <string name="updates_install_failed">Couldn\'t install the update.</string>
     <string name="updates_unsupported">This build can\'t update itself.</string>
-    <string name="updates_dialog_title">InstaDM %1$s</string>
+    <string name="updates_dialog_title">InstaDMX %1$s</string>
     <string name="updates_dialog_size">Download · %1$s MB</string>
     <string name="updates_dialog_install">Download and install</string>
-    <string name="updates_dialog_permission">Allow InstaDM to install unknown apps, then come back here.</string>
+    <string name="updates_dialog_permission">Allow InstaDMX to install unknown apps, then come back here.</string>
     <string name="updates_dialog_permission_action">Allow installs</string>
+    <string name="idmx_section">InstaDMX customization</string>
+    <string name="idmx_profile_export">Export appearance</string>
+    <string name="idmx_profile_export_hint">Save theme preferences without account or privacy settings.</string>
+    <string name="idmx_profile_import">Import appearance</string>
+    <string name="idmx_profile_import_hint">Restore a compatible appearance profile.</string>
+    <string name="idmx_profile_reset">Reset appearance</string>
+    <string name="idmx_profile_reset_hint">Restore default theme and dynamic colors.</string>
+    <string name="idmx_profile_saved">Appearance profile saved.</string>
+    <string name="idmx_profile_loaded">Appearance profile applied.</string>
+    <string name="idmx_profile_error">Could not read or write this appearance profile.</string>
+    <string name="idmx_build_info">InstaDMX %1$s · Upstream %2$s</string>
+    <string name="idmx_unknown_upstream">Unknown</string>
+    <string name="idmx_capabilities">Appearance profiles available. Media behavior unchanged from upstream.</string>
+    <color name="instadmx_icon_background">#5140A5</color>
 </resources>

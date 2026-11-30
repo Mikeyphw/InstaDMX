@@ -86,6 +86,6 @@ class BaselineProfileGenerator {
 
         fun targetPackageName(): String =
             InstrumentationRegistry.getArguments().getString("targetAppId")
-                ?: "com.goldrift.instadm"
+                ?: "io.github.mikeyphw.instadmx"
     }
 }

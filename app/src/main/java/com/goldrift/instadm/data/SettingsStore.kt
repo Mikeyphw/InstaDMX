@@ -25,6 +25,8 @@ class SettingsStore(
 
     fun setDynamicColor(value: Boolean) = update { it.copy(dynamicColor = value) }
 
+    fun setAppearanceProfile(profile: AppearanceProfile) = update { it.withAppearanceProfile(profile) }
+
     fun setDoubleTapEmoji(value: String) =
         update { it.copy(doubleTapEmoji = normalizeDoubleTapEmoji(value)) }
 

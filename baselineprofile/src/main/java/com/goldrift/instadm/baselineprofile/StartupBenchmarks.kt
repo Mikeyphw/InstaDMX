@@ -28,7 +28,7 @@ class StartupBenchmarks {
     private fun benchmark(compilationMode: CompilationMode) {
         rule.measureRepeated(
             packageName = InstrumentationRegistry.getArguments().getString("targetAppId")
-                ?: "com.goldrift.instadm",
+                ?: "io.github.mikeyphw.instadmx",
             metrics = listOf(StartupTimingMetric()),
             compilationMode = compilationMode,
             startupMode = StartupMode.COLD,

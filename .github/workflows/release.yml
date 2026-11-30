@@ -1,13 +1,13 @@
-name: Release
+name: InstaDMX Release
 
 on:
   push:
     tags:
-      - "v*"
+      - "instadmx-v*"
   workflow_dispatch:
     inputs:
       version:
-        description: "Version for a signed dry run (MAJOR.MINOR.PATCH)"
+        description: "Version for a signed dry run (MAJOR.MINOR.PATCH-x.REVISION)"
         required: true
         type: string
       publish:
@@ -30,13 +30,18 @@ env:
 
 jobs:
   release:
+    if: github.repository == 'Mikeyphw/InstaDMX'
     runs-on: ubuntu-latest
+    environment: instadmx-release
     timeout-minutes: 60
     steps:
       - name: Check out
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
+
+      - name: Verify release source
+        run: git fetch origin main && git merge-base --is-ancestor HEAD origin/main
 
       - name: Set up JDK 25
         uses: actions/setup-java@v4
@@ -48,32 +53,14 @@ jobs:
         id: version
         env:
           INPUT_VERSION: ${{ inputs.version }}
-        run: |
-          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
-            version="${GITHUB_REF_NAME#v}"
-            tag="${GITHUB_REF_NAME}"
-          else
-            version="${INPUT_VERSION}"
-            tag="v${version}"
-          fi
-          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "::error::version must be MAJOR.MINOR.PATCH, got '$version'"
-            exit 1
-          fi
-          IFS=. read -r major minor patch <<< "$version"
-          code=$((10#$major * 10000 + 10#$minor * 100 + 10#$patch))
-          {
-            echo "version=$version"
-            echo "version_code=$code"
-            echo "tag=$tag"
-          } >> "$GITHUB_OUTPUT"
+        run: python3 -B scripts/instadmx_release.py version
 
       - name: Configure signing
         env:
-          KEYSTORE_BASE64: ${{ secrets.INSTADM_KEYSTORE_BASE64 }}
-          KEYSTORE_PASSWORD: ${{ secrets.INSTADM_KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.INSTADM_KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.INSTADM_KEY_PASSWORD }}
+          KEYSTORE_BASE64: ${{ secrets.INSTADMX_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.INSTADMX_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.INSTADMX_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.INSTADMX_KEY_PASSWORD }}
         run: |
           missing=0
           for name in KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
@@ -162,98 +149,21 @@ jobs:
         env:
           VERSION: ${{ steps.version.outputs.version }}
           VERSION_CODE: ${{ steps.version.outputs.version_code }}
-        run: |
-          set -euo pipefail
-          apksigner="${ANDROID_HOME}/build-tools/${BUILD_TOOLS}/apksigner"
-          zipalign="${ANDROID_HOME}/build-tools/${BUILD_TOOLS}/zipalign"
-          aapt2="${ANDROID_HOME}/build-tools/${BUILD_TOOLS}/aapt2"
-          count=0
-          for abi in arm64-v8a armeabi-v7a x86_64 x86; do
-            apk="build/dist/instadm-${VERSION}-${abi}.apk"
-            if [[ ! -f "$apk" ]]; then
-              echo "::error::missing $apk"
-              exit 1
-            fi
-            "$apksigner" verify --min-sdk-version 24 "$apk" >/dev/null
-            "$zipalign" -c -P 16 -v 4 "$apk" >/dev/null
-            "$aapt2" dump badging "$apk" | grep -q "versionCode='${VERSION_CODE}'"
-            "$aapt2" dump badging "$apk" | grep -q "versionName='${VERSION}'"
-            "$aapt2" dump badging "$apk" | grep -q "native-code: '${abi}'"
-            count=$((count + 1))
-          done
-          test "$count" -eq 4
-          (cd build/dist && sha256sum -c SHA256SUMS >/dev/null)
+        run: python3 -B scripts/instadmx_release.py verify
 
       - name: Upload dry-run artifacts
         if: github.ref_type != 'tag' && inputs.publish != true
         uses: actions/upload-artifact@v4
         with:
-          name: instadm-${{ steps.version.outputs.version }}
+          name: instadmx-${{ steps.version.outputs.version }}
           path: build/dist/*
           if-no-files-found: error
 
-      - name: Publish GitHub Release
-        if: github.ref_type == 'tag' || inputs.publish == true
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ steps.version.outputs.tag }}
-        run: |
-          set -euo pipefail
-          git fetch -q --force origin "+refs/tags/${TAG}:refs/tags/${TAG}" 2>/dev/null || true
-          notes=(--generate-notes)
-          if [[ "$(git cat-file -t "refs/tags/${TAG}" 2>/dev/null || true)" == "tag" ]]; then
-            notes=(--notes-from-tag)
-          fi
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" build/dist/* --clobber
-            exit 0
-          fi
-          if [[ "${GITHUB_REF_TYPE}" == "tag" ]] ||
-             gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${TAG}" >/dev/null 2>&1; then
-            gh release create "$TAG" build/dist/* \
-              --title "InstaDM ${TAG}" \
-              "${notes[@]}"
-          else
-            gh release create "$TAG" build/dist/* \
-              --title "InstaDM ${TAG}" \
-              "${notes[@]}" \
-              --target "$GITHUB_SHA"
-          fi
-
-      - name: Publish update manifest
+      - name: Publish complete immutable release
         if: github.ref_type == 'tag' || inputs.publish == true
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.version.outputs.tag }}
           VERSION: ${{ steps.version.outputs.version }}
           VERSION_CODE: ${{ steps.version.outputs.version_code }}
-        run: |
-          set -euo pipefail
-          notes=""
-          if [[ "$(git cat-file -t "refs/tags/${TAG}" 2>/dev/null || true)" == "tag" ]]; then
-            notes="$(git tag -l --format='%(contents)' "$TAG")"
-          fi
-          apks='{}'
-          for abi in arm64-v8a armeabi-v7a x86_64 x86; do
-            apk="build/dist/instadm-${VERSION}-${abi}.apk"
-            if [[ ! -f "$apk" ]]; then
-              echo "::error::missing $apk"
-              exit 1
-            fi
-            apks="$(jq -c \
-              --arg abi "$abi" \
-              --arg url "https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/instadm-${VERSION}-${abi}.apk" \
-              --arg size "$(stat -c %s "$apk")" \
-              --arg sha256 "$(sha256sum "$apk" | cut -d' ' -f1)" \
-              --argjson apks "$apks" \
-              '$apks + {($abi): {url: $url, size: ($size | tonumber), sha256: $sha256}}' <<< '{}')"
-          done
-          jq -n \
-            --arg version "$VERSION" \
-            --argjson versionCode "$VERSION_CODE" \
-            --arg notes "$notes" \
-            --argjson apks "$apks" \
-            '{version: $version, versionCode: $versionCode, notes: $notes, apks: $apks}' \
-            > build/dist/latest.json
-          # Uploaded last, so the manifest never advertises an APK that is not there yet.
-          gh release upload "$TAG" build/dist/latest.json --clobber
+        run: python3 -B scripts/instadmx_release.py publish

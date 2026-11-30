@@ -3,8 +3,8 @@ set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
-if [[ -n "${VERSION:-}" && ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-  echo "error: VERSION must be MAJOR.MINOR.PATCH, got '$VERSION'" >&2
+if [[ -n "${VERSION:-}" && ! "$VERSION" =~ ^[0-9]+\.[0-9]{1,2}\.[0-9]{1,2}-x\.[0-9]{1,2}$ ]]; then
+  echo "error: VERSION must be MAJOR.MINOR.PATCH-x.REVISION, got '$VERSION'" >&2
   exit 1
 fi
 
@@ -27,7 +27,7 @@ if [[ -n "${VERSION:-}" ]]; then
     name="${name#app-}"
     name="${name%-release-unsigned.apk}"
     name="${name%-release.apk}"
-    cp "$apk" "$dist/instadm-${VERSION}-${name}.apk"
+    cp "$apk" "$dist/instadmx-${VERSION}-${name}.apk"
   done
   apk_count="$(find "$dist" -maxdepth 1 -type f -name '*.apk' | wc -l)"
   if [[ "$apk_count" -ne 4 ]]; then

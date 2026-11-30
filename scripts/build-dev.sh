@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds a release-parity, side-by-side dev APK (com.goldrift.instadm.dev) for a
+# Builds a release-parity, side-by-side dev APK (io.github.mikeyphw.instadmx.dev) for a
 # single ABI, signed with the local debug keystore. Optional --serve hosts the
 # APK over LAN with a terminal QR code; --install pushes it over adb.
 set -euo pipefail
@@ -16,7 +16,7 @@ usage() {
   cat <<'EOF'
 Usage: scripts/build-dev.sh [options]
 
-Builds a signed, R8-optimized side-by-side APK (com.goldrift.instadm.dev) for a
+Builds a signed, R8-optimized side-by-side APK (io.github.mikeyphw.instadmx.dev) for a
 single ABI (default: arm64-v8a) without needing the release keystore.
 
 Options:
@@ -162,7 +162,7 @@ if [[ "$install_adb" -eq 1 ]]; then
   echo
   echo "Installing on connected device..."
   "$adb_bin" install -r "$out_apk"
-  "$adb_bin" shell am start -n com.goldrift.instadm.dev/com.goldrift.instadm.MainActivity >/dev/null
+  "$adb_bin" shell am start -n io.github.mikeyphw.instadmx.dev/com.goldrift.instadm.MainActivity >/dev/null
 fi
 
 if [[ "$serve" -eq 1 ]]; then

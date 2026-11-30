@@ -1,0 +1,132 @@
+import json
+import pathlib
+import unittest
+import xml.etree.ElementTree as ET
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+
+class ForkContractTests(unittest.TestCase):
+    def test_existing_build_scripts_remain_executable(self):
+        for name in ("scripts/build-dev.sh", "scripts/build-release.sh"):
+            self.assertEqual((ROOT / name).stat().st_mode & 0o777, 0o755, name)
+    def test_independent_app_identity(self):
+        self.assertIn('applicationId = "io.github.mikeyphw.instadmx"', (ROOT / 'app/build.gradle.kts').read_text())
+        self.assertEqual(ET.parse(ROOT / 'app/src/main/res/values/strings.xml').find("string[@name='app_name']").text, 'InstaDMX')
+        source = ROOT / 'app/src/main/java/com/goldrift/instadm/update'
+        self.assertIn('https://github.com/Mikeyphw/InstaDMX/releases/latest/download/latest.json', (source / 'UpdateManifest.kt').read_text())
+        self.assertIn('context.packageName == "io.github.mikeyphw.instadmx"', (source / 'UpdateManager.kt').read_text())
+    def test_release_is_not_triggered_by_upstream_tags(self):
+        text = (ROOT / '.github/workflows/release.yml').read_text()
+        self.assertIn('instadmx-v*', text)
+        self.assertNotIn('"v*"', text)
+        self.assertIn("github.repository == 'Mikeyphw/InstaDMX'", text)
+    def test_source_provenance(self):
+        p = json.loads((ROOT / 'config/instadmx-assets/instadmx-upstream.json').read_text())
+        self.assertEqual(p['repository'], 'GoldRift/InstaDM')
+        self.assertRegex(p['commit'], '^[0-9a-f]{40}$')
+        self.assertRegex(p['tree'], '^[0-9a-f]{40}$')
+
+
+import importlib.util
+import pathlib
+import tempfile
+import unittest
+
+spec = importlib.util.spec_from_file_location('release', pathlib.Path(__file__).resolve().parents[1] / 'scripts/instadmx_release.py')
+release = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(release)
+
+class ReleaseTests(unittest.TestCase):
+    def test_version_codes_monotonic_and_strict(self):
+        self.assertEqual(release.version_code('1.15.0-x.1'),1150001)
+        self.assertLess(release.version_code('1.15.0-x.99'),release.version_code('1.15.1-x.1'))
+        self.assertLess(release.version_code('1.99.99-x.99'),release.version_code('2.0.0-x.1'))
+        for bad in ('1.15.0','1.15.0-x.0','1.100.0-x.1','1.15.0-x.100','01.15.0-x.1','9999.0.0-x.1','1.0.0-x.1\n'):
+            with self.assertRaises(ValueError): release.version_code(bad)
+    def test_manifest_requires_exact_four_files_and_digests(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path=pathlib.Path(directory)
+            version='1.15.0-x.1'
+            for abi in release.ABIS: (path/f'instadmx-{version}-{abi}.apk').write_bytes(b'abc')
+            data=release.manifest(path,version,1150001)
+            self.assertEqual(set(data['apks']),set(release.ABIS))
+            self.assertEqual(data['apks']['arm64-v8a']['sha256'],'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad')
+            (path/'foreign.apk').write_bytes(b'abc')
+            with self.assertRaisesRegex(ValueError,'inventory'): release.manifest(path,version,1150001)
+            (path/'foreign.apk').unlink()
+            (path/f'instadmx-{version}-x86.apk').unlink()
+            with self.assertRaisesRegex(ValueError,'Missing'): release.manifest(path,version,1150001)
+
+
+import subprocess
+from unittest.mock import patch
+spec = importlib.util.spec_from_file_location('sync', ROOT / 'scripts/instadmx_sync.py')
+sync = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(sync)
+
+class MergeTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.repo = pathlib.Path(self.tmp.name)
+        self.git('init', '-q', '-b', 'main')
+        self.git('config', 'user.email', 'fixture@example.invalid')
+        self.git('config', 'user.name', 'Fixture')
+        self.commit('common.txt', 'base', 'base')
+        self.root = self.git('rev-parse', 'HEAD')
+        self.git('branch', 'upstream')
+    def tearDown(self):
+        self.tmp.cleanup()
+    def git(self, *args):
+        return subprocess.run(['git', *args], cwd=self.repo, check=True, text=True, capture_output=True).stdout.strip()
+    def commit(self, file, content, message):
+        (self.repo / file).write_text(content)
+        self.git('add', file)
+        self.git('commit', '-qm', message)
+        return self.git('rev-parse', 'HEAD')
+    def split(self, conflict=False):
+        base = self.commit('common.txt' if conflict else 'fork.txt', 'fork', 'fork')
+        self.git('checkout', '-q', 'upstream')
+        upstream = self.commit('common.txt' if conflict else 'upstream.txt', 'upstream', 'upstream')
+        self.git('checkout', '-q', 'main')
+        return base, upstream
+    def test_merge_retains_both_parents_and_contents(self):
+        base, upstream = self.split()
+        post = sync.prepare_merge(self.repo, base, upstream, 'v1.16.0')
+        self.assertEqual(self.git('show','-s','--format=%P',post).split(), [base, upstream])
+        self.assertEqual((self.repo/'fork.txt').read_text(),'fork')
+        self.assertEqual((self.repo/'upstream.txt').read_text(),'upstream')
+        self.assertIsNone(sync.prepare_merge(self.repo, post, upstream, 'v1.16.0'))
+    def test_conflict_aborts_cleanly(self):
+        base, upstream = self.split(conflict=True)
+        with self.assertRaisesRegex(sync.SyncError,'conflict'):
+            sync.prepare_merge(self.repo,base,upstream,'v1.16.0')
+        self.assertEqual(self.git('rev-parse','HEAD'),base)
+        self.assertEqual(self.git('status','--porcelain'),'')
+    def test_dirty_base_refused(self):
+        base, upstream = self.split()
+        (self.repo/'dirty').write_text('untracked')
+        with self.assertRaisesRegex(sync.SyncError,'clean'):
+            sync.prepare_merge(self.repo,base,upstream,'v1.16.0')
+    def test_wrong_base_refused(self):
+        base, upstream = self.split()
+        with self.assertRaisesRegex(sync.SyncError,'pinned base'):
+            sync.prepare_merge(self.repo,self.root,upstream,'v1.16.0')
+
+class AutoMergeTests(unittest.TestCase):
+    def test_requires_strict_ci_protection(self):
+        for protection in ({"strict": False, "contexts": ["InstaDMX required CI"]}, {"strict": True, "contexts": ["Other"]}):
+            with patch.object(sync, "gh", side_effect=[json.dumps({"allow_auto_merge": True}), json.dumps(protection)]) as gh:
+                sync.maybe_enable_auto_merge(ROOT, 1, "a"*40)
+                self.assertEqual(gh.call_count, 2)
+    def test_stale_head_is_refused(self):
+        with patch.object(sync, "gh", side_effect=[json.dumps({"allow_auto_merge": True}), json.dumps({"strict": True, "contexts": ["InstaDMX required CI"]}), json.dumps({"headRefOid": "b"*40, "baseRefName": "main", "state": "OPEN"})]) as gh:
+            with self.assertRaisesRegex(sync.SyncError, "identity changed"):
+                sync.maybe_enable_auto_merge(ROOT, 1, "a"*40)
+            self.assertEqual(gh.call_count, 3)
+    def test_protected_exact_pr_enables_auto_merge(self):
+        with patch.object(sync, "gh", side_effect=[json.dumps({"allow_auto_merge": True}), json.dumps({"strict": True, "contexts": ["InstaDMX required CI"]}), json.dumps({"headRefOid": "a"*40, "baseRefName": "main", "state": "OPEN", "autoMergeRequest": None}), "ok"]) as gh:
+            sync.maybe_enable_auto_merge(ROOT, 1, "a"*40)
+            self.assertEqual(gh.call_args.args[-2:], ("--match-head-commit", "a"*40))
+
+if __name__ == "__main__":
+    unittest.main()

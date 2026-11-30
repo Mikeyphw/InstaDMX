@@ -18,7 +18,7 @@ data class UpdateManifest(
 
     companion object {
         const val URL =
-            "https://github.com/GoldRift/InstaDM/releases/latest/download/latest.json"
+            "https://github.com/Mikeyphw/InstaDMX/releases/latest/download/latest.json"
 
         private val SHA256 = Regex("[0-9a-fA-F]{64}")
 

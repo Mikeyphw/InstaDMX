@@ -1,4 +1,6 @@
-# InstaDM
+# InstaDMX
+
+InstaDMX is an independent AGPL-3.0 fork of [GoldRift/InstaDM](https://github.com/GoldRift/InstaDM). It retains upstream attribution and protocol behavior. Install the fork from [its own releases](https://github.com/Mikeyphw/InstaDMX/releases), not upstream APKs. The following original documentation and screenshots describe upstream; see [the fork roadmap](docs/roadmaps/instadmx.md) for differences.
 
 An Android Instagram Direct client with a Go protocol core.
 
@@ -237,7 +239,7 @@ The APK lands in `app/build/outputs/apk/debug/app-debug.apk`. The debug APK is a
 single universal build with all four gomobile ABIs and is about 93 MB.
 
 To test a release-optimized build on a phone alongside an installed release, use
-the `dev` build type (`com.goldrift.instadm.dev`, labeled **InstaDM Dev**). It
+the `dev` build type (`io.github.mikeyphw.instadmx.dev`, labeled **InstaDMX Dev**). It
 uses R8 shrinking like `release` and signs with your local debug keystore, so it
 never replaces `com.goldrift.instadm` or needs the release keystore. Select the
 `dev` build variant in Android Studio and press Run, or build a single-ABI
