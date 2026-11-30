@@ -969,6 +969,7 @@ fun ChatScreen(
         finished = voicePlayer.finished,
     )
     var showPinnedSheet by remember(conversation.id) { mutableStateOf(false) }
+    var showMediaSheet by remember(conversation.id) { mutableStateOf(false) }
     var showGroupMembersSheet by remember(conversation.id) { mutableStateOf(false) }
     var replacePinMessageId by remember(conversation.id) { mutableStateOf<String?>(null) }
     val showGroupMembersAction = conversation.canManageMembership()
@@ -986,6 +987,8 @@ fun ChatScreen(
                     pinnedCount = conversation.pinnedMessages.size,
                     showPinsAction = attachmentsEnabled,
                     onShowPins = { showPinnedSheet = true },
+                    showMediaAction = attachmentsEnabled,
+                    onShowMedia = { showMediaSheet = true },
                     showGroupMembersAction = showGroupMembersAction,
                     onShowGroupMembers = { showGroupMembersSheet = true },
                     onBack = onBack,
@@ -1438,6 +1441,24 @@ fun ChatScreen(
         )
     }
 
+    if (showMediaSheet) {
+        ConversationMediaSheet(
+            conversation = conversation,
+            viewerName = viewerName,
+            loadMedia = onLoadMedia,
+            onLoadOlder = if (conversation.olderError) onRetryOlder else onLoadOlder,
+            onOpenMedia = { entry ->
+                val request = buildChatMediaViewerRequest(
+                    conversation.id, messages, entry.message.id, entry.media,
+                    viewerName, conversation.contact.name,
+                )
+                showMediaSheet = false
+                if (onOpenMediaViewer != null) onOpenMediaViewer(request) else fallbackViewerRequest = request
+            },
+            onDismiss = { showMediaSheet = false },
+        )
+    }
+
     if (showPinnedSheet) {
         PinnedMessagesSheet(
             pinnedMessages = conversation.pinnedMessages,
@@ -1487,6 +1508,8 @@ private fun ChatTopSection(
     pinnedCount: Int = 0,
     showPinsAction: Boolean = true,
     onShowPins: () -> Unit = {},
+    showMediaAction: Boolean = false,
+    onShowMedia: () -> Unit = {},
     showGroupMembersAction: Boolean = false,
     onShowGroupMembers: () -> Unit = {},
     onBack: () -> Unit,
@@ -1594,6 +1617,11 @@ private fun ChatTopSection(
                 }
             },
             actions = {
+                if (showMediaAction) {
+                    IconButton(onClick = onShowMedia, shapes = IconButtonDefaults.shapes()) {
+                        Icon(Icons.Rounded.Image, contentDescription = stringResource(R.string.instadmx_gallery_title))
+                    }
+                }
                 var lastPinnedCount by remember { mutableIntStateOf(pinnedCount.coerceAtLeast(1)) }
                 if (pinnedCount > 0 && pinnedCount != lastPinnedCount) {
                     SideEffect { lastPinnedCount = pinnedCount }

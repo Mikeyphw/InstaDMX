@@ -52,17 +52,25 @@ data class MessageMedia(
     val isAudio: Boolean
         get() = type == "audio"
 
+    internal val exportCategory: ExportCategory?
+        get() = exportCategory(
+            type = type,
+            restricted = viewOnce,
+            hasSource = localPath.isNotBlank() || url.isNotBlank() || fallbackUrl.isNotBlank() ||
+                (isReel && targetId.isNotBlank()),
+        )
+
     /** Instagram's store, cutout, avatar, AI, and animated stickers. */
     val isSticker: Boolean
         get() = type == "sticker"
 
     /** Playable voice note: audio with a local file or a downloadable URL. */
     val isVoiceNote: Boolean
-        get() = isAudio && (localPath.isNotBlank() || fullUrl.isNotBlank())
+        get() = !viewOnce && isAudio && (localPath.isNotBlank() || fullUrl.isNotBlank())
 
     /** A music share: artwork plus a 30s preview, never a full track. */
     val isMusic: Boolean
-        get() = type == "music"
+        get() = !viewOnce && type == "music"
 
     /** The playable 30s preview of a music share; blank when Instagram sent only artwork. */
     val musicAudioUrl: String
@@ -70,15 +78,15 @@ data class MessageMedia(
 
     /** A native reel share with a preview and a resolvable media ID. */
     val isReel: Boolean
-        get() = type == "reel"
+        get() = !viewOnce && type == "reel"
 
     /** A post, story, or external XMA share rendered as a link card. */
     val isLink: Boolean
-        get() = type == "link"
+        get() = !viewOnce && type == "link"
 
     /** A live-location XMA share, whose URL is an `instagram://` deep link. */
     val isLiveLocation: Boolean
-        get() = type == "link" && parseLiveLocation(url.ifBlank { targetUrl }) != null
+        get() = !viewOnce && type == "link" && parseLiveLocation(url.ifBlank { targetUrl }) != null
 
     val isVideo: Boolean
         get() = when (type) {
@@ -95,7 +103,7 @@ data class MessageMedia(
         get() = !viewOnce && (isVideo || type in VISUAL_TYPES)
 
     val thumbnailUrl: String
-        get() = previewUrl.ifBlank {
+        get() = if (viewOnce) "" else previewUrl.ifBlank {
             previewFallbackUrl.ifBlank {
                 // Video URLs cannot be decoded as images, a link's URL is an
                 // HTML page, and a music URL is the preview mp4; show the card
@@ -105,7 +113,7 @@ data class MessageMedia(
         }
 
     val fullUrl: String
-        get() = url.ifBlank {
+        get() = if (viewOnce) "" else url.ifBlank {
             fallbackUrl.ifBlank { previewUrl.ifBlank { previewFallbackUrl } }
         }
 
@@ -115,6 +123,7 @@ data class MessageMedia(
      */
     val stickerUrl: String
         get() {
+            if (viewOnce) return ""
             if (url.isNotBlank() && !url.isVideoUrl()) return url
             if (fallbackUrl.isNotBlank() && !fallbackUrl.isVideoUrl()) return fallbackUrl
             return thumbnailUrl
@@ -126,6 +135,7 @@ data class MessageMedia(
      */
     val shareUrl: String
         get() = when {
+            viewOnce -> ""
             targetUrl.isNotBlank() -> targetUrl
             isLink -> url.ifBlank { fallbackUrl }
             isReel && shortcode.isNotBlank() -> "$INSTAGRAM_REEL_URL$shortcode/"
@@ -194,11 +204,13 @@ fun parseMedia(json: JSONArray?): List<MessageMedia> {
         val previewUrl = item.optString("preview_url")
         val previewFallbackUrl = item.optString("preview_fallback_url")
         val viewOnce = item.optBoolean("view_once")
-        // View-once media has no URL on purpose; keep it so the bubble can
-        // point at the official app instead of rendering an empty attachment.
-        // A reel can also arrive without a preview; keep it so the play card
+        if (viewOnce) {
+            result += MessageMedia(type = type, url = "", partIndex = index, viewOnce = true, viewMode = item.optString("view_mode"))
+            continue
+        }
+        // A reel can arrive without a preview; keep it so the play card
         // and the media-ID download still work.
-        if (type != "reel" && !viewOnce && url.isBlank() && fallbackUrl.isBlank() &&
+        if (type != "reel" && url.isBlank() && fallbackUrl.isBlank() &&
             previewUrl.isBlank() && previewFallbackUrl.isBlank()
         ) {
             continue
@@ -214,7 +226,6 @@ fun parseMedia(json: JSONArray?): List<MessageMedia> {
             durationMs = item.optInt("duration_ms"),
             partIndex = index,
             waveform = parseWaveform(item.optJSONArray("waveform")),
-            viewOnce = viewOnce,
             viewMode = item.optString("view_mode"),
             targetId = item.optString("target_id"),
             shortcode = item.optString("shortcode"),

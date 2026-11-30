@@ -39,6 +39,7 @@ internal fun buildChatMediaViewerRequest(
     selfSenderName: String,
     fallbackSenderName: String,
 ): MediaViewerRequest {
+    require(isViewableChatMedia(tappedMedia)) { "Media is not viewable in the gallery" }
     val items = buildList {
         for (message in messages) {
             if (!message.isServerMessage() || message.isReactionLog() || message.isAdminNotice()) {
@@ -267,6 +268,7 @@ internal fun encodeMediaViewerRequest(
 ): String {
     if (request.items.isEmpty()) return ""
     val limit = maxItems.coerceAtLeast(1)
+    if (request.items.any { !isViewableChatMedia(it.media) }) return ""
     val activeIndex = request.initialIndex.coerceIn(0, request.items.lastIndex)
     val startIndex = if (request.items.size <= limit) {
         0
@@ -319,6 +321,7 @@ internal fun decodeMediaViewerRequest(encoded: String): MediaViewerRequest? {
             val itemJson = itemsJson.optJSONObject(index) ?: continue
             val messageId = itemJson.optString("messageId")
             val type = itemJson.optString("type")
+            if (itemJson.optBoolean("viewOnce") || itemJson.optBoolean("view_once")) return@runCatching null
             if (messageId.isEmpty() || type.isEmpty()) continue
             items += MediaViewerItem(
                 messageId = messageId,
@@ -342,7 +345,7 @@ internal fun decodeMediaViewerRequest(encoded: String): MediaViewerRequest? {
                 timestamp = itemJson.optString("timestamp"),
             )
         }
-        if (items.isEmpty()) return@runCatching null
+        if (items.isEmpty() || items.any { !isViewableChatMedia(it.media) }) return@runCatching null
         MediaViewerRequest(
             threadId = root.optString("threadId"),
             items = items,

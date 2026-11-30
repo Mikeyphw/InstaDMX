@@ -376,6 +376,13 @@ internal object DemoData {
                     .put("view_mode", "viewed"),
             ),
         )
+        val replayable = message(
+            "demo_dev_replay",
+            dev,
+            now - 235 * MINUTE,
+            kind = "video",
+            media = listOf(JSONObject().put("type", "video").put("view_once", true).put("view_mode", "replayed")),
+        )
         val more = message(
             "demo_dev_6",
             viewer,
@@ -402,7 +409,7 @@ internal object DemoData {
             title = "Dev Patel",
             isGroup = false,
             participants = listOf(viewer, dev),
-            messages = listOf(shots, great, clip, vibe, once, more, song, here),
+            messages = listOf(shots, great, clip, vibe, once, replayable, more, song, here),
             viewerWatermarkMs = now,
             otherWatermarkMs = now,
         )

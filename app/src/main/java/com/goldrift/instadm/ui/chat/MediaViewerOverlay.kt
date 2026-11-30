@@ -62,11 +62,14 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material.icons.rounded.Replay5
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ButtonGroup
 import androidx.compose.material3.ContainedLoadingIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledIconToggleButton
@@ -155,6 +158,7 @@ import coil.compose.SubcomposeAsyncImage
 import coil.request.ImageRequest
 import com.goldrift.instadm.R
 import com.goldrift.instadm.data.MessageMedia
+import com.goldrift.instadm.data.exportFormat
 import com.goldrift.instadm.ui.components.segmentFrequentTick
 import com.goldrift.instadm.ui.components.segmentTick
 import com.goldrift.instadm.ui.components.thresholdActivated
@@ -240,6 +244,10 @@ private fun MediaViewerContent(
     onPageChanged: (Int) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    if (request.items.isEmpty() || request.items.any { !isViewableChatMedia(it.media) }) {
+        LaunchedEffect(request) { onDismiss() }
+        return
+    }
     val context = LocalContext.current
     val view = LocalView.current
     val density = LocalDensity.current
@@ -269,8 +277,6 @@ private fun MediaViewerContent(
         }
     }
 
-    if (request.items.isEmpty()) return
-
     val safeInitial = request.initialIndex.coerceIn(0, (request.items.size - 1).coerceAtLeast(0))
     // Key the pager state on the window shape so an oversized gallery sliced during
     // state restoration starts at the rebased initialIndex instead of the pre-slice index.
@@ -288,7 +294,10 @@ private fun MediaViewerContent(
     }
     val currentItem = request.items.getOrElse(pagerState.currentPage) { request.items.first() }
     val readyFiles = remember { mutableStateMapOf<String, File>() }
+    val loopOverrides = remember { mutableStateMapOf<String, Boolean>() }
+    val currentLoop = loopOverrides[currentItem.key] ?: (currentItem.media.isReel || currentItem.media.type == "gif")
     val currentReadyFile = readyFiles[currentItem.key]
+    val exporter = rememberMediaExporter(loadMedia)
 
     var chromeVisible by rememberSaveable { mutableStateOf(false) }
     var activePageZoomed by remember { mutableStateOf(false) }
@@ -484,6 +493,7 @@ private fun MediaViewerContent(
                     threadId = request.threadId,
                     messageId = item.messageId,
                     media = item.media,
+                    loopVideo = loopOverrides[item.key] ?: (item.media.isReel || item.media.type == "gif"),
                     isActivePage = isCurrentPage,
                     chromeVisible = chromeVisible,
                     chromeAlpha = combinedChromeAlpha,
@@ -525,6 +535,11 @@ private fun MediaViewerContent(
                 readyFile = currentReadyFile,
                 onClose = onDismiss,
                 onShare = { file -> shareMediaFile(context, file, currentItem.media) },
+                exportBusy = exporter.busy,
+                loopVideo = currentLoop,
+                onToggleLoop = { loopOverrides[currentItem.key] = !currentLoop },
+                onSave = { file -> exporter.choose(listOf(MediaExportRequest(request.threadId, currentItem.messageId, currentItem.media, file))) },
+                onOpenFile = { file -> shareMediaFile(context, file, currentItem.media, open = true) },
             )
         }
     }
@@ -539,6 +554,11 @@ private fun ViewerTopBar(
     readyFile: File?,
     onClose: () -> Unit,
     onShare: (File) -> Unit,
+    exportBusy: Boolean,
+    loopVideo: Boolean,
+    onToggleLoop: () -> Unit,
+    onSave: (File) -> Unit,
+    onOpenFile: (File) -> Unit,
 ) {
     val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
@@ -660,7 +680,34 @@ private fun ViewerTopBar(
                 }
             }
 
-            if (readyFile != null) {
+            if (readyFile != null && media.exportCategory != null) {
+                var expanded by remember(media) { mutableStateOf(false) }
+                Box {
+                    FilledTonalIconButton(
+                        onClick = { expanded = true },
+                        enabled = !exportBusy,
+                        shapes = topBarButtonShapes,
+                        modifier = Modifier.size(44.dp),
+                    ) {
+                        Icon(Icons.Rounded.MoreVert, contentDescription = stringResource(R.string.instadmx_media_actions))
+                    }
+                    DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                        DropdownMenuItem(text = { Text(stringResource(R.string.instadmx_export_save)) }, onClick = {
+                            expanded = false
+                            onSave(readyFile)
+                        })
+                        DropdownMenuItem(text = { Text(stringResource(R.string.instadmx_media_open_file)) }, onClick = {
+                            expanded = false
+                            onOpenFile(readyFile)
+                        })
+                        if (media.isVideo && media.type != "gif") {
+                            DropdownMenuItem(text = { Text(stringResource(if (loopVideo) R.string.instadmx_loop_off else R.string.instadmx_loop_on)) }, onClick = {
+                                expanded = false
+                                onToggleLoop()
+                            })
+                        }
+                    }
+                }
                 FilledTonalIconButton(
                     onClick = { onShare(readyFile) },
                     shapes = topBarButtonShapes,
@@ -686,6 +733,7 @@ private fun MediaViewerPage(
     threadId: String,
     messageId: String,
     media: MessageMedia,
+    loopVideo: Boolean,
     isActivePage: Boolean,
     chromeVisible: Boolean,
     chromeAlpha: Float,
@@ -763,6 +811,7 @@ private fun MediaViewerPage(
                     ExpressiveVideoPlayer(
                         file = current.file,
                         media = media,
+                        loopVideo = loopVideo,
                         isActivePage = isActivePage,
                         chromeVisible = chromeVisible,
                         chromeAlpha = chromeAlpha,
@@ -1031,6 +1080,7 @@ private fun ZoomableImagePage(
 private fun ExpressiveVideoPlayer(
     file: File,
     media: MessageMedia,
+    loopVideo: Boolean,
     isActivePage: Boolean,
     chromeVisible: Boolean,
     chromeAlpha: Float,
@@ -1043,7 +1093,7 @@ private fun ExpressiveVideoPlayer(
     val haptic = LocalHapticFeedback.current
     val motion = MaterialTheme.motionScheme
     val isGif = media.type == "gif"
-    val loop = isGif || media.isReel
+    val loop = isGif || loopVideo
 
     var preferSoftwareDecoder by rememberSaveable(file.absolutePath) { mutableStateOf(false) }
     var resumePositionMs by rememberSaveable(file.absolutePath) { mutableLongStateOf(0L) }
@@ -1068,6 +1118,10 @@ private fun ExpressiveVideoPlayer(
             playWhenReady = isActivePage && savedPlayWhenReady
             prepare()
         }
+    }
+
+    LaunchedEffect(exoPlayer, loop) {
+        exoPlayer.repeatMode = if (loop) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
     }
 
     var isBuffering by remember(exoPlayer) { mutableStateOf(true) }
@@ -1864,26 +1918,26 @@ private fun shareMediaFile(
     context: Context,
     file: File,
     media: MessageMedia,
+    open: Boolean = false,
 ) {
     runCatching {
+        val category = requireNotNull(media.exportCategory)
+        val format = requireNotNull(exportFormat(file.name, category))
         val uri = FileProvider.getUriForFile(
             context,
             "${context.packageName}.fileprovider",
             file,
         )
-        val mime = when {
-            media.isVideo -> "video/mp4"
-            media.isSticker -> "image/webp"
-            else -> "image/*"
-        }
-        val intent = Intent(Intent.ACTION_SEND).apply {
-            type = mime
+        val intent = if (open) Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, format.mime)
+        } else Intent(Intent.ACTION_SEND).apply {
+            type = format.mime
             putExtra(Intent.EXTRA_STREAM, uri)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        context.startActivity(
-            Intent.createChooser(intent, context.getString(R.string.media_viewer_share)),
-        )
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        context.startActivity(Intent.createChooser(intent, context.getString(
+            if (open) R.string.instadmx_media_open_file else R.string.media_viewer_share,
+        )))
     }.onFailure {
         Toast.makeText(context, R.string.media_viewer_share_error, Toast.LENGTH_SHORT).show()
     }

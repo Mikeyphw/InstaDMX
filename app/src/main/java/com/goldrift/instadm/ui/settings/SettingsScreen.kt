@@ -108,6 +108,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.goldrift.instadm.R
 import com.goldrift.instadm.data.AppSettings
+import com.goldrift.instadm.data.MediaCacheLimit
 import com.goldrift.instadm.data.ThemeMode
 import com.goldrift.instadm.ui.components.EmojiPickerDialog
 import com.goldrift.instadm.ui.components.confirm
@@ -139,6 +140,7 @@ fun SettingsScreen(
     onShowNotificationPreviewsChange: (Boolean) -> Unit,
     onVoiceBackgroundPlaybackChange: (Boolean) -> Unit,
     onAutoCheckUpdatesChange: (Boolean) -> Unit,
+    onMediaCacheLimitChange: (MediaCacheLimit) -> Unit,
     updateState: UpdateState,
     installedVersion: String,
     onCheckUpdates: () -> Unit,
@@ -150,6 +152,7 @@ fun SettingsScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
+    var chooseCacheLimit by remember { mutableStateOf(false) }
     val exportProfile = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
         if (uri != null) scope.launch {
             val profile = settings.appearanceProfile()
@@ -512,21 +515,55 @@ fun SettingsScreen(
                     SettingsSectionHeader(R.string.settings_section_storage)
                 }
                 item(key = "storage-group") {
-                    SettingActionRow(
-                        onClick = { confirmClearCache = true },
-                        icon = Icons.Rounded.DeleteSweep,
-                        label = stringResource(R.string.settings_clear_cache),
-                        supporting = stringResource(R.string.settings_clear_cache_supporting),
-                        shapes = ListItemDefaults.segmentedShapes(index = 0, count = 1),
-                        trailing = {
-                            SettingsTrailingPill(
-                                text = stringResource(R.string.settings_clear_cache_confirm),
-                            )
-                        },
-                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
+                        SettingActionRow(
+                            onClick = { chooseCacheLimit = true },
+                            icon = Icons.Rounded.DeleteSweep,
+                            label = stringResource(R.string.instadmx_cache_limit),
+                            supporting = stringResource(R.string.instadmx_cache_limit_hint),
+                            shapes = ListItemDefaults.segmentedShapes(index = 0, count = 2),
+                            trailing = { SettingsTrailingPill(stringResource(R.string.instadmx_cache_mib, settings.mediaCacheLimit.mebibytes)) },
+                        )
+                        SettingActionRow(
+                            onClick = { confirmClearCache = true },
+                            icon = Icons.Rounded.DeleteSweep,
+                            label = stringResource(R.string.settings_clear_cache),
+                            supporting = stringResource(R.string.settings_clear_cache_supporting),
+                            shapes = ListItemDefaults.segmentedShapes(index = 1, count = 2),
+                            trailing = {
+                                SettingsTrailingPill(
+                                    text = stringResource(R.string.settings_clear_cache_confirm),
+                                )
+                            },
+                        )
+                    }
                 }
             }
         }
+    }
+
+    if (chooseCacheLimit) {
+        AlertDialog(
+            onDismissRequest = { chooseCacheLimit = false },
+            title = { Text(stringResource(R.string.instadmx_cache_limit)) },
+            text = {
+                Column {
+                    MediaCacheLimit.entries.forEach { limit ->
+                        TextButton(onClick = {
+                            onMediaCacheLimitChange(limit)
+                            chooseCacheLimit = false
+                        }) {
+                            Text(stringResource(R.string.instadmx_cache_mib, limit.mebibytes))
+                            if (limit == settings.mediaCacheLimit) {
+                                Spacer(Modifier.width(8.dp))
+                                Icon(Icons.Rounded.Check, contentDescription = stringResource(R.string.instadmx_cache_selected))
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { chooseCacheLimit = false }) { Text(stringResource(R.string.instadmx_export_cancel)) } },
+        )
     }
 
     if (showEmojiPicker) {
@@ -815,6 +852,7 @@ private fun SettingsLightPreview() {
             onShowNotificationPreviewsChange = {},
             onVoiceBackgroundPlaybackChange = {},
             onAutoCheckUpdatesChange = {},
+            onMediaCacheLimitChange = {},
             updateState = UpdateState.Idle,
             installedVersion = "1.0",
             onCheckUpdates = {},
@@ -846,6 +884,7 @@ private fun SettingsDarkPreview() {
             onShowNotificationPreviewsChange = {},
             onVoiceBackgroundPlaybackChange = {},
             onAutoCheckUpdatesChange = {},
+            onMediaCacheLimitChange = {},
             updateState = UpdateState.Idle,
             installedVersion = "1.0",
             onCheckUpdates = {},

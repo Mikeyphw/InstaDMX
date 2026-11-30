@@ -159,9 +159,11 @@ private class GoClientBackend(private val inner: GoClient) : ProtocolBackend {
  */
 class ProtocolRepository internal constructor(
     private val sessionStore: SessionBacking,
+    private val cacheLimitBytes: () -> Long = { MEDIA_CACHE_MAX_BYTES },
     private val clientFactory: (String) -> ProtocolBackend = { GoClientBackend(GoClient(it)) },
 ) : ProtocolApi {
-    constructor(sessionStore: SessionStore) : this(sessionStore as SessionBacking)
+    constructor(sessionStore: SessionStore, cacheLimit: () -> Long = { MEDIA_CACHE_MAX_BYTES }) :
+        this(sessionStore as SessionBacking, cacheLimitBytes = cacheLimit)
 
     private val stateMutex = Mutex()
     private val uploadMutex = Mutex()
@@ -368,6 +370,7 @@ class ProtocolRepository internal constructor(
         messageId: String,
         media: MessageMedia,
     ): File = withContext(Dispatchers.IO) {
+        require(!media.viewOnce) { "Limited media must be viewed in Instagram" }
         val cacheDir = sessionStore.mediaCacheDir
         // The same reel can be shared in several messages; key its cache entry
         // by the media ID so it is downloaded only once.
@@ -432,7 +435,7 @@ class ProtocolRepository internal constructor(
             temp.copyTo(target, overwrite = true)
             temp.delete()
         }
-        pruneMediaCache(cacheDir, MEDIA_CACHE_MAX_BYTES, keep = target)
+        pruneMediaCache(cacheDir, cacheLimitBytes(), keep = target)
         return target
     }
 
@@ -544,26 +547,4 @@ class ProtocolRepository internal constructor(
 
     private fun safeName(value: String): String =
         value.replace(Regex("[^A-Za-z0-9._-]"), "_").take(120)
-}
-
-/**
- * Deletes the least recently used files until the cache fits [maxBytes].
- * [keep] (the file just downloaded) is never deleted.
- */
-internal fun pruneMediaCache(directory: File, maxBytes: Long, keep: File?) {
-    val files = directory.listFiles()?.filter { it.isFile } ?: return
-    var total = files.sumOf { it.length() }
-    if (total <= maxBytes) return
-
-    val keepPath = keep?.absolutePath
-    val oldestFirst = files
-        .filter { it.absolutePath != keepPath }
-        .sortedBy { it.lastModified() }
-    for (file in oldestFirst) {
-        if (total <= maxBytes) break
-        val size = file.length()
-        if (runCatching { file.delete() }.getOrDefault(false)) {
-            total -= size
-        }
-    }
 }

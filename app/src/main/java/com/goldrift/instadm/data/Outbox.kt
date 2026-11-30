@@ -126,6 +126,7 @@ class Outbox(
     private val scope: CoroutineScope,
     private val clock: () -> Long = System::currentTimeMillis,
     private val retryBackoffMs: Long = RETRY_BACKOFF_MS,
+    private val cacheLimitBytes: () -> Long = { MEDIA_CACHE_MAX_BYTES },
 ) {
     private val threadDao = db.threads()
     private val messageDao = db.messages()
@@ -625,7 +626,7 @@ class Outbox(
                 waveform = payload.optString("waveform"),
             )
             withContext(Dispatchers.IO) {
-                pruneMediaCache(mediaCacheDir, MEDIA_CACHE_MAX_BYTES, keep = File(localPath))
+                pruneMediaCache(mediaCacheDir, cacheLimitBytes(), keep = File(localPath))
             }
         }
     }

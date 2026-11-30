@@ -42,6 +42,8 @@ class SettingsStore(
     fun setVoiceBackgroundPlayback(value: Boolean) =
         update { it.copy(voiceBackgroundPlayback = value) }
 
+    fun setMediaCacheLimit(value: MediaCacheLimit) = update { it.copy(mediaCacheLimit = value) }
+
     fun setAutoCheckUpdates(value: Boolean) =
         update { it.copy(autoCheckUpdates = value) }
 
@@ -67,6 +69,7 @@ class SettingsStore(
         private const val KEY_NOTIFICATION_PREVIEWS = "notification_previews"
         private const val KEY_VOICE_BACKGROUND = "voice_background_playback"
         private const val KEY_AUTO_CHECK_UPDATES = "auto_check_updates"
+        private const val KEY_MEDIA_CACHE_LIMIT = "media_cache_limit_mib"
 
         fun create(context: Context): SettingsStore {
             val prefs = context.applicationContext
@@ -99,6 +102,7 @@ class SettingsStore(
                     KEY_VOICE_BACKGROUND,
                     defaults.voiceBackgroundPlayback,
                 ),
+                mediaCacheLimit = MediaCacheLimit.fromStored(runCatching { prefs.getInt(KEY_MEDIA_CACHE_LIMIT, defaults.mediaCacheLimit.mebibytes) }.getOrDefault(defaults.mediaCacheLimit.mebibytes)),
                 autoCheckUpdates = prefs.booleanOr(
                     KEY_AUTO_CHECK_UPDATES,
                     defaults.autoCheckUpdates,
@@ -122,6 +126,7 @@ class SettingsStore(
                 putBoolean(KEY_NOTIFICATION_PREVIEWS, settings.showNotificationPreviews)
                 putBoolean(KEY_VOICE_BACKGROUND, settings.voiceBackgroundPlayback)
                 putBoolean(KEY_AUTO_CHECK_UPDATES, settings.autoCheckUpdates)
+                putInt(KEY_MEDIA_CACHE_LIMIT, settings.mediaCacheLimit.mebibytes)
             }
         }
     }
