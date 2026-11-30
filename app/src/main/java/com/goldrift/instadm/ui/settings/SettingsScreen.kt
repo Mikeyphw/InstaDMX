@@ -1,6 +1,12 @@
 package com.goldrift.instadm.ui.settings
 
 import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import com.goldrift.instadm.data.AppearanceProfile
+import com.goldrift.instadm.data.appearanceProfile
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import android.widget.Toast
 import androidx.annotation.StringRes
 import androidx.compose.animation.core.animateFloatAsState
@@ -125,6 +131,7 @@ import kotlinx.coroutines.launch
 fun SettingsScreen(
     settings: AppSettings,
     onThemeModeChange: (ThemeMode) -> Unit,
+    onAppearanceProfileChange: (AppearanceProfile) -> Unit,
     onDynamicColorChange: (Boolean) -> Unit,
     onDoubleTapEmojiChange: (String) -> Unit,
     onSendTypingChange: (Boolean) -> Unit,
@@ -143,6 +150,38 @@ fun SettingsScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
+    val exportProfile = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
+        if (uri != null) scope.launch {
+            val profile = settings.appearanceProfile()
+            val ok = withContext(Dispatchers.IO) {
+                runCatching {
+                    requireNotNull(context.contentResolver.openOutputStream(uri)).use {
+                        it.write(profile.encode().toByteArray(Charsets.UTF_8))
+                    }
+                }.isSuccess
+            }
+            Toast.makeText(context, if (ok) R.string.idmx_profile_saved else R.string.idmx_profile_error, Toast.LENGTH_SHORT).show()
+        }
+    }
+    val importProfile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch {
+            val profile = withContext(Dispatchers.IO) {
+                runCatching {
+                    requireNotNull(context.contentResolver.openInputStream(uri)).use { input ->
+                        val bytes = java.io.ByteArrayOutputStream()
+                        repeat(257) {
+                            val next = input.read()
+                            if (next < 0) return@use AppearanceProfile.decode(bytes.toString("UTF-8"))
+                            bytes.write(next)
+                        }
+                        null
+                    }
+                }.getOrNull()
+            }
+            if (profile != null) onAppearanceProfileChange(profile)
+            Toast.makeText(context, if (profile != null) R.string.idmx_profile_loaded else R.string.idmx_profile_error, Toast.LENGTH_SHORT).show()
+        }
+    }
     var showEmojiPicker by remember { mutableStateOf(false) }
     var confirmClearCache by remember { mutableStateOf(false) }
     var clearingCache by remember { mutableStateOf(false) }
@@ -159,6 +198,13 @@ fun SettingsScreen(
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    val upstreamVersion = remember(context) {
+        runCatching {
+            context.assets.open("instadmx-upstream.json").bufferedReader().use {
+                org.json.JSONObject(it.readText()).getString("tag")
+            }
+        }.getOrDefault(context.getString(R.string.idmx_unknown_upstream))
     }
     val dynamicColorSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
@@ -271,6 +317,50 @@ fun SettingsScreen(
                     }
                 }
 
+                item(key = "instadmx") {
+                    SettingsSectionHeader(R.string.idmx_section)
+                }
+                item(key = "instadmx-build-info") {
+                    Text(
+                        text = stringResource(R.string.idmx_build_info, installedVersion, upstreamVersion),
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.padding(vertical = 8.dp),
+                    )
+                    Text(
+                        text = stringResource(R.string.idmx_capabilities),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(bottom = 8.dp),
+                    )
+                }
+                item(key = "instadmx-profile") {
+                    Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
+                        SettingActionRow(
+                            onClick = { exportProfile.launch("instadmx-appearance.txt") },
+                            icon = Icons.Rounded.Palette,
+                            label = stringResource(R.string.idmx_profile_export),
+                            supporting = stringResource(R.string.idmx_profile_export_hint),
+                            shapes = ListItemDefaults.segmentedShapes(index = 0, count = 3),
+                            trailing = {},
+                        )
+                        SettingActionRow(
+                            onClick = { importProfile.launch(arrayOf("text/plain", "application/octet-stream")) },
+                            icon = Icons.Rounded.Sync,
+                            label = stringResource(R.string.idmx_profile_import),
+                            supporting = stringResource(R.string.idmx_profile_import_hint),
+                            shapes = ListItemDefaults.segmentedShapes(index = 1, count = 3),
+                            trailing = {},
+                        )
+                        SettingActionRow(
+                            onClick = { onAppearanceProfileChange(AppearanceProfile()) },
+                            icon = Icons.Rounded.Refresh,
+                            label = stringResource(R.string.idmx_profile_reset),
+                            supporting = stringResource(R.string.idmx_profile_reset_hint),
+                            shapes = ListItemDefaults.segmentedShapes(index = 2, count = 3),
+                            trailing = {},
+                        )
+                    }
+                }
                 item(key = "chats") {
                     SettingsSectionHeader(R.string.settings_section_chats)
                 }
@@ -717,6 +807,7 @@ private fun SettingsLightPreview() {
         SettingsScreen(
             settings = AppSettings(),
             onThemeModeChange = {},
+            onAppearanceProfileChange = {},
             onDynamicColorChange = {},
             onDoubleTapEmojiChange = {},
             onSendTypingChange = {},
@@ -747,6 +838,7 @@ private fun SettingsDarkPreview() {
         SettingsScreen(
             settings = AppSettings(),
             onThemeModeChange = {},
+            onAppearanceProfileChange = {},
             onDynamicColorChange = {},
             onDoubleTapEmojiChange = {},
             onSendTypingChange = {},

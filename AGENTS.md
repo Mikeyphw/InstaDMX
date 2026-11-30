@@ -8,7 +8,7 @@ For detailed Android internals, adb cookie push, and release/ABI flags, see `.ag
 
 ## Workflow
 
-Work on whatever branch is checked out; if asked to create one, use `feat/<slug>`, `fix/<slug>`, `chore/<slug>`, `docs/<slug>`, or `test/<slug>`. Commit as you go with Conventional Commits (one logical change per commit). Never push, open a PR, or create a tag unless asked. Releases use annotated `vMAJOR.MINOR.PATCH` tags (`.github/workflows/release.yml`).
+Work on whatever branch is checked out; if asked to create one, use `feat/<slug>`, `fix/<slug>`, `chore/<slug>`, `docs/<slug>`, or `test/<slug>`. Commit as you go with Conventional Commits (one logical change per commit). Never push, open a PR, or create a tag unless asked. Fork releases use annotated `instadmx-vMAJOR.MINOR.PATCH-x.REVISION` tags (`.github/workflows/release.yml`).
 
 Before returning to `main`:
 - New or changed behavior has a test that fails without the change.
@@ -69,7 +69,7 @@ Never run `connectedDebugAndroidTest`, `:app:lintDebug`, or real-account checks 
 
 ## Demo build
 
-- `demo` build type (`com.goldrift.instadm.demo`) is offline, fictional, and never reads real sessions. Keep all demo hooks in `src/demo`; never add demo branches to production screens.
+- `demo` build type (`io.github.mikeyphw.instadmx.demo`) is offline, fictional, and never reads real sessions. Keep all demo hooks in `src/demo`; never add demo branches to production screens.
 - Visible UI changes require updating `app/src/demo/.../DemoData.kt` (new message kinds, media, threads) and `DemoProtocol.kt` (simulated behavior), and must work in airplane mode.
 - When a captured screen looks different, do not regenerate yet. `docs/screenshots/` is pinned to the latest release tag so the README gallery keeps matching the published APK; refreshing it during feature work is misleading and must not land on `main`.
 - Refresh screenshots only in the release commit right before creating a `v*` tag: update `app/src/androidTestDemo/` and expected counts in `scripts/demo-screenshots.sh`, run `./scripts/demo-screenshots.sh` (needs `Medium_Phone_API_37.0` and rewrites both `docs/screenshots/` and the README gallery), and commit the result with the release. Never hand-edit the generated README gallery block, and leave images alone if the emulator is unavailable.

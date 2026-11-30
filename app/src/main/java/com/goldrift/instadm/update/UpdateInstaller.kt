@@ -57,6 +57,7 @@ object UpdateInstaller {
         val params = PackageInstaller.SessionParams(
             PackageInstaller.SessionParams.MODE_FULL_INSTALL,
         )
+        params.setAppPackageName(context.packageName)
         val sessionId = installer.createSession(params)
         val session = installer.openSession(sessionId)
         var committed = false

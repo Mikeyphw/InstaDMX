@@ -62,9 +62,10 @@ android {
         version = release(37)
     }
     testBuildType = testBuildTypeName
+    sourceSets.getByName("main").assets.srcDir(rootProject.file("config/instadmx-assets"))
 
     defaultConfig {
-        applicationId = "com.goldrift.instadm"
+        applicationId = "io.github.mikeyphw.instadmx"
         minSdk = 24
         targetSdk = 37
         versionCode = appVersionCode

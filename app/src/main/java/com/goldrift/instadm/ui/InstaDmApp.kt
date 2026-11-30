@@ -412,6 +412,7 @@ fun InstaDmApp(
                 SettingsScreen(
                     settings = settings,
                     onThemeModeChange = settingsState::setThemeMode,
+                    onAppearanceProfileChange = settingsState::setAppearanceProfile,
                     onDynamicColorChange = settingsState::setDynamicColor,
                     onDoubleTapEmojiChange = settingsState::setDoubleTapEmoji,
                     onSendTypingChange = { enabled ->

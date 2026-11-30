@@ -22,7 +22,7 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "InstaDM"
+rootProject.name = "InstaDMX"
 include(":app")
 include(":baselineprofile")
  
