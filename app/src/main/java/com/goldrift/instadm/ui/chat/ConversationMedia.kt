@@ -1,0 +1,17 @@
+package com.goldrift.instadm.ui.chat
+
+import com.goldrift.instadm.data.ExportCategory
+import com.goldrift.instadm.data.MessageMedia
+
+internal data class GalleryEntry(val message: ChatMessage, val media: MessageMedia) {
+    val key: Pair<String, Int> get() = message.id to media.partIndex
+    val category: ExportCategory? get() = media.exportCategory
+}
+
+internal fun collectGalleryEntries(messages: List<ChatMessage>): List<GalleryEntry> =
+    messages.asReversed().filter { it.isServerMessage() && !it.isAdminNotice() && !it.isReactionLog() }
+        .flatMap { message ->
+            message.media.filter { it.viewOnce || it.exportCategory != null }
+                .map { GalleryEntry(message, it) }
+        }.distinctBy { it.key }
+

@@ -220,6 +220,7 @@ internal class DemoProtocol(
         messageId: String,
         media: MessageMedia,
     ): File = withContext(Dispatchers.IO) {
+        require(!media.viewOnce) { "Limited media must be viewed in Instagram" }
         seeder.ensureSeeded()
         val name = mediaAsset(media)
         val target = File(context.cacheDir, "demo-media/$name")

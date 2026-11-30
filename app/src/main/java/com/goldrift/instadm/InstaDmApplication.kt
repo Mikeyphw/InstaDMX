@@ -46,7 +46,7 @@ open class InstaDmApplication : Application(), ImageLoaderFactory {
 
     val sessionStore by lazy { SessionStore(this) }
     val settings by lazy { SettingsStore.create(this) }
-    open val repository: ProtocolApi by lazy { ProtocolRepository(sessionStore) }
+    open val repository: ProtocolApi by lazy { ProtocolRepository(sessionStore, cacheLimit = { settings.current.mediaCacheLimit.bytes }) }
 
     /** The demo build has no notification permission prompt. */
     open val requestsNotificationPermission: Boolean = true
@@ -82,6 +82,7 @@ open class InstaDmApplication : Application(), ImageLoaderFactory {
             outboxDir = sessionStore.outboxDir,
             mediaCacheDir = sessionStore.mediaCacheDir,
             scope = appScope,
+            cacheLimitBytes = { settings.current.mediaCacheLimit.bytes },
         )
     }
     val inboxState by lazy {

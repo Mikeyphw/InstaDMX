@@ -36,10 +36,23 @@ data class AppSettings(
     val voiceBackgroundPlayback: Boolean = true,
     /** Checks the release manifest once a day while the app comes to the foreground. */
     val autoCheckUpdates: Boolean = true,
+    /** Soft disk-cache cap; completed transfers trigger pruning. */
+    val mediaCacheLimit: MediaCacheLimit = MediaCacheLimit.Standard,
 )
 
 /** A picked emoji may arrive with padding; an empty or malformed choice restores the default. */
 fun normalizeDoubleTapEmoji(value: String): String {
     val trimmed = value.trim()
     return if (trimmed.isEmpty() || trimmed.length > 32) DEFAULT_DOUBLE_TAP_EMOJI else trimmed
+}
+
+/** All limits fit the maximum size of a shared reel. The default is unchanged. */
+enum class MediaCacheLimit(val mebibytes: Int) {
+    Small(100), Standard(250), Large(500), ExtraLarge(1024);
+
+    val bytes: Long get() = mebibytes * 1024L * 1024L
+
+    companion object {
+        fun fromStored(value: Int): MediaCacheLimit = entries.firstOrNull { it.mebibytes == value } ?: Standard
+    }
 }

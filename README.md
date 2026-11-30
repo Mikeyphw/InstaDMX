@@ -1,5 +1,7 @@
 # InstaDMX
 
+InstaDMX adds a conversation media gallery and file export for ordinary attachments. Select media from the chat toolbar, choose a destination folder, or use the fullscreen viewer’s media menu. View-limited attachments remain marked and are opened in the official Instagram app.
+
 InstaDMX is an independent AGPL-3.0 fork of [GoldRift/InstaDM](https://github.com/GoldRift/InstaDM). It retains upstream attribution and protocol behavior. Install the fork from [its own releases](https://github.com/Mikeyphw/InstaDMX/releases), not upstream APKs. The following original documentation and screenshots describe upstream; see [the fork roadmap](docs/roadmaps/instadmx.md) for differences.
 
 An Android Instagram Direct client with a Go protocol core.

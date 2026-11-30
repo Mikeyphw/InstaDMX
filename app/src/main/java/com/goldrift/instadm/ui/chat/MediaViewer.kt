@@ -536,10 +536,12 @@ fun ViewOnceNotice(
     onLongClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
     NoticeCard(
         icon = Icons.Rounded.VisibilityOff,
         text = stringResource(viewOnceNoticeText(media)),
         onLongClick = onLongClick,
+        onClick = { openInstagramInbox(context) },
         modifier = modifier,
     )
 }
@@ -569,6 +571,7 @@ private fun NoticeCard(
     text: String,
     onLongClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
 ) {
     val longClickLabel = stringResource(R.string.chat_message_actions)
     Row(
@@ -579,7 +582,7 @@ private fun NoticeCard(
             .combinedClickable(
                 onLongClickLabel = longClickLabel,
                 onLongClick = onLongClick,
-                onClick = {},
+                onClick = { onClick?.invoke() },
             )
             .padding(horizontal = 12.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,

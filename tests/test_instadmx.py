@@ -130,3 +130,19 @@ class AutoMergeTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class MediaFoundationTests(unittest.TestCase):
+    def test_required_ci_policy_binds_actual_workflow(self):
+        policy = json.loads((ROOT / "config/delivery-required-ci.json").read_text())
+        self.assertEqual(policy, {"schema_version": 1, "repository": "Mikeyphw/InstaDMX", "base_branch": "main", "event": "pull_request", "release_qualification": "separate", "required_workflows": [{"name": "InstaDMX CI", "workflow_id": 436079284}]})
+        workflow = (ROOT / ".github/workflows/instadmx-ci.yml").read_text()
+        self.assertIn("name: InstaDMX CI\n", workflow)
+        self.assertIn("name: InstaDMX required CI", workflow)
+
+    def test_media_strings_have_unique_names(self):
+        resources = ET.parse(ROOT / "app/src/main/res/values/strings.xml").getroot()
+        names = [node.attrib["name"] for node in resources if node.tag == "string"]
+        self.assertEqual(len(names), len(set(names)))
+        self.assertIn("instadmx_gallery_title", names)
+        self.assertIn("instadmx_export_progress", names)

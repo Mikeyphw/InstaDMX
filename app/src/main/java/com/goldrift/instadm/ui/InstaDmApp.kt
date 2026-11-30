@@ -432,6 +432,7 @@ fun InstaDmApp(
                         if (!enabled) voicePlayer.stop()
                     },
                     onAutoCheckUpdatesChange = settingsState::setAutoCheckUpdates,
+                    onMediaCacheLimitChange = settingsState::setMediaCacheLimit,
                     updateState = updateState,
                     installedVersion = updates.installedVersionName,
                     onCheckUpdates = updates::checkNow,

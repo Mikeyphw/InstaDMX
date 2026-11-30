@@ -3,6 +3,7 @@ package com.goldrift.instadm
 import com.goldrift.instadm.data.AppSettings
 import com.goldrift.instadm.data.SettingsStore
 import com.goldrift.instadm.data.ThemeMode
+import com.goldrift.instadm.data.MediaCacheLimit
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -47,6 +48,19 @@ class SettingsStoreTest {
 
         assertFalse(store.current.voiceBackgroundPlayback)
         assertEquals(listOf(store.current), writes)
+    }
+
+    @Test
+    fun cacheLimitChangesPersistWithoutResettingOtherPreferences() {
+        val writes = mutableListOf<AppSettings>()
+        val store = SettingsStore(AppSettings(sendReadReceipts = false), persist = { writes += it })
+        assertEquals(250L * 1024 * 1024, store.current.mediaCacheLimit.bytes)
+        store.setMediaCacheLimit(MediaCacheLimit.Large)
+        store.setMediaCacheLimit(MediaCacheLimit.Large)
+        assertEquals(500L * 1024 * 1024, store.current.mediaCacheLimit.bytes)
+        assertFalse(store.current.sendReadReceipts)
+        assertEquals(listOf(store.current), writes)
+        assertEquals(MediaCacheLimit.Standard, MediaCacheLimit.fromStored(-1))
     }
 
     @Test

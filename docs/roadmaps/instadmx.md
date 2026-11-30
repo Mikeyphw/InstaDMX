@@ -1,4 +1,4 @@
-# InstaDMX roadmap 1.0
+# InstaDMX roadmap 1.1
 
 Baseline: GoldRift/InstaDM v1.15.0; exact upstream commit/tree are in `config/instadmx-assets/instadmx-upstream.json` and updated by the sync merge. This fork keeps the Kotlin and gomobile namespaces to minimize merge conflicts, but owns its application ID, update channel, signing key and data sandbox. AGPL attribution and original screenshots are retained.
 
@@ -24,3 +24,11 @@ Baseline: GoldRift/InstaDM v1.15.0; exact upstream commit/tree are in `config/in
 The existing theme and dynamic color preferences are retained. The fork adds a local appearance-only profile export/import and reset in settings. It uses the Android document picker rather than direct external-storage writes. No account, cookie, notification or privacy preferences are exported or reset. Unsupported profile versions and malformed files are refused. Later theme/chat/inbox features will extend the versioned profile format.
 
 Acceptance is tracked separately: local source checks, native apply/commit, hosted CI, physical-device validation and signed release. A planned or source-implemented row does not imply acceptance.
+
+## Batch B1: media gallery and export
+
+The conversation toolbar exposes a gallery of loaded server messages, including photo, video, reel, voice, file and limited-media categories. Older pages are loaded through the existing conversation pager. Up to 100 eligible attachments can be selected; export uses Android's document tree picker, SHA-256 filenames, exact-byte verification, duplicate detection, progress and cancellation. The fullscreen viewer adds save and external-player actions for eligible files. The existing viewer zoom, paging and playback controls remain in place.
+
+Limited media remains explicitly marked; opening the notice hands off to the official Instagram inbox, not a claimed direct or permanent viewer. Restricted media is rejected before cache access and is excluded from export and sharing. No new Instagram endpoint, expired-media recovery or sender-restriction bypass is implemented. The pinned upstream protocol has no verified third-party temporary-media retrieval route. The filename prefix is configurable; SHA-256 suffixes and exact-byte verification remain mandatory. Playback looping can be toggled per regular video or reel. The settings screen offers 100, 250, 500 and 1024 MiB cache targets that apply on completed inbound and outbound transfers. Active temporary download files are not evicted.
+
+Native required-CI tracking is registered using workflow ID 436079284 (InstaDMX CI). Branch protection and signing remain separately configured by the repository owner.

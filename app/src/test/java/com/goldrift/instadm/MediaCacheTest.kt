@@ -50,6 +50,18 @@ class MediaCacheTest {
         assertTrue(second.exists())
     }
 
+    @Test
+    fun activeDownloadsAreNotPruned() {
+        val dir = temp.newFolder("active")
+        val pending = mediaFile(dir, "active.download", 300, 500)
+        val old = mediaFile(dir, "old.jpg", 100, 1000)
+        val keep = mediaFile(dir, "new.jpg", 100, 2000)
+        pruneMediaCache(dir, maxBytes = 100, keep = keep)
+        assertTrue(pending.exists())
+        assertFalse(old.exists())
+        assertTrue(keep.exists())
+    }
+
     private fun mediaFile(directory: File, name: String, size: Int, modifiedAt: Long): File =
         File(directory, name).apply {
             writeBytes(ByteArray(size))
