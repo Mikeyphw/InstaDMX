@@ -38,6 +38,7 @@ data class AppSettings(
     val autoCheckUpdates: Boolean = true,
     /** Soft disk-cache cap; completed transfers trigger pruning. */
     val mediaCacheLimit: MediaCacheLimit = MediaCacheLimit.Standard,
+    val chatAppearance: ChatAppearance = ChatAppearance(),
 )
 
 /** A picked emoji may arrive with padding; an empty or malformed choice restores the default. */

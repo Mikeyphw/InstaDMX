@@ -4,6 +4,9 @@ import androidx.compose.material3.ColorScheme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
+import com.goldrift.instadm.data.ChatAppearance
+import com.goldrift.instadm.ui.theme.applyAppearance
+import com.goldrift.instadm.ui.theme.applyBubbleAppearance
 import com.goldrift.instadm.ui.theme.DarkColorScheme
 import com.goldrift.instadm.ui.theme.LightColorScheme
 import com.goldrift.instadm.ui.theme.Typography
@@ -133,5 +136,24 @@ class ThemeColorsTest {
         val emphasizedWeight = checkNotNull(Typography.titleLargeEmphasized.fontWeight)
         assertTrue(emphasizedWeight > standardWeight)
         assertEquals(FontWeight.Bold, Typography.headlineMedium.fontWeight)
+    }
+    @Test fun customColorsKeepContrastAndDefaultPaletteUnchanged() {
+        for ((scheme, dark) in listOf(LightColorScheme to false, DarkColorScheme to true)) {
+            assertEquals(scheme, applyAppearance(scheme, dark, ChatAppearance()))
+            val original = messageBubbleColors(scheme, dark)
+            assertEquals(original, applyBubbleAppearance(original, ChatAppearance()))
+            for (rgb in listOf(0, 0xffffff, 0x777777, 0xff0066, 0x123456)) {
+                val appearance = ChatAppearance(amoled = true, accentRgb = rgb, incomingRgb = rgb, outgoingRgb = rgb)
+                val customized = applyAppearance(scheme, dark, appearance)
+                val bubbles = applyBubbleAppearance(messageBubbleColors(customized, dark), appearance)
+                assertPairContrast(customized.primary, customized.onPrimary, "custom accent")
+                assertPairContrast(customized.primaryContainer, customized.onPrimaryContainer, "custom accent container")
+                assertPairContrast(customized.primary, customized.surface, "accent on surface")
+                assertPairContrast(bubbles.incoming, bubbles.onIncoming, "custom incoming")
+                assertPairContrast(bubbles.outgoing, bubbles.onOutgoing, "custom outgoing")
+                assertEquals(if (dark) Color.Black else scheme.surface, customized.surface)
+                assertEquals(scheme.error, customized.error)
+            }
+        }
     }
 }

@@ -1,4 +1,4 @@
-# InstaDMX roadmap 1.1
+# InstaDMX roadmap 1.2
 
 Baseline: GoldRift/InstaDM v1.15.0; exact upstream commit/tree are in `config/instadmx-assets/instadmx-upstream.json` and updated by the sync merge. This fork keeps the Kotlin and gomobile namespaces to minimize merge conflicts, but owns its application ID, update channel, signing key and data sandbox. AGPL attribution and original screenshots are retained.
 
@@ -32,3 +32,7 @@ The conversation toolbar exposes a gallery of loaded server messages, including 
 Limited media remains explicitly marked; opening the notice hands off to the official Instagram inbox, not a claimed direct or permanent viewer. Restricted media is rejected before cache access and is excluded from export and sharing. No new Instagram endpoint, expired-media recovery or sender-restriction bypass is implemented. The pinned upstream protocol has no verified third-party temporary-media retrieval route. The filename prefix is configurable; SHA-256 suffixes and exact-byte verification remain mandatory. Playback looping can be toggled per regular video or reel. The settings screen offers 100, 250, 500 and 1024 MiB cache targets that apply on completed inbound and outbound transfers. Active temporary download files are not evicted.
 
 Native required-CI tracking is registered using workflow ID 436079284 (InstaDMX CI). Branch protection and signing remain separately configured by the repository owner.
+
+## Batch C: theme and conversation appearance
+
+Device-local appearance now adds a dark-mode AMOLED option, custom opaque RGB accent and bubble colors, readable foreground selection, four transcript background presets, configurable cluster radius, chat message font scaling and density, and independent swipe-reply/double-tap reaction switches. Defaults preserve upstream rendering and gestures. The settings screen previews the same theme, color and spacing functions used by the transcript. V1 profiles remain readable; V2 profiles carry the new settings and refuse malformed or out-of-range input. Import/reset remains appearance-only and retains existing account, privacy and media preferences. The background presets do not import personal photo wallpapers; this remains separate from the planned visual editor. Android compilation and physical-device checks are separate acceptance gates.

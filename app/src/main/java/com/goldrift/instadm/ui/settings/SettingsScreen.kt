@@ -172,7 +172,7 @@ fun SettingsScreen(
                 runCatching {
                     requireNotNull(context.contentResolver.openInputStream(uri)).use { input ->
                         val bytes = java.io.ByteArrayOutputStream()
-                        repeat(257) {
+                        repeat(AppearanceProfile.MAX_BYTES + 1) {
                             val next = input.read()
                             if (next < 0) return@use AppearanceProfile.decode(bytes.toString("UTF-8"))
                             bytes.write(next)
@@ -335,6 +335,9 @@ fun SettingsScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(bottom = 8.dp),
                     )
+                }
+                item(key = "instadmx-appearance") {
+                    ChatAppearanceSettings(settings.appearanceProfile(), onAppearanceProfileChange)
                 }
                 item(key = "instadmx-profile") {
                     Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
