@@ -66,6 +66,7 @@ class MainActivity : ComponentActivity() {
             InstaDMTheme(
                 darkTheme = darkTheme,
                 dynamicColor = settings.dynamicColor,
+                chatAppearance = settings.chatAppearance,
             ) {
                 InstaDmApp(
                     pendingThreadId = pendingThreadId,

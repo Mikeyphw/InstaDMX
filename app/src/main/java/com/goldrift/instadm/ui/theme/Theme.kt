@@ -1,6 +1,7 @@
 package com.goldrift.instadm.ui.theme
 
 import android.os.Build
+import com.goldrift.instadm.data.ChatAppearance
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialExpressiveTheme
@@ -38,9 +39,10 @@ val InstaDMShapes = Shapes(
 fun InstaDMTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     dynamicColor: Boolean = true,
+    chatAppearance: ChatAppearance = ChatAppearance(),
     content: @Composable () -> Unit,
 ) {
-    val colorScheme = when {
+    val baseScheme = when {
         dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
             val context = LocalContext.current
             if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
@@ -50,6 +52,8 @@ fun InstaDMTheme(
         else -> LightColorScheme
     }
 
+    val colorScheme = applyAppearance(baseScheme, darkTheme, chatAppearance)
+
     MaterialExpressiveTheme(
         colorScheme = colorScheme,
         motionScheme = MotionScheme.expressive(),
@@ -57,7 +61,8 @@ fun InstaDMTheme(
         typography = Typography,
     ) {
         CompositionLocalProvider(
-            LocalMessageBubbleColors provides messageBubbleColors(colorScheme, darkTheme),
+            LocalChatAppearance provides chatAppearance,
+            LocalMessageBubbleColors provides applyBubbleAppearance(messageBubbleColors(colorScheme, darkTheme), chatAppearance),
             content = content,
         )
     }

@@ -1,6 +1,9 @@
 package com.goldrift.instadm
 
 import com.goldrift.instadm.data.AppSettings
+import com.goldrift.instadm.data.AppearanceProfile
+import com.goldrift.instadm.data.ChatAppearance
+import com.goldrift.instadm.data.appearanceProfile
 import com.goldrift.instadm.data.SettingsStore
 import com.goldrift.instadm.data.ThemeMode
 import com.goldrift.instadm.data.MediaCacheLimit
@@ -75,5 +78,20 @@ class SettingsStoreTest {
 
         assertEquals(AppSettings(), store.current)
         assertEquals(listOf(AppSettings()), writes)
+    }
+    @Test fun appearanceChangesAndResetPreserveUnrelatedPreferences() {
+        val initial = AppSettings(sendReadReceipts = false, mediaCacheLimit = MediaCacheLimit.Large)
+        val writes = mutableListOf<AppSettings>()
+        val store = SettingsStore(initial, persist = { writes += it })
+        val custom = AppearanceProfile(ThemeMode.Dark, false, ChatAppearance(amoled = true, fontPercent = 125))
+        store.setAppearanceProfile(custom)
+        store.setAppearanceProfile(custom)
+        assertEquals(custom, store.current.appearanceProfile())
+        assertEquals(1, writes.size)
+        store.setThemeMode(ThemeMode.Light)
+        assertEquals(custom.chat, store.current.chatAppearance)
+        store.setAppearanceProfile(AppearanceProfile())
+        assertEquals(initial, store.current)
+        assertEquals(3, writes.size)
     }
 }

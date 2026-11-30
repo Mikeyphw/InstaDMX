@@ -260,6 +260,10 @@ import com.goldrift.instadm.ui.components.toggle
 import com.goldrift.instadm.ui.search.SearchUser
 import com.goldrift.instadm.ui.theme.InstaDMTheme
 import com.goldrift.instadm.ui.theme.LocalMessageBubbleColors
+import com.goldrift.instadm.data.appearanceBubbleCorners
+import com.goldrift.instadm.ui.theme.LocalChatAppearance
+import com.goldrift.instadm.ui.theme.chatWallpaper
+import com.goldrift.instadm.ui.theme.withChatFont
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -270,60 +274,17 @@ import kotlin.math.roundToInt
 /** Bubble corner radius, shared with nested share cards so their curves line up. */
 internal val BubbleCornerRadius = 24.dp
 
-/** Tight inner corner radius between consecutive bubbles from the same sender. */
-private val ClusterInnerCornerRadius = 6.dp
-
 /** Inset between a bubble's edge and an inline attachment. */
 internal val AttachmentInset = 4.dp
 
 private val QuoteCardShape = RoundedCornerShape(16.dp)
 
-private val BubbleShape = RoundedCornerShape(BubbleCornerRadius)
-private val BubbleShapeMineFirst = RoundedCornerShape(
-    topStart = BubbleCornerRadius,
-    topEnd = BubbleCornerRadius,
-    bottomEnd = ClusterInnerCornerRadius,
-    bottomStart = BubbleCornerRadius,
-)
-private val BubbleShapeThemFirst = RoundedCornerShape(
-    topStart = BubbleCornerRadius,
-    topEnd = BubbleCornerRadius,
-    bottomEnd = BubbleCornerRadius,
-    bottomStart = ClusterInnerCornerRadius,
-)
-private val BubbleShapeMineMiddle = RoundedCornerShape(
-    topStart = BubbleCornerRadius,
-    topEnd = ClusterInnerCornerRadius,
-    bottomEnd = ClusterInnerCornerRadius,
-    bottomStart = BubbleCornerRadius,
-)
-private val BubbleShapeThemMiddle = RoundedCornerShape(
-    topStart = ClusterInnerCornerRadius,
-    topEnd = BubbleCornerRadius,
-    bottomEnd = BubbleCornerRadius,
-    bottomStart = ClusterInnerCornerRadius,
-)
-private val BubbleShapeMineLast = RoundedCornerShape(
-    topStart = BubbleCornerRadius,
-    topEnd = ClusterInnerCornerRadius,
-    bottomEnd = BubbleCornerRadius,
-    bottomStart = BubbleCornerRadius,
-)
-private val BubbleShapeThemLast = RoundedCornerShape(
-    topStart = ClusterInnerCornerRadius,
-    topEnd = BubbleCornerRadius,
-    bottomEnd = BubbleCornerRadius,
-    bottomStart = BubbleCornerRadius,
-)
-
-private fun bubbleShape(isMine: Boolean, position: ClusterPosition): RoundedCornerShape =
-    when (position) {
-        ClusterPosition.Solo -> BubbleShape
-        ClusterPosition.First -> if (isMine) BubbleShapeMineFirst else BubbleShapeThemFirst
-        ClusterPosition.Middle -> if (isMine) BubbleShapeMineMiddle else BubbleShapeThemMiddle
-        ClusterPosition.Last -> if (isMine) BubbleShapeMineLast else BubbleShapeThemLast
-    }
-
+private fun bubbleShape(isMine: Boolean, position: ClusterPosition, radius: Int): RoundedCornerShape {
+    val joinsAbove = position == ClusterPosition.Middle || position == ClusterPosition.Last
+    val joinsBelow = position == ClusterPosition.Middle || position == ClusterPosition.First
+    val corners = appearanceBubbleCorners(radius, isMine, joinsAbove, joinsBelow)
+    return RoundedCornerShape(corners.topStart.dp, corners.topEnd.dp, corners.bottomEnd.dp, corners.bottomStart.dp)
+}
 
 /** Horizontal drag needed to start a reply, and the distance the bubble follows. */
 private val SWIPE_REPLY_THRESHOLD = 56.dp
@@ -2022,6 +1983,7 @@ private fun MessageList(
     viewerAvatarUrl: String,
     modifier: Modifier = Modifier,
 ) {
+    val appearance = LocalChatAppearance.current
     val reversed = messages.asReversed()
     val messagesById = remember(messages) { messages.associateBy { it.id } }
     val participantsByFbid = remember(participants) {
@@ -2058,7 +2020,7 @@ private fun MessageList(
         LazyColumn(
             state = listState,
             reverseLayout = true,
-            modifier = modifier.fillMaxSize().testTag("message_list"),
+            modifier = modifier.fillMaxSize().chatWallpaper(MaterialTheme.colorScheme, appearance).testTag("message_list"),
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(0.dp),
         ) {
@@ -2108,8 +2070,8 @@ private fun MessageList(
             val clusterPos = rowLayout.clusterPosition
             val topSpacing = when {
                 previous == null || divider != TranscriptDivider.None -> 0.dp
-                rowLayout.joinedWithPrevious -> 2.dp
-                else -> 10.dp
+                rowLayout.joinedWithPrevious -> appearance.density.joinedDp.dp
+                else -> appearance.density.separatedDp.dp
             }
             // Direct chats show no avatars beside bubbles.
             // Groups attribute the first bubble of each sender run with the
@@ -2366,6 +2328,7 @@ private fun MessageRow(
     val currentOnLike by rememberUpdatedState(onLike)
     val canShowActions by rememberUpdatedState(message.isServerMessage())
     val bubbles = LocalMessageBubbleColors.current
+    val appearance = LocalChatAppearance.current
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
     val motion = MaterialTheme.motionScheme
@@ -2374,7 +2337,7 @@ private fun MessageRow(
     // accent bubble and a neutral incoming bubble both keep it visible.
     val jumpOutline by animateColorAsState(
         targetValue = if (highlighted) {
-            if (isMine) bubbles.onOutgoing else bubbles.accent
+            if (isMine) bubbles.onOutgoing else if (appearance.incomingRgb != null) bubbles.onIncoming else bubbles.accent
         } else {
             Color.Transparent
         },
@@ -2386,7 +2349,7 @@ private fun MessageRow(
     val emojiOnly = message.isJumboEmoji()
     val transparentBubble = stickerOnly || emojiOnly
     var reactionBurstToken by remember(message.id) { mutableIntStateOf(0) }
-    val canReply = message.canReply()
+    val canReply = message.canReply() && appearance.swipeReply
     val messageStatus = when {
         message.failed -> MessageStatus.Failed
         message.pending -> MessageStatus.Pending
@@ -2543,7 +2506,7 @@ private fun MessageRow(
                                 true
                             }
                         }
-                        .pointerInput(message.id, message.isServerMessage()) {
+                        .pointerInput(message.id, message.isServerMessage(), appearance.doubleTapReaction) {
                             detectTapGestures(
                                 onTap = {
                                     currentOnToggleTimestamp?.let { toggle ->
@@ -2554,7 +2517,7 @@ private fun MessageRow(
                                 // A double tap likes the message, so a single
                                 // tap waits out the double-tap timeout; the
                                 // timestamp reveal can absorb that delay.
-                                onDoubleTap = if (message.canReact()) {
+                                onDoubleTap = if (message.canReact() && appearance.doubleTapReaction) {
                                     {
                                         reactionBurstToken++
                                         haptic.confirm()
@@ -2571,7 +2534,7 @@ private fun MessageRow(
                                 },
                             )
                         },
-                    shape = bubbleShape(isMine, clusterPosition),
+                    shape = bubbleShape(isMine, clusterPosition, appearance.bubbleRadius),
                     color = if (transparentBubble) {
                         Color.Transparent
                     } else if (isMine) {
@@ -3093,6 +3056,7 @@ private fun MessageBubbleContent(
     noteAvatarUrl: String,
     noteInitials: String,
 ) {
+    val appearance = LocalChatAppearance.current
     val locationEnded = message.kind == "location-ended"
     val media = message.media.filter { it.isVisual && !it.isReel }
     val shares = message.media.filter {
@@ -3275,17 +3239,18 @@ private fun MessageBubbleContent(
                 if (message.mentions.isEmpty()) {
                     Text(
                         text = message.text,
-                        style = MaterialTheme.typography.bodyLarge,
+                        style = MaterialTheme.typography.bodyLarge.withChatFont(appearance),
                         modifier = textModifier,
                     )
                 } else {
                     val isMe = message.sender == MessageSender.Me
-                    val highlightColor = if (isMe) {
+                    val customIncoming = appearance.incomingRgb != null
+                    val highlightColor = if (isMe || customIncoming) {
                         LocalContentColor.current
                     } else {
                         MaterialTheme.colorScheme.primary
                     }
-                    val highlightBackground = if (isMe) {
+                    val highlightBackground = if (isMe || customIncoming) {
                         LocalContentColor.current.copy(alpha = 0.16f)
                     } else {
                         MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
@@ -3305,7 +3270,7 @@ private fun MessageBubbleContent(
                     }
                     Text(
                         text = styled,
-                        style = MaterialTheme.typography.bodyLarge,
+                        style = MaterialTheme.typography.bodyLarge.withChatFont(appearance),
                         modifier = textModifier,
                     )
                 }
@@ -3898,11 +3863,11 @@ private fun TypingBubble(
             Spacer(Modifier.width(SenderAvatarGap))
         }
         Surface(
-            shape = BubbleShape,
+            shape = RoundedCornerShape(LocalChatAppearance.current.bubbleRadius.dp),
             color = bubbles.incoming,
         ) {
             TypingDots(
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = bubbles.onIncoming,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
             )
         }

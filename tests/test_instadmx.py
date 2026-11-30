@@ -146,3 +146,30 @@ class MediaFoundationTests(unittest.TestCase):
         self.assertEqual(len(names), len(set(names)))
         self.assertIn("instadmx_gallery_title", names)
         self.assertIn("instadmx_export_progress", names)
+
+
+class AppearanceWiringTests(unittest.TestCase):
+    def test_appearance_resources_resolve_and_are_unique(self):
+        import re
+        resources = ET.parse(ROOT / 'app/src/main/res/values/strings.xml').getroot()
+        names = {node.attrib['name'] for node in resources if node.tag == 'string'}
+        editor = ROOT / 'app/src/main/java/com/goldrift/instadm/ui/settings/ChatAppearanceSettings.kt'
+        refs = set(re.findall(r'R\.string\.(idmx_[a-z_]+)', editor.read_text()))
+        self.assertGreaterEqual(len(refs), 20)
+        self.assertEqual(refs - names, set())
+
+    def test_appearance_controls_are_connected_to_actual_renderers(self):
+        source = ROOT / 'app/src/main/java/com/goldrift/instadm'
+        self.assertIn('chatAppearance = settings.chatAppearance', (source / 'MainActivity.kt').read_text())
+        self.assertIn('ChatAppearanceSettings(settings.appearanceProfile(), onAppearanceProfileChange)',
+                      (source / 'ui/settings/SettingsScreen.kt').read_text())
+        self.assertIn('LocalChatAppearance provides chatAppearance', (source / 'ui/theme/Theme.kt').read_text())
+        renderer = (source / 'ui/chat/ChatScreen.kt').read_text()
+        for route in ('appearanceBubbleCorners(radius, isMine, joinsAbove, joinsBelow)',
+                      '.chatWallpaper(MaterialTheme.colorScheme, appearance)',
+                      '.withChatFont(appearance)', 'appearance.density.joinedDp',
+                      'message.canReply() && appearance.swipeReply', 'message.canReact() && appearance.doubleTapReaction'):
+            self.assertIn(route, renderer)
+        store = (source / 'data/SettingsStore.kt').read_text()
+        self.assertIn('settings.appearanceProfile().encode()', store)
+        self.assertIn('AppearanceProfile.decode(it)', store)

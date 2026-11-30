@@ -61,6 +61,7 @@ class SettingsStore(
 
     companion object {
         private const val PREFS = "instadm.settings"
+        private const val KEY_CHAT_APPEARANCE = "chat_appearance"
         private const val KEY_THEME_MODE = "theme_mode"
         private const val KEY_DYNAMIC_COLOR = "dynamic_color"
         private const val KEY_DOUBLE_TAP_EMOJI = "double_tap_emoji"
@@ -81,6 +82,7 @@ class SettingsStore(
         private fun load(prefs: SharedPreferences): AppSettings {
             val defaults = AppSettings()
             return AppSettings(
+                chatAppearance = prefs.stringOr(KEY_CHAT_APPEARANCE, null)?.let { AppearanceProfile.decode(it) }?.chat ?: defaults.chatAppearance,
                 themeMode = ThemeMode.fromStored(prefs.stringOr(KEY_THEME_MODE, null)),
                 dynamicColor = prefs.booleanOr(KEY_DYNAMIC_COLOR, defaults.dynamicColor),
                 doubleTapEmoji = normalizeDoubleTapEmoji(
@@ -118,6 +120,7 @@ class SettingsStore(
 
         private fun save(prefs: SharedPreferences, settings: AppSettings) {
             prefs.edit {
+                putString(KEY_CHAT_APPEARANCE, settings.appearanceProfile().encode())
                 putString(KEY_THEME_MODE, settings.themeMode.storedValue)
                 putBoolean(KEY_DYNAMIC_COLOR, settings.dynamicColor)
                 putString(KEY_DOUBLE_TAP_EMOJI, settings.doubleTapEmoji)
