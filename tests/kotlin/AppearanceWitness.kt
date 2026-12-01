@@ -42,4 +42,35 @@ fun main() {
         check(listOf(c.topStart, c.topEnd, c.bottomStart, c.bottomEnd).all { it in 0..radius })
     }
     println("PASS: appearance V1/V2, privacy isolation, 16 malformed fields, 4096 contrast and RGB round trips, density and 264 grouped corner configurations")
+    val prior = AppSettings(sendReadReceipts = false, sendTypingIndicators = false, mediaCacheLimit = MediaCacheLimit.ExtraLarge)
+    var count = 0
+    for (density in InboxDensity.entries) for (avatars in listOf(true, false)) for (previews in listOf(true, false))
+        for (timestamps in listOf(true, false)) for (filter in listOf(true, false)) {
+            val inbox = InboxAppearance(density, avatars, previews, timestamps, filter)
+            val profile = AppearanceProfile(chat = ChatAppearance(inbox = inbox))
+            check(AppearanceProfile.decode(profile.encode()) == profile)
+            check(prior.withAppearanceProfile(profile).withAppearanceProfile(prior.appearanceProfile()) == prior)
+            check(inbox.showPreview(true) && inbox.showPreview(false) == previews)
+            check(density.minHeightDp >= 48 && density.avatarDp + 2 * density.verticalPaddingDp <= density.minHeightDp)
+            val source = listOf(1, 2, 3, 4)
+            check(visibleInboxRows(source, filter, true) { it % 2 == 0 } == if (filter) listOf(2, 4) else source)
+            check(visibleInboxRows(source, filter, false) { error("predicate must not run") } === source)
+            count++
+        }
+    val inboxCustom = AppearanceProfile(chat = ChatAppearance(inbox = InboxAppearance(filterBar = true)))
+    for ((index, bad) in listOf(0 to "instadmx-appearance-v2", 13 to "invalid", 14 to "TRUE", 15 to "1", 16 to "false ", 17 to "", 18 to "extra")) {
+        val inboxLines = inboxCustom.encode().split('\n').toMutableList(); inboxLines[index] = bad
+        check(AppearanceProfile.decode(inboxLines.joinToString("\n")) == null)
+    }
+    for (preset in AppearancePreset.entries) {
+        val base = AppearanceProfile(chat = ChatAppearance(swipeReply = false, doubleTapReaction = false))
+        val value = preset.applyTo(base)
+        check(!value.chat.swipeReply && !value.chat.doubleTapReaction)
+        val serialized = AppearanceDraft(base, value).encode()
+        check(AppearanceDraft.restore(serialized, base).value == value)
+        check(AppearanceDraft.restore(serialized, inboxCustom).value == inboxCustom)
+        check(AppearanceDraft.restore("broken", base).value == base)
+        check(AppearanceDraft.restore(serialized + "\u0000extra", base).value == base)
+    }
+    println("PASS: $count inbox combinations, 7 malformed V3 fields, 4 presets and stale/malformed draft rejection")
 }

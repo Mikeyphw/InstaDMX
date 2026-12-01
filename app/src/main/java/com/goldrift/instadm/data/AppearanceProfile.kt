@@ -7,6 +7,18 @@ enum class MessageDensity(val joinedDp: Int, val separatedDp: Int) {
     Compact(1, 5), Standard(2, 10), Spacious(4, 16)
 }
 
+enum class InboxDensity(val minHeightDp: Int, val verticalPaddingDp: Int, val avatarDp: Int, val gapDp: Int) {
+    Compact(56, 8, 36, 12), Standard(76, 12, 48, 16), Spacious(96, 16, 56, 20)
+}
+
+data class InboxAppearance(
+    val density: InboxDensity = InboxDensity.Standard,
+    val avatars: Boolean = true,
+    val previews: Boolean = true,
+    val timestamps: Boolean = true,
+    val filterBar: Boolean = false,
+)
+
 /** Opaque RGB colors only. Bounded preferences remain safe to import from untrusted documents. */
 data class ChatAppearance(
     val amoled: Boolean = false,
@@ -19,6 +31,7 @@ data class ChatAppearance(
     val density: MessageDensity = MessageDensity.Standard,
     val swipeReply: Boolean = true,
     val doubleTapReaction: Boolean = true,
+    val inbox: InboxAppearance = InboxAppearance(),
 ) {
     init {
         require(listOf(accentRgb, outgoingRgb, incomingRgb).all { it == null || it in 0..0xffffff })
@@ -65,11 +78,14 @@ data class AppearanceProfile(
     fun encode(): String = if (chat == ChatAppearance()) {
         "instadmx-appearance-v1\n${themeMode.storedValue}\n$dynamicColor\n"
     } else with(chat) {
-        listOf("instadmx-appearance-v2", themeMode.storedValue, dynamicColor.toString(),
+        listOf(if (inbox == InboxAppearance()) "instadmx-appearance-v2" else "instadmx-appearance-v3", themeMode.storedValue, dynamicColor.toString(),
             amoled.toString(), accentRgb?.let(::appearanceRgbText) ?: "-",
             outgoingRgb?.let(::appearanceRgbText) ?: "-", incomingRgb?.let(::appearanceRgbText) ?: "-",
             wallpaper.name, bubbleRadius.toString(), fontPercent.toString(), density.name,
-            swipeReply.toString(), doubleTapReaction.toString(), "").joinToString("\n")
+            swipeReply.toString(), doubleTapReaction.toString()).let { fields ->
+            if (inbox == InboxAppearance()) fields else fields + listOf(inbox.density.name,
+                inbox.avatars.toString(), inbox.previews.toString(), inbox.timestamps.toString(), inbox.filterBar.toString())
+        }.plus("").joinToString("\n")
     }
 
     companion object {
@@ -78,11 +94,12 @@ data class AppearanceProfile(
         fun decode(raw: String): AppearanceProfile? {
             if (raw.length > MAX_BYTES) return null
             val lines = raw.split('\n')
-            if (lines.size !in setOf(4, 14) || lines.last().isNotEmpty()) return null
+            if (lines.size !in setOf(4, 14, 19) || lines.last().isNotEmpty()) return null
             val mode = ThemeMode.entries.firstOrNull { it.storedValue == lines[1] } ?: return null
             val dynamic = lines[2].toBooleanStrictOrNull() ?: return null
             if (lines[0] == "instadmx-appearance-v1" && lines.size == 4) return AppearanceProfile(mode, dynamic)
-            if (lines[0] != "instadmx-appearance-v2" || lines.size != 14) return null
+            val v3 = lines[0] == "instadmx-appearance-v3" && lines.size == 19
+            if (!v3 && (lines[0] != "instadmx-appearance-v2" || lines.size != 14)) return null
             return runCatching {
                 fun rgb(index: Int): Int? = if (lines[index] == "-") null else requireNotNull(parseAppearanceRgb(lines[index]))
                 AppearanceProfile(mode, dynamic, ChatAppearance(
@@ -92,6 +109,13 @@ data class AppearanceProfile(
                     fontPercent = lines[9].toInt(), density = MessageDensity.valueOf(lines[10]),
                     swipeReply = requireNotNull(lines[11].toBooleanStrictOrNull()),
                     doubleTapReaction = requireNotNull(lines[12].toBooleanStrictOrNull()),
+                    inbox = if (v3) InboxAppearance(
+                        density = InboxDensity.valueOf(lines[13]),
+                        avatars = requireNotNull(lines[14].toBooleanStrictOrNull()),
+                        previews = requireNotNull(lines[15].toBooleanStrictOrNull()),
+                        timestamps = requireNotNull(lines[16].toBooleanStrictOrNull()),
+                        filterBar = requireNotNull(lines[17].toBooleanStrictOrNull()),
+                    ) else InboxAppearance(),
                 ))
             }.getOrNull()
         }

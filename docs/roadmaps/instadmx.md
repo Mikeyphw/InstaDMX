@@ -1,4 +1,4 @@
-# InstaDMX roadmap 1.2
+# InstaDMX roadmap 1.3
 
 Baseline: GoldRift/InstaDM v1.15.0; exact upstream commit/tree are in `config/instadmx-assets/instadmx-upstream.json` and updated by the sync merge. This fork keeps the Kotlin and gomobile namespaces to minimize merge conflicts, but owns its application ID, update channel, signing key and data sandbox. AGPL attribution and original screenshots are retained.
 
@@ -36,3 +36,7 @@ Native required-CI tracking is registered using workflow ID 436079284 (InstaDMX 
 ## Batch C: theme and conversation appearance
 
 Device-local appearance now adds a dark-mode AMOLED option, custom opaque RGB accent and bubble colors, readable foreground selection, four transcript background presets, configurable cluster radius, chat message font scaling and density, and independent swipe-reply/double-tap reaction switches. Defaults preserve upstream rendering and gestures. The settings screen previews the same theme, color and spacing functions used by the transcript. V1 profiles remain readable; V2 profiles carry the new settings and refuse malformed or out-of-range input. Import/reset remains appearance-only and retains existing account, privacy and media preferences. The background presets do not import personal photo wallpapers; this remains separate from the planned visual editor. Android compilation and physical-device checks are separate acceptance gates.
+
+## Batch D: inbox layout and visual appearance editor
+
+Device-local inbox layout supports compact, standard and spacious rows, optional avatars, message previews, timestamps and a filter bar. Unread badges and typing indicators remain visible; the filter applies only to loaded conversations without altering their order or marking them read. Older pages can be requested explicitly while filtering. The visual editor stages a bounded appearance-only draft, offers chat/inbox previews under the draft theme, four presets and RGB swatches plus exact hex entry. Apply commits once; discard and external import/reset do not leak draft changes to saved settings. V3 exports include inbox settings while V1/V2 imports retain default inbox behavior. Android UI and physical device acceptance remain external.

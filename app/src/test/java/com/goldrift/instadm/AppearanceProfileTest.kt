@@ -1,5 +1,11 @@
 package com.goldrift.instadm
 
+import com.goldrift.instadm.data.InboxAppearance
+import com.goldrift.instadm.data.InboxDensity
+import com.goldrift.instadm.data.AppearanceDraft
+import com.goldrift.instadm.data.AppearancePreset
+import com.goldrift.instadm.data.visibleInboxRows
+import com.goldrift.instadm.data.showPreview
 import com.goldrift.instadm.data.AppSettings
 import com.goldrift.instadm.data.ChatAppearance
 import com.goldrift.instadm.data.BubbleCorners
@@ -69,5 +75,34 @@ class AppearanceProfileTest {
             val c = appearanceBubbleCorners(radius, mine, above, below)
             assertTrue(listOf(c.topStart, c.topEnd, c.bottomStart, c.bottomEnd).all { it in 0..radius })
         }
+    }
+    @Test fun inboxProfileV3RoundTripsAndRejectsMalformedFields() {
+        for (density in InboxDensity.entries) for (avatars in listOf(true, false)) for (previews in listOf(true, false)) {
+            val inbox = InboxAppearance(density, avatars, previews, timestamps = false, filterBar = true)
+            val profile = AppearanceProfile(chat = ChatAppearance(inbox = inbox))
+            assertEquals(profile, AppearanceProfile.decode(profile.encode()))
+            assertTrue(inbox.showPreview(true))
+            assertEquals(previews, inbox.showPreview(false))
+            val lines = profile.encode().split('\n').toMutableList()
+            lines[13] = "invalid"
+            assertNull(AppearanceProfile.decode(lines.joinToString("\n")))
+        }
+    }
+    @Test fun inboxFilterPreservesOrderAndSource() {
+        val rows = listOf(4, 1, 2, 3)
+        assertSame(rows, visibleInboxRows(rows, false, true) { error("filter disabled") })
+        assertSame(rows, visibleInboxRows(rows, true, false) { error("filter inactive") })
+        assertEquals(listOf(4, 2), visibleInboxRows(rows, true, true) { it % 2 == 0 })
+        assertEquals(listOf(4, 1, 2, 3), rows)
+    }
+    @Test fun restoredDraftCannotOverrideNewProfile() {
+        val base = AppearanceProfile(chat = ChatAppearance(swipeReply = false))
+        val draft = AppearancePreset.Midnight.applyTo(base)
+        assertFalse(draft.chat.swipeReply)
+        val encoded = AppearanceDraft(base, draft).encode()
+        assertEquals(draft, AppearanceDraft.restore(encoded, base).value)
+        val imported = AppearanceProfile(ThemeMode.Light)
+        assertEquals(imported, AppearanceDraft.restore(encoded, imported).value)
+        assertEquals(base, AppearanceDraft.restore(encoded + "\u0000extra", base).value)
     }
 }

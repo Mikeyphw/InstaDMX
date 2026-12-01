@@ -83,6 +83,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.material3.FilterChip
+import com.goldrift.instadm.data.visibleInboxRows
+import com.goldrift.instadm.data.showPreview
+import com.goldrift.instadm.ui.theme.LocalChatAppearance
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -165,6 +170,11 @@ fun InboxScreen(
     /** Space for a player bar floating over the bottom of the list. */
     listBottomInset: Dp = 0.dp,
 ) {
+    val appearance = LocalChatAppearance.current.inbox
+    var unreadOnly by rememberSaveable { mutableStateOf(false) }
+    val filtering = appearance.filterBar && unreadOnly
+    LaunchedEffect(appearance.filterBar) { if (!appearance.filterBar) unreadOnly = false }
+    val visibleConversations = visibleInboxRows(conversations, appearance.filterBar, unreadOnly) { it.hasUnread }
     Scaffold(
         modifier = modifier.fillMaxSize(),
         // Matches the TopAppBar so the sheet's rounded top corners read as
@@ -353,6 +363,12 @@ fun InboxScreen(
                                 onDismiss = onDismissError,
                             )
                         }
+                        if (appearance.filterBar) {
+                            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                FilterChip(selected = !unreadOnly, onClick = { unreadOnly = false }, label = { Text(stringResource(R.string.idmx_inbox_all)) })
+                                FilterChip(selected = unreadOnly, onClick = { unreadOnly = true }, label = { Text(stringResource(R.string.idmx_inbox_unread)) })
+                            }
+                        }
                         val navBarBottom = WindowInsets.navigationBars
                             .asPaddingValues()
                             .calculateBottomPadding()
@@ -364,9 +380,10 @@ fun InboxScreen(
                             hasMoreConversations,
                             isLoadingMore,
                             moreError,
+                            filtering,
                         ) {
                             derivedStateOf {
-                                if (!hasMoreConversations || isLoadingMore || moreError) {
+                                if (filtering || !hasMoreConversations || isLoadingMore || moreError) {
                                     false
                                 } else {
                                     val info = listState.layoutInfo
@@ -388,7 +405,7 @@ fun InboxScreen(
                             ),
                         ) {
                             items(
-                                items = conversations,
+                                items = visibleConversations,
                                 key = { it.id },
                                 contentType = { "conversation" },
                             ) { conversation ->
@@ -400,6 +417,11 @@ fun InboxScreen(
                                     onClick = { onConversationClick(conversation.id) },
                                 )
                             }
+                            if (filtering && visibleConversations.isEmpty()) {
+                                item(key = "filtered-empty") {
+                                    Text(stringResource(R.string.idmx_inbox_no_loaded_unread), modifier = Modifier.padding(16.dp))
+                                }
+                            }
                             if (hasMoreConversations) {
                                 item(
                                     key = "older",
@@ -409,6 +431,7 @@ fun InboxScreen(
                                         isLoading = isLoadingMore,
                                         hasError = moreError,
                                         onRetry = onRetryMore,
+                                        onLoadMore = if (filtering) onLoadMore else null,
                                     )
                                 }
                             }
@@ -426,6 +449,7 @@ private fun OlderConversationsFooter(
     isLoading: Boolean,
     hasError: Boolean,
     onRetry: () -> Unit,
+    onLoadMore: (() -> Unit)? = null,
 ) {
     Box(
         modifier = Modifier
@@ -446,6 +470,9 @@ private fun OlderConversationsFooter(
                         .size(28.dp)
                         .semantics { contentDescription = description },
                 )
+            }
+            onLoadMore != null -> TextButton(onClick = onLoadMore) {
+                Text(stringResource(R.string.idmx_inbox_load_older))
             }
         }
     }
@@ -506,13 +533,15 @@ private fun InboxMessage(
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun ConversationRow(
+internal fun ConversationRow(
     conversation: Conversation,
     selected: Boolean,
     typing: Boolean,
     typingSenders: List<ConversationParticipant>,
     onClick: () -> Unit,
+    interactive: Boolean = true,
 ) {
+    val appearance = LocalChatAppearance.current.inbox
     val lastMessage = conversation.messages.lastOrNull()
     val resources = LocalContext.current.resources
     val preview = ((lastMessage?.toPreview() ?: conversation.preview)
@@ -551,19 +580,21 @@ private fun ConversationRow(
                     Modifier
                 },
             )
-            .clickable(role = Role.Button, onClick = onClick)
+            .then(if (interactive) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
             .semantics { this.selected = selected }
-            .heightIn(min = 76.dp)
-            .padding(horizontal = 8.dp, vertical = 12.dp),
+            .heightIn(min = appearance.density.minHeightDp.dp)
+            .padding(horizontal = 8.dp, vertical = appearance.density.verticalPaddingDp.dp),
         verticalAlignment = Alignment.Top,
     ) {
-        ConversationAvatar(
-            contact = conversation.contact,
-            isGroup = conversation.isGroup,
-            participants = conversation.participants,
-            size = 48.dp,
-        )
-        Spacer(Modifier.width(16.dp))
+        if (appearance.avatars) {
+            ConversationAvatar(
+                contact = conversation.contact,
+                isGroup = conversation.isGroup,
+                participants = conversation.participants,
+                size = appearance.density.avatarDp.dp,
+            )
+            Spacer(Modifier.width(appearance.density.gapDp.dp))
+        }
         Column(Modifier.weight(1f)) {
             Text(
                 text = conversation.contact.name,
@@ -578,28 +609,30 @@ private fun ConversationRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Spacer(Modifier.height(2.dp))
-            AnimatedContent(
-                targetState = (typingText ?: preview) to (typingText != null),
-                transitionSpec = {
-                    fadeIn(motion.fastEffectsSpec()) togetherWith fadeOut(motion.fastEffectsSpec())
-                },
-                label = "conversation_preview",
-            ) { (lineText, isTypingLine) ->
-                Text(
-                    text = lineText,
-                    style = MaterialTheme.typography.bodyMedium.copy(
-                        fontWeight = if (isTypingLine || unread) FontWeight.Medium else null,
-                    ),
-                    color = when {
-                        isTypingLine -> MaterialTheme.colorScheme.primary
-                        selected -> MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f)
-                        unread -> MaterialTheme.colorScheme.onSurface
-                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+            if (appearance.showPreview(typing)) {
+                Spacer(Modifier.height(2.dp))
+                AnimatedContent(
+                    targetState = (typingText ?: preview) to (typingText != null),
+                    transitionSpec = {
+                        fadeIn(motion.fastEffectsSpec()) togetherWith fadeOut(motion.fastEffectsSpec())
                     },
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                    label = "conversation_preview",
+                ) { (lineText, isTypingLine) ->
+                    Text(
+                        text = lineText,
+                        style = MaterialTheme.typography.bodyMedium.copy(
+                            fontWeight = if (isTypingLine || unread) FontWeight.Medium else null,
+                        ),
+                        color = when {
+                            isTypingLine -> MaterialTheme.colorScheme.primary
+                            selected -> MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f)
+                            unread -> MaterialTheme.colorScheme.onSurface
+                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
         Spacer(Modifier.width(12.dp))
@@ -607,7 +640,7 @@ private fun ConversationRow(
             horizontalAlignment = Alignment.End,
             modifier = Modifier.padding(top = 2.dp),
         ) {
-            Text(
+            if (appearance.timestamps) Text(
                 text = timestamp,
                 style = MaterialTheme.typography.labelMedium.copy(
                     fontWeight = if (unread) FontWeight.SemiBold else null,
