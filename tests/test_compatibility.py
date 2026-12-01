@@ -104,6 +104,33 @@ class ArchiveTests(unittest.TestCase):
             with self.subTest(variant=variant, data=data), self.assertRaises(compat.CompatibilityError):
                 compat.verify_badging(data, variant)
 
+    def test_badging_sdk_field_compatibility(self):
+        # AAPT2 renamed sdkVersion to minSdkVersion in AOSP change d228691c8c4e.
+        # Both dialects must satisfy exactly the same SDK contract.
+        for variant, package in compat.VARIANTS.items():
+            prefix = f"package: name='{package}' versionCode='1' versionName='1.0'\n"
+            suffix = "targetSdkVersion:'37'\n"
+            if variant != "demo":
+                suffix += "uses-permission: name='android.permission.INTERNET'\n"
+            for label in ("sdkVersion", "minSdkVersion"):
+                with self.subTest(variant=variant, label=label):
+                    compat.verify_badging(prefix + f"{label}:'24'\n" + suffix, variant)
+            for invalid in ("", "sdkVersion:'23'\n", "minSdkVersion:'25'\n",
+                            "minSdkVersion:'M'\n", "minSdkVersion:24\n",
+                            "sdkVersion:'24'\nminSdkVersion:'25'\n",
+                            "sdkVersion:'24'\nminSdkVersion:'24'\n",
+                            "minSdkVersion:'24'\nminSdkVersion:'24'\n",
+                            "minSdkVersion:'24' junk\n", "minSdkVersion:'024'\n",
+                            "sdkVersion:'24'\nminSdkVersion : '24'\n"):
+                with self.subTest(variant=variant, invalid=invalid), self.assertRaisesRegex(
+                        compat.CompatibilityError, f"{variant} APK minimum SDK"):
+                    compat.verify_badging(prefix + invalid + suffix, variant)
+            for target in ("", "targetSdkVersion:'36'\n", "targetSdkVersion:37\n",
+                           "targetSdkVersion:'37'\ntargetSdkVersion:'37'\n"):
+                with self.subTest(variant=variant, target=target), self.assertRaisesRegex(
+                        compat.CompatibilityError, f"{variant} APK target SDK"):
+                    compat.verify_badging(prefix + "minSdkVersion:'24'\n" + target + suffix.split("\n", 1)[1], variant)
+
     def test_duplicate_zip_member_rejected(self):
         import warnings
         with warnings.catch_warnings():
@@ -164,6 +191,7 @@ class SourceTests(unittest.TestCase):
         original = compat.command
         calls = []
         invalid = [False]
+        sdk_label = ["sdkVersion"]
 
         def tool(*args, **kwargs):
             name = pathlib.Path(args[0]).name
@@ -173,7 +201,7 @@ class SourceTests(unittest.TestCase):
             variant = pathlib.Path(args[-1]).parent.name
             if name == "aapt2":
                 return (f"package: name='{compat.VARIANTS[variant]}' versionCode='1' versionName='1.0'\n"
-                        "sdkVersion:'24'\ntargetSdkVersion:'37'\n" +
+                        f"{sdk_label[0]}:'24'\ntargetSdkVersion:'37'\n" +
                         ("uses-permission: name='android.permission.INTERNET'\n" if variant != "demo" else ""))
             if name == "apksigner":
                 self.assertEqual(args[1:4], ("verify", "--min-sdk-version", "24"))
@@ -185,6 +213,10 @@ class SourceTests(unittest.TestCase):
         with patch.object(compat, "command", side_effect=tool):
             result = compat.verify_build(self.root, self.root / "sdk")
             self.assertEqual(set(result), set(compat.VARIANTS))
+            self.assertEqual([pathlib.Path(args[0]).name for args in calls], ["aapt2", "apksigner"] * 3)
+            sdk_label[0] = "minSdkVersion"
+            calls.clear()
+            self.assertEqual(compat.verify_build(self.root, self.root / "sdk"), result)
             self.assertEqual([pathlib.Path(args[0]).name for args in calls], ["aapt2", "apksigner"] * 3)
             invalid[0] = True
             with self.assertRaisesRegex(compat.CompatibilityError, "signature verification failed"):

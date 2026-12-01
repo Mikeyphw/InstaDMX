@@ -111,15 +111,27 @@ def verify_apk_archive(path, provenance, expected_bridge=None):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
+def require_sdk(lines, names, expected, variant, description):
+    # Android AAPT2 changed its minimum-SDK label in AOSP change d228691c8c4e.
+    # Recognize either label, but never allow duplicates, malformed values or
+    # a missing field to satisfy the exact API-level contract.
+    labels = "(?:" + "|".join(map(re.escape, names)) + ")"
+    observed = [line for line in lines if re.match(r"^\s*" + labels + r"(?=[:\s]|$)", line)]
+    require(len(observed) == 1 and re.fullmatch(labels + rf":'{expected}'", observed[0]),
+            f"{variant} APK {description} SDK mismatch: expected exactly one {names[0]} field "
+            f"(API {expected}); observed {len(observed)} matching field(s): {repr(observed[:3])[:256]}")
+
+
 def verify_badging(text, variant):
     require(variant in VARIANTS, "Unknown build variant")
     lines = text.splitlines()
     packages = [re.match(r"package: name='([^']+)'", line) for line in lines if line.startswith("package:")]
-    require(len(packages) == 1 and packages[0] and packages[0].group(1) == VARIANTS[variant], "APK package identity mismatch")
-    require([line for line in lines if line.startswith("sdkVersion:")] == ["sdkVersion:'24'"], "APK minimum SDK mismatch")
-    require([line for line in lines if line.startswith("targetSdkVersion:")] == ["targetSdkVersion:'37'"], "APK target SDK mismatch")
+    require(len(packages) == 1 and packages[0] and packages[0].group(1) == VARIANTS[variant],
+            f"{variant} APK package identity mismatch")
+    require_sdk(lines, ("minSdkVersion", "sdkVersion"), 24, variant, "minimum")
+    require_sdk(lines, ("targetSdkVersion",), 37, variant, "target")
     internet = any(re.match(r"uses-permission(?:-[^:]+)?: name='android\.permission\.INTERNET'", line) for line in lines)
-    require(internet == (variant != "demo"), "Unexpected INTERNET permission for build variant")
+    require(internet == (variant != "demo"), f"{variant} APK unexpected INTERNET permission")
 
 
 def verify_build(root, tools):
