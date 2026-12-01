@@ -241,6 +241,12 @@ class VisualEditorAuditTests(unittest.TestCase):
         self.assertIn('enabled = session.isDirty', editor)
 
 class InboxAppearanceAuditTests(unittest.TestCase):
+    def test_inbox_preview_remember_import_resolves(self):
+        editor = (ROOT / 'app/src/main/java/com/goldrift/instadm/ui/settings/ChatAppearanceSettings.kt').read_text()
+        self.assertIn('val samples = remember {', editor)
+        self.assertIn('import androidx.compose.runtime.remember', editor.splitlines(),
+                      'InboxAppearancePreview uses Compose remember; rememberSaveable is a distinct API')
+
     def test_empty_inbox_keeps_paging_and_manual_recovery(self):
         source = ROOT / 'app/src/main/java/com/goldrift/instadm'
         screen = (source / 'ui/inbox/InboxScreen.kt').read_text()
