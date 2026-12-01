@@ -13,6 +13,9 @@ import com.goldrift.instadm.data.db.ReactionEntity
 import com.goldrift.instadm.data.db.ThreadEntity
 import com.goldrift.instadm.data.db.ThreadUnreadCount
 import com.goldrift.instadm.data.db.ThreadWithParticipants
+import com.goldrift.instadm.service.SyncIncomingMessage
+import com.goldrift.instadm.service.ThreadSyncSnapshot
+import com.goldrift.instadm.service.ThreadUnreadResult
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -130,6 +133,41 @@ class ChatStore(
      */
     suspend fun threadIdsWithUnseenPreview(limit: Int): List<String> =
         threadDao.threadIdsWithUnseenPreview(limit)
+
+    suspend fun threadSyncSnapshots(): Map<String, ThreadSyncSnapshot> =
+        threadDao.syncSnapshots().associate { row ->
+            row.id to ThreadSyncSnapshot(
+                lastMessageTs = row.lastMessageTs,
+                messagesSyncedAt = row.messagesSyncedAt,
+            )
+        }
+
+    suspend fun knownMessageIds(threadId: String): Set<String> =
+        if (threadId.isBlank()) emptySet() else messageDao.messageIds(threadId).toHashSet()
+
+    suspend fun unreadIncomingForSync(
+        threadId: String,
+    ): ThreadUnreadResult {
+        val thread = threadDao.thread(threadId)
+            ?: return ThreadUnreadResult(
+                isMuted = false,
+                unreadIncoming = emptyList(),
+            )
+        val unread = messageDao.unreadIncoming(threadId).map { entity ->
+            SyncIncomingMessage(
+                id = entity.id,
+                text = entity.text,
+                senderName = entity.senderName,
+                senderFbid = entity.senderFbid,
+                timestampMs = entity.timestampMs,
+                kind = entity.kind,
+            )
+        }
+        return ThreadUnreadResult(
+            isMuted = thread.isMuted,
+            unreadIncoming = unread,
+        )
+    }
 
     fun observeThread(threadId: String): Flow<List<MessageWithMedia>> =
         messageDao.observeThread(threadId)

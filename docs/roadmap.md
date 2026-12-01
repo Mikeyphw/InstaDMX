@@ -27,13 +27,18 @@ Open work in InstaDM, checked against what the pinned [`mautrix-meta`](https://g
 ## Sync and background
 
 - **Resume realtime sync across restarts.** `instameow` supports `SetSeqID`, `DumpState`, `LoadState`, and `ResnapshotRequired` so reconnects catch up from the saved `seq_id` without a full bootstrap every time. InstaDM drops `ReconnectionStateUpdate` and does not persist `seq_id` across restarts, so each restart refetches from the newest page.
-- **Background delivery without a foreground service.** `instameow` supports Web Push via `RegisterPushNotifications` and Android FCM push via `RegisterNativePushNotifications`, which needs a native Instagram session rather than WebView cookies. InstaDM relies on `RealtimeService` holding a live DGW socket, and nothing syncs while that service is stopped because there is no push registration and no WorkManager fallback.
 
 ## App reliability
 
 - **Retry non-send actions through the outbox.** The Room outbox retries text, media, and voice notes with the same OTID. Reactions, edits, unsends, pins, and read marks go out once.
 - **Local message search.** Room has no full-text search index over cached transcripts.
 - **Diagnostics export.** There is no in-app diagnostics screen or redacted log export, so bug reports start from `logcat`.
+
+## Not planned
+
+These are deliberate trade-offs, not pending work. Each one needs a change outside the scope InstaDM has set for itself.
+
+- **Push delivery without a foreground service.** `instameow` implements Web Push through `RegisterPushNotifications` and Android FCM push through `RegisterNativePushNotifications`. InstaDM does not pursue either. FCM would replace the live socket, but it needs a native Instagram session, which Instagram only issues through its password login, and an FCM token registered under Instagram's own Firebase sender rather than one this app controls. Web Push still needs a live connection to a push service, so it would not remove the foreground service at all. The app keeps its cookie-only login: `RealtimeService` holds the DGW socket in **Live** mode and its ongoing notification is the price of instant delivery, while **Periodic** mode drops the socket for a 15+ minute WorkManager poll.
 
 ## Outside mautrix-meta or out of scope
 

@@ -29,6 +29,7 @@ import com.goldrift.instadm.data.usableCacheFile
 import com.goldrift.instadm.data.extractAudioWaveform
 import com.goldrift.instadm.data.participants
 import com.goldrift.instadm.service.AppVisibility
+import com.goldrift.instadm.InstaDmApplication
 import com.goldrift.instadm.service.RealtimeService
 import com.goldrift.instadm.service.suppressesNotification
 import com.goldrift.instadm.ui.search.SearchUser
@@ -1376,7 +1377,7 @@ class InboxState(
         val now = System.currentTimeMillis()
         if (now - (typingPingedAt[threadId] ?: 0L) < TYPING_PING_MS) return
         typingPingedAt[threadId] = now
-        RealtimeService.setTyping(threadId, true)
+        sendTyping(threadId, true)
     }
 
     /** Clears typing signals that were already sent when the viewer turns them off. */
@@ -1389,7 +1390,16 @@ class InboxState(
     /** Clears a typing signal that was already sent, if any. */
     private fun clearTyping(threadId: String) {
         if (typingPingedAt.remove(threadId) == null) return
-        RealtimeService.setTyping(threadId, false)
+        sendTyping(threadId, false)
+    }
+
+    private fun sendTyping(threadId: String, typing: Boolean) {
+        val app = appContext.applicationContext as? InstaDmApplication
+        if (app != null) {
+            app.backgroundSync.setTyping(threadId, typing)
+        } else {
+            RealtimeService.setTyping(threadId, typing)
+        }
     }
 
     private fun stopTyping(threadId: String) {

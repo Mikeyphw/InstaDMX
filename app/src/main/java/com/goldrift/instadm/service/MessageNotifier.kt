@@ -110,6 +110,18 @@ class MessageNotifier(
         events.trySend(event)
     }
 
+    /** Posts synchronously so a background worker finishes before exiting. */
+    suspend fun postNow(event: RealtimeEvent) {
+        runCatching { post(event) }
+            .onFailure { Log.w(TAG, "notification failed: ${it.javaClass.simpleName}") }
+    }
+
+    /** Removes notifications whose threads are no longer unread. */
+    suspend fun dismissReadNotificationsNow() {
+        runCatching { dismissReadNotifications() }
+            .onFailure { Log.w(TAG, "notification cleanup failed: ${it.javaClass.simpleName}") }
+    }
+
     /**
      * Drops every message notification and its stacked history. Turning preview
      * text off must not leave an older notification showing the text it hid.
@@ -145,7 +157,9 @@ class MessageNotifier(
 
         NotificationChannels.ensure(appContext)
 
-        val conversation = chatStore.threadWithParticipants(threadId)?.toConversation(previous = null)
+        val threadRecord = chatStore.threadWithParticipants(threadId)
+        if (threadRecord?.thread?.isMuted == true) return
+        val conversation = threadRecord?.toConversation(previous = null)
         val isGroup = conversation?.isGroup == true
         val sender = senderFor(message, conversation, isGroup)
         val notificationId = messageNotificationId(threadId)

@@ -23,7 +23,6 @@ import com.goldrift.instadm.data.SharedContent
 import com.goldrift.instadm.service.AppVisibility
 import com.goldrift.instadm.service.MessageNotifier
 import com.goldrift.instadm.service.VoicePlaybackNotifier
-import com.goldrift.instadm.service.RealtimeService
 import com.goldrift.instadm.ui.InstaDmApp
 import com.goldrift.instadm.ui.theme.InstaDMTheme
 
@@ -112,16 +111,18 @@ class MainActivity : ComponentActivity() {
         VoicePlaybackNotifier.hide(this)
         val app = application as InstaDmApplication
         app.updates.checkIfStale()
-        if (app.sessionStore.hasStoredSession()) {
-            RealtimeService.start(this)
-        }
+        app.backgroundSync.onForeground()
     }
 
     override fun onStop() {
         AppVisibility.isForeground = false
+        val app = application as InstaDmApplication
+        if (!isChangingConfigurations) {
+            app.backgroundSync.onBackground()
+        }
         // A note still going after the app leaves the screen names itself in
         // the shade; a rotation is not leaving.
-        val player = (application as InstaDmApplication).voicePlayer
+        val player = app.voicePlayer
         val note = player.nowPlaying
         if (!isChangingConfigurations && player.playing && note != null) {
             VoicePlaybackNotifier.show(this, note)

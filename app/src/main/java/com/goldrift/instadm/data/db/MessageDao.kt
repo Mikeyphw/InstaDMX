@@ -55,6 +55,23 @@ interface MessageDao {
     @Query("SELECT * FROM messages WHERE id = :messageId")
     suspend fun message(messageId: String): MessageEntity?
 
+    @Query("SELECT id FROM messages WHERE thread_id = :threadId")
+    suspend fun messageIds(threadId: String): List<String>
+
+    @Query(
+        """
+        SELECT m.*
+        FROM messages AS m
+        INNER JOIN threads AS t ON t.id = m.thread_id
+        WHERE m.thread_id = :threadId
+          AND m.is_from_viewer = 0
+          AND m.status != 'deleted'
+          AND m.timestamp_ms > t.read_watermark_ms
+        ORDER BY m.timestamp_ms ASC, m.id ASC
+        """,
+    )
+    suspend fun unreadIncoming(threadId: String): List<MessageEntity>
+
     @Query("SELECT * FROM messages WHERE id IN (:messageIds)")
     suspend fun messagesByIds(messageIds: List<String>): List<MessageEntity>
 

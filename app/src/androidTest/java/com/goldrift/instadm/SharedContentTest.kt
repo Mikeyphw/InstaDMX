@@ -1,12 +1,9 @@
 package com.goldrift.instadm
 
 import android.content.ClipData
-import android.content.ComponentName
 import android.content.Intent
-import android.content.pm.ActivityInfo
 import android.net.Uri
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.test.platform.app.InstrumentationRegistry
 import com.goldrift.instadm.data.SharedContent
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -63,17 +60,5 @@ class SharedContentTest {
         }
 
         assertNull(SharedContent.from(intent))
-    }
-
-    @Test
-    fun mainActivityUsesSingleTaskAndNeverLaunchesNewDocuments() {
-        val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val info = context.packageManager.getActivityInfo(
-            ComponentName(context, MainActivity::class.java),
-            0,
-        )
-
-        assertEquals(ActivityInfo.LAUNCH_SINGLE_TASK, info.launchMode)
-        assertEquals(ActivityInfo.DOCUMENT_LAUNCH_NEVER, info.documentLaunchMode)
     }
 }

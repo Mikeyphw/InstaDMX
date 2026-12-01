@@ -111,6 +111,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import com.goldrift.instadm.R
 import com.goldrift.instadm.data.AppSettings
 import com.goldrift.instadm.data.MediaCacheLimit
+import com.goldrift.instadm.data.BackgroundSyncMode
 import com.goldrift.instadm.data.ThemeMode
 import com.goldrift.instadm.ui.components.EmojiPickerDialog
 import com.goldrift.instadm.ui.components.confirm
@@ -142,6 +143,7 @@ fun SettingsScreen(
     onSendTypingChange: (Boolean) -> Unit,
     onSendReadReceiptsChange: (Boolean) -> Unit,
     onShowNotificationPreviewsChange: (Boolean) -> Unit,
+    onBackgroundSyncModeChange: (BackgroundSyncMode) -> Unit,
     onVoiceBackgroundPlaybackChange: (Boolean) -> Unit,
     onAutoCheckUpdatesChange: (Boolean) -> Unit,
     onMediaCacheLimitChange: (MediaCacheLimit) -> Unit,
@@ -430,16 +432,38 @@ fun SettingsScreen(
                     SettingsSectionHeader(R.string.settings_section_notifications)
                 }
                 item(key = "notifications-group") {
-                    SettingSwitchRow(
-                        checked = settings.showNotificationPreviews,
-                        onCheckedChange = onShowNotificationPreviewsChange,
-                        icon = Icons.Rounded.Notifications,
-                        label = stringResource(R.string.settings_notification_previews),
-                        supporting = stringResource(
-                            R.string.settings_notification_previews_supporting,
-                        ),
-                        shapes = ListItemDefaults.segmentedShapes(index = 0, count = 1),
-                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
+                        SegmentedListItem(
+                            shapes = ListItemDefaults.segmentedShapes(index = 0, count = 2),
+                            colors = settingsRowColors(),
+                            content = {
+                                Column {
+                                    Text(
+                                        text = stringResource(R.string.settings_background_sync),
+                                        style = MaterialTheme.typography.titleMedium,
+                                    )
+                                    Spacer(Modifier.height(12.dp))
+                                    BackgroundSyncModeGroup(
+                                        selected = settings.backgroundSyncMode,
+                                        onSelect = onBackgroundSyncModeChange,
+                                    )
+                                }
+                            },
+                            supportingContent = {
+                                Text(stringResource(settings.backgroundSyncMode.supportingRes()))
+                            },
+                        )
+                        SettingSwitchRow(
+                            checked = settings.showNotificationPreviews,
+                            onCheckedChange = onShowNotificationPreviewsChange,
+                            icon = Icons.Rounded.Notifications,
+                            label = stringResource(R.string.settings_notification_previews),
+                            supporting = stringResource(
+                                R.string.settings_notification_previews_supporting,
+                            ),
+                            shapes = ListItemDefaults.segmentedShapes(index = 1, count = 2),
+                        )
+                    }
                 }
 
                 item(key = "updates") {
@@ -832,10 +856,60 @@ private fun settingsRowColors() = ListItemDefaults.segmentedColors(
     supportingContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
 )
 
+@Composable
+private fun BackgroundSyncModeGroup(
+    selected: BackgroundSyncMode,
+    onSelect: (BackgroundSyncMode) -> Unit,
+) {
+    val modes = BackgroundSyncMode.entries
+    val haptic = LocalHapticFeedback.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .selectableGroup(),
+        horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
+    ) {
+        modes.forEachIndexed { index, mode ->
+            ToggleButton(
+                checked = mode == selected,
+                onCheckedChange = {
+                    if (mode != selected) haptic.segmentTick()
+                    onSelect(mode)
+                },
+                buttonSize = ToggleButtonSize.Small,
+                shapes = when (index) {
+                    0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                    modes.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                    else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+                },
+                modifier = Modifier
+                    .weight(1f)
+                    .semantics { role = Role.RadioButton },
+            ) {
+                Text(
+                    text = stringResource(mode.labelRes()),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
 private fun ThemeMode.labelRes(): Int = when (this) {
     ThemeMode.System -> R.string.settings_theme_system
     ThemeMode.Light -> R.string.settings_theme_light
     ThemeMode.Dark -> R.string.settings_theme_dark
+}
+
+private fun BackgroundSyncMode.labelRes(): Int = when (this) {
+    BackgroundSyncMode.Live -> R.string.settings_background_sync_live
+    BackgroundSyncMode.Periodic -> R.string.settings_background_sync_periodic
+}
+
+private fun BackgroundSyncMode.supportingRes(): Int = when (this) {
+    BackgroundSyncMode.Live -> R.string.settings_background_sync_live_supporting
+    BackgroundSyncMode.Periodic -> R.string.settings_background_sync_periodic_supporting
 }
 
 @Preview(name = "Settings light", showBackground = true, widthDp = 390, heightDp = 844)
@@ -853,6 +927,7 @@ private fun SettingsLightPreview() {
             onSendTypingChange = {},
             onSendReadReceiptsChange = {},
             onShowNotificationPreviewsChange = {},
+            onBackgroundSyncModeChange = {},
             onVoiceBackgroundPlaybackChange = {},
             onAutoCheckUpdatesChange = {},
             onMediaCacheLimitChange = {},
@@ -887,6 +962,7 @@ private fun SettingsDarkPreview() {
             onSendTypingChange = {},
             onSendReadReceiptsChange = {},
             onShowNotificationPreviewsChange = {},
+            onBackgroundSyncModeChange = {},
             onVoiceBackgroundPlaybackChange = {},
             onAutoCheckUpdatesChange = {},
             onMediaCacheLimitChange = {},

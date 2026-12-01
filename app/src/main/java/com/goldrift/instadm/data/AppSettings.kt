@@ -22,6 +22,22 @@ enum class ThemeMode(val storedValue: String) {
 }
 
 /**
+ * How InstaDM syncs messages when the app is not on screen.
+ * [Live] keeps a foreground service connected to DGW; [Periodic] uses
+ * WorkManager to poll every 15+ minutes without a persistent notification.
+ */
+enum class BackgroundSyncMode(val storedValue: String) {
+    Live("live"),
+    Periodic("periodic"),
+    ;
+
+    companion object {
+        fun fromStored(value: String?): BackgroundSyncMode =
+            entries.firstOrNull { it.storedValue == value } ?: Live
+    }
+}
+
+/**
  * Device-local preferences. They deliberately outlive the session and are not
  * stored in Room, whose tables are wiped on logout.
  */
@@ -32,6 +48,7 @@ data class AppSettings(
     val sendTypingIndicators: Boolean = true,
     val sendReadReceipts: Boolean = true,
     val showNotificationPreviews: Boolean = true,
+    val backgroundSyncMode: BackgroundSyncMode = BackgroundSyncMode.Live,
     /** Keeps a voice note playing when its chat closes, with a bar at the bottom. */
     val voiceBackgroundPlayback: Boolean = true,
     /** Checks the release manifest once a day while the app comes to the foreground. */

@@ -8,13 +8,13 @@ For detailed Android internals, adb cookie push, and release/ABI flags, see `.ag
 
 ## Workflow
 
-Work on whatever branch is checked out; if asked to create one, use `feat/<slug>`, `fix/<slug>`, `chore/<slug>`, `docs/<slug>`, or `test/<slug>`. Commit as you go with Conventional Commits (one logical change per commit). Never push, open a PR, or create a tag unless asked. Fork releases use annotated `instadmx-vMAJOR.MINOR.PATCH-x.REVISION` tags (`.github/workflows/release.yml`).
+Work on the assigned branch or dedicated worktree. Commit only when asked, using Conventional Commits. Never push, open a PR, or create a tag unless asked. Fork releases use annotated `instadmx-vMAJOR.MINOR.PATCH-x.REVISION` tags (`.github/workflows/release.yml`); the fork release verifier generates provenance-bound notes independently of tag signatures.
 
 Before returning to `main`:
 - New or changed behavior has a test that fails without the change.
 - Relevant checks pass.
 - Leave `docs/screenshots/` alone unless you are cutting the release (see Demo build).
-- Rebase onto `main` and `git merge --ff-only`. The user deletes the branch.
+- The user commits, rebases onto `main`, and merges with `--ff-only`.
 
 ## Checks
 
@@ -44,7 +44,8 @@ Never run `connectedDebugAndroidTest`, `:app:lintDebug`, or real-account checks 
 ## Testing & writing
 
 - **Red before green**: write a failing test at a public seam before implementing, one vertical slice at a time. Name the seam in one line first. Existing seams: `igcore` normalize layer, `ChatStore`, `Outbox`, `ProtocolMapper`, `MediaPolicy`.
-- **Good tests**: assert independent known-good literals through public interfaces; never mock internals or recompute implementation logic in assertions. Load the `tdd` skill only for complex test-first design or new seam architecture.
+- **Good tests**: assert independent known-good literals through public interfaces. A test must fail when the production code is deleted or stubbed; if it survives that, delete it instead. Never mock internals or recompute implementation logic in the assertion.
+- **Useless tests**: do not add them, and delete them when you find them. That includes tests that prove the language, a framework, a dependency, or a manifest attribute the build already guarantees; round-trip tests whose expected value is derived from the input; asserting a constant against its own literal; several tests for a one-line delegate such as `maxOf`. Load the `tdd` skill only for complex test-first design or new seam architecture.
 - **Plain prose**: active voice, short concrete sentences, no AI filler/buzzwords, no em dashes, no decorative emojis. Load `.agents/skills/unslop/SKILL.md` only for long-form docs (`README.md`, release notes), not commit messages, comments, or short UI strings.
 - **Comments**: write self-explanatory code. Comment only protocol quirks, workarounds, invariants, ordering/lifetime constraints, or magic values. No narration, banners, or doc blocks restating a signature. Do not comment untouched code.
 
@@ -72,7 +73,7 @@ Never run `connectedDebugAndroidTest`, `:app:lintDebug`, or real-account checks 
 - `demo` build type (`io.github.mikeyphw.instadmx.demo`) is offline, fictional, and never reads real sessions. Keep all demo hooks in `src/demo`; never add demo branches to production screens.
 - Visible UI changes require updating `app/src/demo/.../DemoData.kt` (new message kinds, media, threads) and `DemoProtocol.kt` (simulated behavior), and must work in airplane mode.
 - When a captured screen looks different, do not regenerate yet. `docs/screenshots/` is pinned to the latest release tag so the README gallery keeps matching the published APK; refreshing it during feature work is misleading and must not land on `main`.
-- Refresh screenshots only in the release commit right before creating a `v*` tag: update `app/src/androidTestDemo/` and expected counts in `scripts/demo-screenshots.sh`, run `./scripts/demo-screenshots.sh` (needs `Medium_Phone_API_37.0` and rewrites both `docs/screenshots/` and the README gallery), and commit the result with the release. Never hand-edit the generated README gallery block, and leave images alone if the emulator is unavailable.
+- Refresh screenshots only in the release commit right before creating a fork `instadmx-v*` tag: update `app/src/androidTestDemo/`, captions in `scripts/update-readme-screenshots.py`, and expected counts in `scripts/demo-screenshots.sh`, run `./scripts/demo-screenshots.sh` (needs `Medium_Phone_API_37.0` and rewrites both `docs/screenshots/` and the README gallery), and commit the result with the release. Never hand-edit the generated README gallery block, and leave images alone if the emulator is unavailable.
 
 ## Build gotchas
 

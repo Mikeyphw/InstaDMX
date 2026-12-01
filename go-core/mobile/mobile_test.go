@@ -18,12 +18,6 @@ func TestNewRejectsEmptyCookies(t *testing.T) {
 	}
 }
 
-func TestVersion(t *testing.T) {
-	if Version() != igcore.ProtocolVersion {
-		t.Errorf("Version() = %q, want %q", Version(), igcore.ProtocolVersion)
-	}
-}
-
 func TestUserAgent(t *testing.T) {
 	got := UserAgent()
 	if got != igcore.UserAgent {

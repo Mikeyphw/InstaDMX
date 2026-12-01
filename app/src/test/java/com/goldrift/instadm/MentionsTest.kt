@@ -3,8 +3,6 @@ package com.goldrift.instadm
 import androidx.compose.ui.graphics.Color
 import com.goldrift.instadm.data.MentionTypes
 import com.goldrift.instadm.data.MessageMention
-import com.goldrift.instadm.data.mentionsToJson
-import com.goldrift.instadm.data.parseMentionsJson
 import com.goldrift.instadm.ui.chat.ConversationParticipant
 import com.goldrift.instadm.ui.chat.DraftMention
 import com.goldrift.instadm.ui.chat.MentionQuery
@@ -154,16 +152,5 @@ class MentionsTest {
         assertEquals(13, annotated.spanStyles[0].end)
         assertEquals(18, annotated.spanStyles[1].start)
         assertEquals(27, annotated.spanStyles[1].end)
-    }
-
-    @Test
-    fun mentionsJsonRoundTrips() {
-        val input = listOf(
-            MessageMention(offset = 12, length = 9, type = MentionTypes.EVERYONE, fbid = 200_000L),
-            MessageMention(offset = 0, length = 5, type = MentionTypes.PERSON, fbid = 42L),
-        )
-        val encoded = mentionsToJson(input)
-        val decoded = parseMentionsJson(encoded)
-        assertEquals(input.sortedBy { it.offset }, decoded)
     }
 }

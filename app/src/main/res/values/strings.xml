@@ -329,6 +329,11 @@
     <string name="settings_voice_background_supporting">Play a voice message outside its chat, with a player bar at the bottom.</string>
     <string name="settings_notification_previews">Message previews</string>
     <string name="settings_notification_previews_supporting">Show message text in notifications. Sender names still appear.</string>
+    <string name="settings_background_sync">Background sync</string>
+    <string name="settings_background_sync_live">Live</string>
+    <string name="settings_background_sync_periodic">Periodic</string>
+    <string name="settings_background_sync_live_supporting">Stays connected with a background notification for instant delivery. Periodic removes it, at the cost of syncing every 15+ minutes.</string>
+    <string name="settings_background_sync_periodic_supporting">Uses WorkManager with no persistent notification. Syncs every 15+ minutes, so new messages may be delayed.</string>
     <string name="settings_clear_cache">Clear media cache</string>
     <string name="settings_clear_cache_supporting">Remove downloaded photos, videos, and voice messages. Unsent attachments are kept.</string>
     <string name="settings_clear_cache_title">Clear media cache?</string>

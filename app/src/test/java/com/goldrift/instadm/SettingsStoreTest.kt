@@ -6,6 +6,7 @@ import com.goldrift.instadm.data.AppSettings
 import com.goldrift.instadm.data.AppearanceProfile
 import com.goldrift.instadm.data.ChatAppearance
 import com.goldrift.instadm.data.appearanceProfile
+import com.goldrift.instadm.data.BackgroundSyncMode
 import com.goldrift.instadm.data.SettingsStore
 import com.goldrift.instadm.data.ThemeMode
 import com.goldrift.instadm.data.MediaCacheLimit
@@ -23,11 +24,13 @@ class SettingsStoreTest {
         store.setThemeMode(ThemeMode.Dark)
         store.setDoubleTapEmoji("  😂 ")
         store.setSendTypingIndicators(false)
+        store.setBackgroundSyncMode(BackgroundSyncMode.Periodic)
 
         assertEquals(ThemeMode.Dark, store.current.themeMode)
         assertEquals("😂", store.current.doubleTapEmoji)
         assertFalse(store.current.sendTypingIndicators)
-        assertEquals(3, writes.size)
+        assertEquals(BackgroundSyncMode.Periodic, store.current.backgroundSyncMode)
+        assertEquals(4, writes.size)
         assertEquals(store.current, writes.last())
     }
 
@@ -38,6 +41,7 @@ class SettingsStoreTest {
 
         store.setSendReadReceipts(true)
         store.setDynamicColor(true)
+        store.setBackgroundSyncMode(BackgroundSyncMode.Live)
 
         assertTrue(writes.isEmpty())
     }
@@ -72,7 +76,11 @@ class SettingsStoreTest {
     fun resetRestoresDefaultsAndPersists() {
         val writes = mutableListOf<AppSettings>()
         val store = SettingsStore(
-            initial = AppSettings(themeMode = ThemeMode.Light, sendTypingIndicators = false),
+            initial = AppSettings(
+                themeMode = ThemeMode.Light,
+                sendTypingIndicators = false,
+                backgroundSyncMode = BackgroundSyncMode.Periodic,
+            ),
             persist = { writes += it },
         )
 
@@ -82,7 +90,7 @@ class SettingsStoreTest {
         assertEquals(listOf(AppSettings()), writes)
     }
     @Test fun appearanceChangesAndResetPreserveUnrelatedPreferences() {
-        val initial = AppSettings(sendReadReceipts = false, mediaCacheLimit = MediaCacheLimit.Large)
+        val initial = AppSettings(sendReadReceipts = false, mediaCacheLimit = MediaCacheLimit.Large, backgroundSyncMode = BackgroundSyncMode.Periodic)
         val writes = mutableListOf<AppSettings>()
         val store = SettingsStore(initial, persist = { writes += it })
         val custom = AppearanceProfile(ThemeMode.Dark, false, ChatAppearance(amoled = true, fontPercent = 125))
@@ -97,7 +105,7 @@ class SettingsStoreTest {
         assertEquals(3, writes.size)
     }
     @Test fun appearanceDraftCommitsOnceAndRejectsReplacementEvenWhenProfileIsEqual() {
-        val initial = AppSettings(sendReadReceipts = false, mediaCacheLimit = MediaCacheLimit.Large)
+        val initial = AppSettings(sendReadReceipts = false, mediaCacheLimit = MediaCacheLimit.Large, backgroundSyncMode = BackgroundSyncMode.Periodic)
         val writes = mutableListOf<Pair<AppSettings, Long>>()
         val store = SettingsStore(initial, 7, persistWithRevision = { settings, revision -> writes += settings to revision })
         val base = store.current.appearanceProfile()
@@ -118,8 +126,21 @@ class SettingsStoreTest {
         assertFalse(store.current.sendReadReceipts)
         assertFalse(store.current.showNotificationPreviews)
         assertEquals(MediaCacheLimit.Large, store.current.mediaCacheLimit)
+        assertEquals(BackgroundSyncMode.Periodic, store.current.backgroundSyncMode)
         assertEquals(3, writes.size)
         assertEquals(store.current to 9L, writes.last())
+    }
+
+    @Test fun backgroundModeChangeDoesNotInvalidateAppearanceDraft() {
+        val store = SettingsStore()
+        val revision = store.appearanceRevision
+        val draft = AppearanceDraft(store.current.appearanceProfile(), revision = revision)
+            .editColor(AppearanceColorSlot.Accent, "#112233")
+        store.setBackgroundSyncMode(BackgroundSyncMode.Periodic)
+        assertEquals(revision, store.appearanceRevision)
+        assertTrue(store.applyAppearanceDraft(draft))
+        assertEquals(BackgroundSyncMode.Periodic, store.current.backgroundSyncMode)
+        assertEquals(draft.value, store.current.appearanceProfile())
     }
 
     @Test fun changingAppearanceAwayAndBackDoesNotReviveAnOldDraft() {

@@ -25,8 +25,17 @@ data class ThreadUnreadCount(
     @ColumnInfo(name = "unread_count") val unreadCount: Int,
 )
 
+data class ThreadSyncRow(
+    val id: String,
+    @ColumnInfo(name = "last_message_ts") val lastMessageTs: Long,
+    @ColumnInfo(name = "messages_synced_at") val messagesSyncedAt: Long,
+)
+
 @Dao
 interface ThreadDao {
+    @Query("SELECT id, last_message_ts, messages_synced_at FROM threads")
+    suspend fun syncSnapshots(): List<ThreadSyncRow>
+
     @Transaction
     @Query("SELECT * FROM threads ORDER BY last_activity_ms DESC")
     fun observeInbox(): Flow<List<ThreadWithParticipants>>

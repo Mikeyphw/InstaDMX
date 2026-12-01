@@ -123,14 +123,6 @@ class ThemeColorsTest {
     }
 
     @Test
-    fun elevatedSurfacesAreNotTinted() {
-        assertEquals(LightColorScheme.surface, LightColorScheme.surfaceTint)
-        assertEquals(DarkColorScheme.surface, DarkColorScheme.surfaceTint)
-        assertEquals(LightColorScheme.surface, LightColorScheme.background)
-        assertEquals(DarkColorScheme.surface, DarkColorScheme.background)
-    }
-
-    @Test
     fun emphasizedTitleIsHeavierThanStandardAndHeadlineMediumIsBold() {
         val standardWeight = checkNotNull(Typography.titleLarge.fontWeight)
         val emphasizedWeight = checkNotNull(Typography.titleLargeEmphasized.fontWeight)

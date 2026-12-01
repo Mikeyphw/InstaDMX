@@ -12,10 +12,15 @@ An Android Instagram Direct client with a Go protocol core.
 [![Platform: Android](https://img.shields.io/badge/platform-Android-3DDC84.svg)](#requirements)
 [![Go: 1.27](https://img.shields.io/badge/go-1.27-00ADD8.svg)](#requirements)
 
-InstaDM is an unofficial, experimental Instagram DM client. It pairs a Jetpack
-Compose app with a Go core that speaks the Instagram messaging protocol, so the
-inbox, conversations, sending, and realtime delivery all work without the
-official app.
+InstaDM is an unofficial Instagram DM client for Android. A Jetpack Compose app
+sits on top of a Go core that talks the Instagram messaging protocol, so the
+inbox, conversations, sending, and realtime delivery work without the official
+app. It is still experimental.
+
+Download the latest APK from the
+[releases page](https://github.com/GoldRift/InstaDM/releases) and pick the file
+for your phone. It runs on Android 7.0 and later, and most phones need
+`arm64-v8a`.
 
 > **Warning:** InstaDM is not affiliated with, endorsed by, or supported by
 > Instagram or Meta. Third-party clients can violate Instagram's Terms of
@@ -39,30 +44,25 @@ official app.
 
 ## Features
 
-**Android app**
+### Android app
 
-- In-app Instagram login in a WebView. 2FA, challenges, consent, and checkpoints
-  stay on Instagram's own page; the app never handles the password.
-- Sessions are encrypted with a non-exportable Android Keystore key and stored
-  in `noBackupFilesDir`, never in backups or the repo.
-- Inbox with cached previews, avatars, unread badges, group attribution, and
-  pull-to-refresh. It loads 20 conversations and fetches older ones as you
-  scroll past the bottom.
-- Account search from the inbox search button: type a username or name, then
-  pick a match to open its chat. An account you have not messaged yet opens a
-  chat with an empty transcript; it joins the inbox only once its first message
-  creates the thread, so backing out without sending leaves no trace. The first
-  message is text, because Instagram creates the thread with it.
-- Conversations page 30 messages at a time and scroll back to the start of the
-  thread, keeping the viewport stable while older pages load.
-- Send text, photos, videos, files, and voice notes, plus GIFs and stickers
-  picked from the keyboard. Every send is an optimistic bubble plus a durable
-  outbox row that retries with the same offline threading ID after a failure or
-  process death.
-- Share text, photos, videos, audio, or files into InstaDM from another app's
-  share sheet: filter the inbox, select one or more chats, add an optional note,
-  and send separately to each through the outbox.
-- Inline images, GIFs, stickers, videos, and reels, plus a full-screen viewer for
+- Log in on Instagram's own page in a WebView. Passwords, 2FA prompts, and
+  checkpoints never reach the app.
+- The session is encrypted with a non-exportable Android Keystore key and kept in
+  `noBackupFilesDir`, out of backups.
+- Inbox with cached previews, avatars, unread badges, group attribution, and pull
+  to refresh. It loads 20 conversations and fetches older ones as you scroll.
+- Search for an account from the inbox and open its chat, even if you have never
+  messaged it. Backing out without sending leaves no trace, because the thread
+  joins the inbox only after the first message creates it.
+- Each conversation pages 30 messages and keeps your place while older pages
+  load.
+- Send text, photos, videos, files, and voice notes, plus GIFs and stickers from
+  the keyboard. A message appears at once, and a durable outbox row retries it
+  with the same threading ID after a failure or a restart.
+- Share text, photos, videos, audio, or files into InstaDM from another app.
+  Filter the inbox, pick one or more chats, add an optional note.
+- Inline images, GIFs, stickers, videos, and reels, with a full-screen viewer for
   attachments and shared reels.
 - Voice notes record with hold-to-send, slide-up to lock, and slide-left to
   cancel, then play inline with a waveform and tap-to-seek.
@@ -79,7 +79,7 @@ official app.
   in settings.
 - A settings screen in the account sheet covers appearance (system/light/dark,
   wallpaper colors), chat behavior (double-tap reaction, typing signals, read
-  receipts), notification previews, and clearing the downloaded-media cache.
+  receipts), background synchronization, notification previews, and clearing the downloaded-media cache.
   Settings are device-local and survive logout. The visual editor previews chat
   and inbox appearance, stages presets and live hex colors, and saves only on
   Apply. Discard or profile import/reset clears pending edits.
@@ -103,7 +103,7 @@ official app.
   stripped and Instagram shares read `/reel/…`, `/p/…`, or `/stories/…`, while
   tapping still opens the full URL. Tapping a reel cover plays it in the
   full-screen viewer.
-- Realtime delivery through a foreground `dataSync`/`remoteMessaging` service, so
+- In Live mode, realtime delivery uses a foreground `dataSync`/`remoteMessaging` service, so
   new messages, edits, deletes, reactions, receipts, and typing land even when the
   UI is in the background. Background messages stack into one notification per
   conversation instead of replacing the previous body: groups show the group name
@@ -125,21 +125,23 @@ official app.
   8 MB image and 25 MB other-attachment upload caps.
 
 > **Note:** Android does not let a normal app keep a connection alive in the
-> background; the supported way is a foreground service, and every foreground
-> service must show an ongoing notification. That notification is the cost of
-> realtime delivery: it reports the connection state (`Live` when connected) and
-> carries a **Stop** action, which ends background delivery until the app is
-> opened again.
+> background, so instant delivery needs a foreground service, and every
+> foreground service shows an ongoing notification. That notification reports the
+> connection state (`Live` when connected) and carries a **Stop** action, which
+> ends background delivery until you open the app again. To avoid it, set
+> **Background sync** to **Periodic**: WorkManager then checks the inbox every 15
+> minutes or more, and the open app still receives messages live.
 
-**Go core and CLI**
+### Go core and CLI
 
-- Cookie validation and normalization, with rotated session cookies exported
-  after successful calls.
+- Validates and normalizes cookies, and exports rotated session cookies after a
+  successful call.
 - `mailbox`, `thread` (with older-page cursors), `send`, `send-media`, `send-new`,
   `media`, `mark-read`, `react`, `edit`, `unsend`, `mute`, `pin`, `add-members`,
   `remove-member`, `leave`, and `watch`.
 - A durable CLI outbox (`outbox list/retry/remove`) that reuses the original OTID.
-- An NDJSON `watch` stream with reconnect backoff and permanent-error handling.
+- An NDJSON `watch` stream that reconnects with backoff and stops on permanent
+  errors.
 - A JSON-only `gomobile` wrapper (`go-core/mobile`) that the app embeds as
   `igcore.aar`.
 
@@ -269,7 +271,7 @@ For release, build the per-ABI APKs in one step:
 ```
 
 It rebuilds the stripped AAR and writes one APK per ABI under
-`app/build/outputs/apk/release/`, about 21–23 MB each. Without signing variables
+`app/build/outputs/apk/release/`, about 21 to 23 MB each. Without signing variables
 the files are `app-<abi>-release-unsigned.apk`; with them they are
 `app-<abi>-release.apk`. The normal release path is a version tag, which runs
 the GitHub Actions workflow; see [Releases](#releases).
@@ -340,9 +342,9 @@ Enter at the key-password prompt and store the same value in both password
 secrets. Different passwords require `-storetype JKS`, which is legacy.
 
 Back up the keystore; a lost key means installed releases cannot be updated.
-Most phones use `arm64-v8a`; `x86` and `x86_64` are emulator builds. Debug and
+`x86` and `x86_64` are emulator builds. Debug and
 release builds use different keys, so uninstall a debug build before installing
-a release APK — that also deletes app data.
+a release APK, which also deletes app data.
 
 Run the workflow manually with a version to produce signed artifacts without
 publishing. For a local signed build, export the same variables:

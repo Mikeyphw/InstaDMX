@@ -1,6 +1,5 @@
 package com.goldrift.instadm.ui
 
-import android.content.Context
 import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -86,7 +85,6 @@ import coil.imageLoader
 import com.goldrift.instadm.InstaDmApplication
 import com.goldrift.instadm.R
 import com.goldrift.instadm.data.PendingShare
-import com.goldrift.instadm.service.RealtimeService
 import com.goldrift.instadm.ui.chat.CameraCaptureOverlay
 import com.goldrift.instadm.ui.chat.CameraCaptureRequest
 import com.goldrift.instadm.ui.chat.ChatBanner
@@ -299,7 +297,7 @@ fun InstaDmApp(
                         inboxState.applyMailbox(mailbox)
                         application.realtimeRecorder.start()
                         application.outbox.start()
-                        RealtimeService.restart(context)
+                        application.backgroundSync.onSessionChanged()
                         navController.navigate(Routes.Inbox) {
                             popUpTo(Routes.Login) { inclusive = true }
                             launchSingleTop = true
@@ -323,7 +321,7 @@ fun InstaDmApp(
                             onRetryMore = inboxState::retryMoreConversations,
                             onRefresh = {
                                 inboxState.refresh()
-                                RealtimeService.restart(context)
+                                application.backgroundSync.onSessionChanged()
                             },
                             onPrepareMedia = inboxState::prepareShareMedia,
                             onSendShare = inboxState::sendShare,
@@ -387,7 +385,7 @@ fun InstaDmApp(
                         onInstallUpdate = updates::install,
                         onRefresh = {
                             inboxState.refresh()
-                            RealtimeService.restart(context)
+                            application.backgroundSync.onSessionChanged()
                         },
                         onLogin = { navController.navigate(Routes.Login) },
                         onOpenChat = { threadId ->
@@ -402,7 +400,7 @@ fun InstaDmApp(
                         onLogout = {
                             inboxState.logout()
                             voicePlayer.stop()
-                            RealtimeService.stop(context)
+                            application.backgroundSync.onSignedOut()
                         },
                     )
                 }
@@ -428,6 +426,10 @@ fun InstaDmApp(
                     onShowNotificationPreviewsChange = { enabled ->
                         settingsState.setShowNotificationPreviews(enabled)
                         if (!enabled) application.messageNotifier.dropMessageNotifications()
+                    },
+                    onBackgroundSyncModeChange = { mode ->
+                        settingsState.setBackgroundSyncMode(mode)
+                        application.backgroundSync.onModeChanged()
                     },
                     onVoiceBackgroundPlaybackChange = { enabled ->
                         settingsState.setVoiceBackgroundPlayback(enabled)
