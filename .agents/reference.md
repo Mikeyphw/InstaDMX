@@ -8,7 +8,7 @@ On-demand architecture and operational details. Read only when working on the re
 - **Data flow**: Room is the UI source of truth (`data/ChatStore`, `data/db/InstaDmDatabase`), fed by `data/MailboxSync`. `data/ProtocolRepository` serializes `GoClient` calls on `Dispatchers.IO` and owns the client lifetime. `ui/chat/InboxState` holds Compose state and `ui/chat/ProtocolMapper` maps Go JSON to UI models.
 - **Realtime**: Process-scoped `RealtimeRecorder` plus foreground `RealtimeService` (`dataSync|remoteMessaging`) persist deltas even when the UI was never opened. `RealtimeService.restart` reconnects only when the stored session changed.
 - **Outbox**: Sends go through the Room `Outbox` (optimistic bubble plus durable row, same OTID on retry, up to 3 attempts, attachments copied into `filesDir/outbox`). Separate from the CLI file outbox.
-- **Media cache**: Downloaded media uses a 250 MB LRU cache under `cacheDir/media`.
+- **Media cache**: Downloaded media uses a configurable 100/250/500/1024 MiB completed-file LRU target under `cacheDir/media` (default 250 MiB). Private staging files are excluded; the target is soft.
 - **Paging**: Chat loads 30 messages per page (`THREAD_PAGE_SIZE`). Reaching the oldest bubble calls `InboxState.loadOlder`, which passes `Conversation.oldestCursor` to `GoClient.thread` and prepends through `ProtocolMapper.mapOlderPage`. `hasMoreOlder`, `oldestCursor`, `isLoadingOlder`, and `olderError` live on `Conversation`; a failed page pauses paging and shows a footer retry.
 - **Smoke test**: `GoBindingSmokeTest` skips when the cookie file is missing. It loads the mailbox, the first thread, and an older page, then waits for a `connected` watch event.
 

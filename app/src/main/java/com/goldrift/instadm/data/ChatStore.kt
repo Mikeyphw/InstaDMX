@@ -15,6 +15,7 @@ import com.goldrift.instadm.data.db.ThreadUnreadCount
 import com.goldrift.instadm.data.db.ThreadWithParticipants
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -534,18 +535,10 @@ class ChatStore(
             if (message.media.isNotEmpty()) {
                 val existingMedia = messageDao.attachments(message.id).associateBy { it.partIndex }
                 messageDao.deleteAttachments(message.id)
-                messageDao.upsertAttachments(
-                    message.media.mapIndexed { index, media ->
-                        val item = media.toAttachmentEntity(message.id, index)
-                        mergeAttachmentCache(duplicateMedia, existingMedia, index)?.let { cached ->
-                            item.copy(
-                                localPath = cached.localPath,
-                                downloadState = cached.downloadState,
-                                waveform = item.waveform ?: cached.waveform?.takeIf { it.isNotBlank() },
-                            )
-                        } ?: item
-                    },
-                )
+                val incoming = message.media.map { media ->
+                    media.toAttachmentEntity(message.id, media.partIndex)
+                }
+                messageDao.upsertAttachments(reconcileAttachmentPolicies(incoming, existingMedia, duplicateMedia))
             }
 
             updatePreviewAfterReplace(
@@ -953,6 +946,15 @@ class ChatStore(
         if (threadId.isBlank() || watermarkMs <= 0) return
         messageDao.markSeen(threadId, watermarkMs)
     }
+
+    fun observeRestrictedParts(threadId: String): Flow<Set<Pair<String, Int>>> =
+        messageDao.observeRestrictedParts(threadId).map { parts ->
+            parts.mapTo(HashSet()) { it.messageId to it.partIndex }
+        }
+
+    /** Checks the current stored policy, not just the caller's UI snapshot. */
+    internal suspend fun downloadableAttachment(threadId: String, messageId: String, partIndex: Int): AttachmentEntity? =
+        messageDao.downloadableAttachment(threadId, messageId, partIndex)
 
     /** Records the local file for an attachment downloaded on demand. */
     suspend fun markAttachmentReady(messageId: String, partIndex: Int, path: String) {
@@ -1400,17 +1402,7 @@ internal fun planServerMessageUpsert(
             attachmentIdsToDelete += msg.id
         }
         val existingMedia = existingMediaList?.associateBy { it.partIndex }.orEmpty()
-        for (item in msg.attachments) {
-            attachments += mergeAttachmentCache(duplicateMedia, existingMedia, item.partIndex)
-                ?.let { cached ->
-                    item.copy(
-                        localPath = cached.localPath,
-                        downloadState = cached.downloadState,
-                        waveform = item.waveform ?: cached.waveform?.takeIf { it.isNotBlank() },
-                    )
-                }
-                ?: item
-        }
+        attachments += reconcileAttachmentPolicies(msg.attachments, existingMedia, duplicateMedia)
 
         if (msg.id in existingReactionMsgIds) {
             reactionIdsToDelete += msg.id
@@ -1427,28 +1419,6 @@ internal fun planServerMessageUpsert(
         attachments = attachments,
         reactionIdsToDelete = reactionIdsToDelete,
         reactions = reactions,
-    )
-}
-
-private fun mergeAttachmentCache(
-    duplicateMedia: Map<Int, AttachmentEntity>,
-    existingMedia: Map<Int, AttachmentEntity>,
-    partIndex: Int,
-): AttachmentEntity? {
-    val existing = existingMedia[partIndex]
-    val duplicate = duplicateMedia[partIndex]
-    if (existing == null) return duplicate
-    if (duplicate == null) return existing
-    val downloadState = if (existing.downloadState != AttachmentEntity.DOWNLOAD_NONE) {
-        existing.downloadState
-    } else {
-        duplicate.downloadState
-    }
-    return existing.copy(
-        localPath = existing.localPath.ifBlank { duplicate.localPath },
-        downloadState = downloadState,
-        waveform = existing.waveform?.takeIf { it.isNotBlank() }
-            ?: duplicate.waveform?.takeIf { it.isNotBlank() },
     )
 }
 
@@ -1766,6 +1736,7 @@ internal fun attachments(json: JSONObject, messageId: String): List<AttachmentEn
     val result = ArrayList<AttachmentEntity>(array.length())
     for (index in 0 until array.length()) {
         val media = array.optJSONObject(index) ?: continue
+        val policy = limitedMediaPolicy(media.opt("view_once"), media.opt("view_mode"))
         result += AttachmentEntity(
             messageId = messageId,
             partIndex = index,
@@ -1781,14 +1752,14 @@ internal fun attachments(json: JSONObject, messageId: String): List<AttachmentEn
             waveform = media.optJSONArray("waveform")
                 ?.let { waveformJson(parseWaveform(it)) }
                 ?.takeIf { it.isNotBlank() },
-            viewOnce = media.optBoolean("view_once"),
-            viewMode = media.optString("view_mode"),
+            viewOnce = policy.restricted,
+            viewMode = policy.wireMode,
             targetId = media.optString("target_id"),
             shortcode = media.optString("shortcode"),
             title = media.optString("title"),
             subtitle = media.optString("subtitle"),
             targetUrl = media.optString("target_url"),
-        )
+        ).restrictedNotice()
     }
     return result
 }
@@ -1824,11 +1795,11 @@ internal fun MessageMedia.toAttachmentEntity(messageId: String, partIndex: Int):
         height = height,
         durationMs = durationMs.toLong(),
         waveform = waveformJson(waveform).takeIf { it.isNotBlank() },
-        viewOnce = viewOnce,
-        viewMode = viewMode,
+        viewOnce = isRestricted,
+        viewMode = limitedPolicy.wireMode,
         targetId = targetId,
         shortcode = shortcode,
         title = title,
         subtitle = subtitle,
         targetUrl = targetUrl,
-    )
+    ).restrictedNotice()

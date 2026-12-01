@@ -1,6 +1,7 @@
 package com.goldrift.instadm.ui.chat
 
 import com.goldrift.instadm.data.MessageMedia
+import com.goldrift.instadm.data.limitedMediaPolicy
 import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.math.abs
@@ -25,7 +26,7 @@ data class MediaViewerRequest(
 )
 
 internal fun isViewableChatMedia(media: MessageMedia): Boolean =
-    !media.viewOnce && (media.isVisual || media.isReel)
+    !media.isRestricted && (media.isVisual || media.isReel)
 
 /**
  * Collects all openable visual media across a chat transcript in chronological
@@ -321,7 +322,9 @@ internal fun decodeMediaViewerRequest(encoded: String): MediaViewerRequest? {
             val itemJson = itemsJson.optJSONObject(index) ?: continue
             val messageId = itemJson.optString("messageId")
             val type = itemJson.optString("type")
-            if (itemJson.optBoolean("viewOnce") || itemJson.optBoolean("view_once")) return@runCatching null
+            if (limitedMediaPolicy(itemJson.opt("viewOnce"), itemJson.opt("viewMode")).restricted ||
+                limitedMediaPolicy(itemJson.opt("view_once"), itemJson.opt("view_mode")).restricted
+            ) return@runCatching null
             if (messageId.isEmpty() || type.isEmpty()) continue
             items += MediaViewerItem(
                 messageId = messageId,

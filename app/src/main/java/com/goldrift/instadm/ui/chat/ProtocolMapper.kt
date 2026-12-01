@@ -14,6 +14,7 @@ import com.goldrift.instadm.data.parseAdminUserIds
 import com.goldrift.instadm.data.parseEditHistoryJson
 import com.goldrift.instadm.data.parseMentionsJson
 import com.goldrift.instadm.data.parseWaveform
+import com.goldrift.instadm.data.restrictedNotice
 import java.util.Locale
 import java.util.TimeZone
 
@@ -141,24 +142,26 @@ fun ChatMessage.toReplySnapshot(): ReplySnapshot = ReplySnapshot(
     mediaCount = media.size,
 )
 
-private fun AttachmentEntity.toMessageMedia(): MessageMedia = MessageMedia(
-    type = kind,
-    url = url,
-    previewUrl = previewUrl,
-    width = width,
-    height = height,
-    durationMs = durationMs.toInt(),
-    partIndex = partIndex,
-    localPath = localPath,
-    waveform = parseWaveform(waveform),
-    viewOnce = viewOnce,
-    viewMode = viewMode,
-    targetId = targetId,
-    shortcode = shortcode,
-    targetUrl = targetUrl,
-    title = title,
-    subtitle = subtitle,
-)
+internal fun AttachmentEntity.toMessageMedia(): MessageMedia = restrictedNotice().let { safe ->
+    MessageMedia(
+        type = safe.kind,
+        url = safe.url,
+        previewUrl = safe.previewUrl,
+        width = safe.width,
+        height = safe.height,
+        durationMs = safe.durationMs.toInt(),
+        partIndex = safe.partIndex,
+        localPath = safe.localPath,
+        waveform = parseWaveform(safe.waveform),
+        viewOnce = safe.viewOnce,
+        viewMode = safe.viewMode,
+        targetId = safe.targetId,
+        shortcode = safe.shortcode,
+        targetUrl = safe.targetUrl,
+        title = safe.title,
+        subtitle = safe.subtitle,
+    )
+}
 
 internal const val UNKNOWN_CONVERSATION_TITLE = "(unknown)"
 

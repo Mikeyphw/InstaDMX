@@ -33,14 +33,17 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.io.File
 
 internal data class MediaExportRequest(
     val threadId: String,
     val messageId: String,
     val media: MessageMedia,
-    val readyFile: File? = null,
 )
+
+private val exportMutex = Mutex()
 
 private suspend fun exportMedia(
     resolver: ContentResolver,
@@ -75,10 +78,12 @@ private suspend fun exportMedia(
         override fun create(name: String, mime: String): Uri =
             requireNotNull(DocumentsContract.createDocument(resolver, folder, mime, name))
         override fun read(entry: Uri) = requireNotNull(resolver.openInputStream(entry))
-        override fun write(entry: Uri) = requireNotNull(resolver.openOutputStream(entry, "w"))
+        override fun write(entry: Uri) = requireNotNull(resolver.openOutputStream(entry, "wt"))
         override fun remove(entry: Uri): Boolean = DocumentsContract.deleteDocument(resolver, entry)
     }
-    exportVerifiedMedia(source::inputStream, category, source.name, destination, prefix, checkActive)
+    exportMutex.withLock {
+        exportVerifiedMedia(source::inputStream, category, source.name, destination, prefix, checkActive)
+    }
 }
 
 private data class ExportProgress(
@@ -115,8 +120,8 @@ internal fun rememberMediaExporter(loadMedia: MediaLoader?): MediaExporter {
                         ensureActive()
                         try {
                             requireNotNull(request.media.exportCategory)
-                            val file = request.readyFile?.takeIf { it.isFile }
-                                ?: requireNotNull(loader)(request.threadId, request.messageId, request.media)
+                            // A viewer snapshot may be stale. Re-enter the guarded loader even for a cached file.
+                            val file = requireNotNull(loader)(request.threadId, request.messageId, request.media)
                             when (exportMedia(context.contentResolver, tree, file, request.media, exportPrefix)) {
                                 ExportOutcome.Saved -> result = result.copy(saved = result.saved + 1)
                                 ExportOutcome.Duplicate -> result = result.copy(duplicate = result.duplicate + 1)

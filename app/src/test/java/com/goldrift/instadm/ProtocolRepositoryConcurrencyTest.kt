@@ -25,7 +25,7 @@ class ProtocolRepositoryConcurrencyTest {
     @Test
     fun cachedMediaReturnsWithoutCreatingClientOrBlockingOnRpc() = runBlocking(Dispatchers.Default) {
         val cacheDir = tempFolder.newFolder("media")
-        val cached = File(cacheDir, "t1_m1_0.jpg").apply { writeText("cached-image") }
+        val cached = File(cacheDir, "media_80ba238595e98ee24e5888e0e8d066916b3e8abbbadcfa3f534d2fba6899d4cb.jpg").apply { writeText("cached-image") }
         val session = FakeSessionBacking(cacheDir, cookies = """{"sessionid":"s"}""")
         val created = AtomicInteger(0)
         val repo = ProtocolRepository(session) {
@@ -90,7 +90,7 @@ class ProtocolRepositoryConcurrencyTest {
                     )
                     assertTrue("downloads timed out", releaseDownloads.await(5, TimeUnit.SECONDS))
                     File(destPath).writeText("payload")
-                    JSONObject("""{"mime_type":"audio/mp4"}""")
+                    JSONObject("""{"mime_type":"audio/mp4","size_bytes":7}""")
                 },
                 onSendText = {
                     JSONObject("""{"message_id":"mid.fast"}""")
@@ -113,8 +113,8 @@ class ProtocolRepositoryConcurrencyTest {
         assertEquals("mid.fast", textResult.getString("message_id"))
 
         releaseDownloads.countDown()
-        assertEquals("t1_m1_0.m4a", dl1.await().name)
-        assertEquals("t1_m2_0.m4a", dl2.await().name)
+        assertEquals("media_80ba238595e98ee24e5888e0e8d066916b3e8abbbadcfa3f534d2fba6899d4cb.m4a", dl1.await().name)
+        assertEquals("media_47407ad2b81f4fab27797c59272512a656c52cc86b525f01069d06054920a4cd.m4a", dl2.await().name)
     }
 
     @Test
@@ -131,7 +131,7 @@ class ProtocolRepositoryConcurrencyTest {
                     started.countDown()
                     assertTrue(release.await(5, TimeUnit.SECONDS))
                     File(destPath).writeText("same-voice")
-                    JSONObject("""{"mime_type":"audio/mp4"}""")
+                    JSONObject("""{"mime_type":"audio/mp4","size_bytes":10}""")
                 },
             )
         }

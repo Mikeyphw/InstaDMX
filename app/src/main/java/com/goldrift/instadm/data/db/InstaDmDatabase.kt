@@ -38,6 +38,20 @@ abstract class InstaDmDatabase : RoomDatabase() {
     companion object {
         const val NAME = "instadm.db"
 
+        // Existing databases can contain legacy metadata from before policy hardening.
+        // Do not delete files by an untrusted path; remove the database references.
+        internal const val REDACT_RESTRICTED_ATTACHMENTS_SQL =
+            "UPDATE attachments SET view_once = 1, " +
+                "view_mode = CASE WHEN view_mode IN ('viewed', 'replayed') THEN view_mode ELSE 'unknown' END, " +
+                "remote_fbid = '', url = '', preview_url = '', local_path = '', mime_type = '', " +
+                "width = 0, height = 0, duration_ms = 0, waveform = NULL, download_state = 'none', " +
+                "target_id = '', shortcode = '', title = '', subtitle = '', target_url = '' " +
+                "WHERE (view_once != 0 OR view_mode != '') AND " +
+                "(view_once != 1 OR view_mode NOT IN ('viewed', 'replayed', 'unknown') OR " +
+                "remote_fbid != '' OR url != '' OR preview_url != '' OR local_path != '' OR mime_type != '' OR " +
+                "width != 0 OR height != 0 OR duration_ms != 0 OR waveform IS NOT NULL OR download_state != 'none' OR " +
+                "target_id != '' OR shortcode != '' OR title != '' OR subtitle != '' OR target_url != '')"
+
         /** v2 adds voice-note waveforms to attachments. */
         val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
@@ -207,6 +221,12 @@ abstract class InstaDmDatabase : RoomDatabase() {
                     MIGRATION_11_12,
                     MIGRATION_12_13,
                 )
+                .addCallback(object : RoomDatabase.Callback() {
+                    override fun onOpen(db: SupportSQLiteDatabase) {
+                        super.onOpen(db)
+                        db.execSQL(REDACT_RESTRICTED_ATTACHMENTS_SQL)
+                    }
+                })
                 .build()
     }
 }

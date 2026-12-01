@@ -98,6 +98,8 @@ import coil.compose.AsyncImage
 import com.goldrift.instadm.R
 import com.goldrift.instadm.service.VoicePlaybackNotifier
 import com.goldrift.instadm.data.MessageMedia
+import com.goldrift.instadm.data.usableCacheFile
+import kotlinx.coroutines.CancellationException
 import com.goldrift.instadm.ui.components.longPress
 import com.goldrift.instadm.ui.components.segmentFrequentTick
 import com.goldrift.instadm.ui.components.segmentTick
@@ -586,9 +588,6 @@ fun VoiceNoteBubble(
         }
     }
     val scope = rememberCoroutineScope()
-    var file by remember(messageId, media.partIndex, media.localPath) {
-        mutableStateOf<File?>(null)
-    }
     var loading by remember { mutableStateOf(false) }
     var failed by remember(messageId, media.partIndex) { mutableStateOf(false) }
 
@@ -615,33 +614,28 @@ fun VoiceNoteBubble(
             player.pause()
             return
         }
-        val cached = file
-        if (cached != null) {
-            haptic.toggle(true)
-            player.play(nowPlaying, cached, media.durationMs)
-            return
-        }
-        if (loading) return
+        if (loading || media.isRestricted) return
         haptic.toggle(true)
         failed = false
+        loading = true
         scope.launch {
-            val local = withContext(Dispatchers.IO) { localVoiceFile(media) }
-            if (local != null) {
-                file = local
-                player.play(nowPlaying, local, media.durationMs)
-                return@launch
-            }
-            val loader = loadMedia ?: return@launch
-            loading = true
-            val downloaded = runCatching {
-                loader(threadId, messageId, media)
-            }.getOrNull()
-            loading = false
-            if (downloaded != null) {
-                file = downloaded
-                player.play(nowPlaying, downloaded, media.durationMs)
-            } else {
+            try {
+                val downloaded = if (messageId.startsWith("local:")) {
+                    withContext(Dispatchers.IO) { localVoiceFile(media) }
+                } else {
+                    loadMedia?.invoke(threadId, messageId, media)
+                }
+                if (downloaded != null) {
+                    player.play(nowPlaying, downloaded, media.durationMs)
+                } else {
+                    failed = true
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
                 failed = true
+            } finally {
+                loading = false
             }
         }
     }
@@ -839,33 +833,29 @@ fun MusicCard(
             player.pause()
             return
         }
-        val cached = file
-        if (cached != null) {
-            haptic.toggle(true)
-            player.play(nowPlaying, cached, MUSIC_PREVIEW_MS)
-            return
-        }
-        if (loading) return
+        if (loading || media.isRestricted) return
         haptic.toggle(true)
         failed = false
+        loading = true
         scope.launch {
-            val local = withContext(Dispatchers.IO) { localVoiceFile(media) }
-            if (local != null) {
-                file = local
-                player.play(nowPlaying, local, MUSIC_PREVIEW_MS)
-                return@launch
-            }
-            val loader = loadMedia ?: return@launch
-            loading = true
-            val downloaded = runCatching {
-                loader(threadId, messageId, media)
-            }.getOrNull()
-            loading = false
-            if (downloaded != null) {
-                file = downloaded
-                player.play(nowPlaying, downloaded, MUSIC_PREVIEW_MS)
-            } else {
+            try {
+                val downloaded = if (messageId.startsWith("local:")) {
+                    withContext(Dispatchers.IO) { localVoiceFile(media) }
+                } else {
+                    loadMedia?.invoke(threadId, messageId, media)
+                }
+                if (downloaded != null) {
+                    file = downloaded
+                    player.play(nowPlaying, downloaded, MUSIC_PREVIEW_MS)
+                } else {
+                    failed = true
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
                 failed = true
+            } finally {
+                loading = false
             }
         }
     }
@@ -1170,14 +1160,15 @@ fun RecordingWaveform(
 
 /** Playable local file for an outgoing or already-downloaded note. */
 internal fun localVoiceFile(media: MessageMedia): File? {
+    if (media.isRestricted) return null
     if (media.localPath.isNotBlank()) {
         val file = File(media.localPath)
-        if (file.isFile) return file
+        if (usableCacheFile(file) && !file.name.endsWith(".download")) return file
     }
     val url = media.url
     if (url.startsWith("file:")) {
         val path = runCatching { url.toUri().path }.getOrNull() ?: return null
-        return File(path).takeIf { it.isFile }
+        return File(path).takeIf { usableCacheFile(it) && !it.name.endsWith(".download") }
     }
     return null
 }

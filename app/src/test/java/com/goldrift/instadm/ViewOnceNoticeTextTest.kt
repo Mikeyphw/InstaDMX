@@ -20,7 +20,7 @@ class ViewOnceNoticeTextTest {
             viewOnceNoticeText(media("image", "viewed")),
         )
         assertEquals(
-            R.string.chat_view_once_photo,
+            R.string.idmx_limited_unknown,
             viewOnceNoticeText(media("image", "")),
         )
     }

@@ -137,6 +137,7 @@
     <string name="instadmx_gallery_open">Instagram</string>
     <string name="instadmx_gallery_older">Load older messages</string>
     <string name="instadmx_gallery_loading">Loading…</string>
+    <string name="instadmx_gallery_opening">Preparing file…</string>
     <string name="instadmx_gallery_clear">Clear selection</string>
     <string name="instadmx_gallery_save_count">Save selected (%1$d)</string>
     <string name="media_viewer_share_error">Couldn\'t share media</string>
@@ -164,10 +165,11 @@
     <string name="chat_music_play">Play song</string>
     <string name="chat_music_pause">Pause song</string>
     <string name="chat_music_error">Couldn\'t play song</string>
-    <string name="chat_view_once_photo">This photo can only be viewed once. Use the Instagram app to view.</string>
-    <string name="chat_view_once_video">This video can only be viewed once. Use the Instagram app to view.</string>
-    <string name="chat_view_twice_photo">This photo can only be viewed twice. Use the Instagram app to view.</string>
-    <string name="chat_view_twice_video">This video can only be viewed twice. Use the Instagram app to view.</string>
+    <string name="idmx_limited_unknown">Limited media. Viewing policy or availability is unknown. Check in Instagram.</string>
+    <string name="chat_view_once_photo">View-once photo. Check availability in Instagram.</string>
+    <string name="chat_view_once_video">View-once video. Check availability in Instagram.</string>
+    <string name="chat_view_twice_photo">Replay-limited photo. Check availability in Instagram.</string>
+    <string name="chat_view_twice_video">Replay-limited video. Check availability in Instagram.</string>
     <string name="chat_mic_record">Record a voice message</string>
     <string name="chat_mic_start">Start recording</string>
     <string name="chat_mic_recording">Recording</string>

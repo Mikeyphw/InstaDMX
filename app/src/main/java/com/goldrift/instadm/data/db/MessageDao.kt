@@ -1,5 +1,6 @@
 package com.goldrift.instadm.data.db
 
+import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Embedded
 import androidx.room.Query
@@ -15,6 +16,11 @@ data class MessageWithMedia(
     val attachments: List<AttachmentEntity>,
     @Relation(parentColumn = "id", entityColumn = "message_id")
     val reactions: List<ReactionEntity>,
+)
+
+data class RestrictedAttachmentPart(
+    @ColumnInfo(name = "message_id") val messageId: String,
+    @ColumnInfo(name = "part_index") val partIndex: Int,
 )
 
 @Dao
@@ -119,15 +125,21 @@ interface MessageDao {
     @Query("DELETE FROM attachments WHERE message_id IN (:messageIds)")
     suspend fun deleteAttachmentsForMessages(messageIds: List<String>)
 
+    @Query("SELECT message_id, part_index FROM attachments WHERE (view_once != 0 OR view_mode != '') AND message_id IN (SELECT id FROM messages WHERE thread_id = :threadId)")
+    fun observeRestrictedParts(threadId: String): Flow<List<RestrictedAttachmentPart>>
+
+    @Query("SELECT attachments.* FROM attachments JOIN messages ON messages.id = attachments.message_id WHERE messages.thread_id = :threadId AND messages.status != 'deleted' AND attachments.message_id = :messageId AND attachments.part_index = :partIndex AND attachments.view_once = 0 AND attachments.view_mode = ''")
+    suspend fun downloadableAttachment(threadId: String, messageId: String, partIndex: Int): AttachmentEntity?
+
     @Query(
         "UPDATE attachments SET local_path = :path, download_state = 'ready' " +
-            "WHERE message_id = :messageId AND part_index = :partIndex",
+            "WHERE message_id = :messageId AND part_index = :partIndex AND view_once = 0 AND view_mode = ''",
     )
     suspend fun markAttachmentReady(messageId: String, partIndex: Int, path: String)
 
     @Query(
         "UPDATE attachments SET waveform = :waveform " +
-            "WHERE message_id = :messageId AND part_index = :partIndex",
+            "WHERE message_id = :messageId AND part_index = :partIndex AND view_once = 0 AND view_mode = ''",
     )
     suspend fun setAttachmentWaveform(messageId: String, partIndex: Int, waveform: String)
 
@@ -150,7 +162,7 @@ interface MessageDao {
 
     @Query(
         "UPDATE attachments SET local_path = :path, url = :uri, preview_url = :uri, " +
-            "download_state = 'ready' WHERE message_id = :messageId AND part_index = :partIndex",
+            "download_state = 'ready' WHERE message_id = :messageId AND part_index = :partIndex AND view_once = 0 AND view_mode = ''",
     )
     suspend fun setAttachmentFile(messageId: String, partIndex: Int, path: String, uri: String)
 

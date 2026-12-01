@@ -247,6 +247,19 @@ func TestSelectMediaPartRefusesViewOnce(t *testing.T) {
 	}
 }
 
+func TestUnknownOrContradictoryLimitedMediaCannotDownload(t *testing.T) {
+	client := &Client{}
+	for _, mode := range []string{"viewed", "replayed", "unknown", "future"} {
+		media := MediaView{Type: "image", URL: "https://cdn.example/full.jpg", ViewMode: mode}
+		if _, err := selectMediaPart(&MessageView{Media: []MediaView{media}}, 0); err == nil {
+			t.Fatalf("selected limited media with mode %q", mode)
+		}
+		if _, _, _, err := client.mediaDownloadTarget(context.Background(), media); err == nil {
+			t.Fatalf("resolved limited media with mode %q", mode)
+		}
+	}
+}
+
 func TestSelectMediaPartAllowsReelWithoutURL(t *testing.T) {
 	message := &MessageView{Media: []MediaView{{
 		Type:      "reel",

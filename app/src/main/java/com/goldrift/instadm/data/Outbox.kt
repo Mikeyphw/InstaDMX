@@ -553,8 +553,9 @@ class Outbox(
 
         val result = runCatching { send(entry) }
         result.onSuccess { response ->
-            complete(entry, response)
+            val released = complete(entry, response)
             outboxDao.delete(entry.id)
+            if (released != null) withContext(Dispatchers.IO) { File(released).delete() }
         }.onFailure { error ->
             val attempts = entry.attempts + 1
             val message = (error.message ?: error.javaClass.simpleName).take(500)
@@ -601,8 +602,8 @@ class Outbox(
         }
     }
 
-    private suspend fun complete(entry: OutboxEntity, result: JSONObject) {
-        val localId = entry.localMessageId ?: return
+    private suspend fun complete(entry: OutboxEntity, result: JSONObject): String? {
+        val localId = entry.localMessageId ?: return null
         val payload = JSONObject(entry.payloadJson)
         if (entry.kind == "text") {
             chatStore.completeOutgoingText(
@@ -613,7 +614,7 @@ class Outbox(
             )
         } else {
             val path = payload.optString("file_path")
-            val localPath = moveToMediaCache(entry.otid, path)
+            val localPath = copyToMediaCache(entry.otid, path)
             chatStore.completeOutgoingMedia(
                 localMessageId = localId,
                 threadId = entry.threadId,
@@ -625,31 +626,36 @@ class Outbox(
                 durationMs = payload.optLong("duration_ms"),
                 waveform = payload.optString("waveform"),
             )
-            withContext(Dispatchers.IO) {
-                pruneMediaCache(mediaCacheDir, cacheLimitBytes(), keep = File(localPath))
-            }
+            return path.takeIf { localPath != path }
         }
+        return null
     }
 
-    /**
-     * Moves a sent attachment out of the outbox into the bounded media cache so
-     * the durable queue directory does not grow forever. The attachment row is
-     * then updated with the cache path.
-     */
-    private suspend fun moveToMediaCache(otid: String, path: String): String =
+    /** Keep the durable queued file until the completed message and queue removal are recorded. */
+    private suspend fun copyToMediaCache(otid: String, path: String): String =
         withContext(Dispatchers.IO) {
             val source = File(path)
-            if (!source.isFile) return@withContext path
-            mediaCacheDir.mkdirs()
-            val target = File(mediaCacheDir, "outbox_$otid.${source.extension.ifBlank { "bin" }}")
-            val moved = runCatching { source.renameTo(target) }.getOrDefault(false)
-            if (!moved) {
-                runCatching {
-                    source.copyTo(target, overwrite = true)
-                    source.delete()
+            if (!usableCacheFile(source) || !otid.matches(Regex("[0-9]+")) ||
+                source.absoluteFile.parentFile?.canonicalFile != outboxDir.canonicalFile) return@withContext path
+            val extension = source.extension.lowercase().takeIf { it.matches(Regex("[a-z0-9]{1,8}")) } ?: "bin"
+            val target = File(mediaCacheDir, "outbox_$otid.$extension")
+            var staging: File? = null
+            try {
+                val temp = newMediaStagingFile(mediaCacheDir).also { staging = it }
+                val size = source.length()
+                val fingerprint = source.inputStream().use { input ->
+                    temp.outputStream().use { output -> copyMediaFingerprint(input, output) }
                 }
+                check(fingerprint.bytes == size && source.length() == size) { "Queued media changed during cache copy" }
+                check(temp.inputStream().use { copyMediaFingerprint(it) } == fingerprint) { "Cache copy verification failed" }
+                publishMediaCacheFile(temp, target, size, cacheLimitBytes()).absolutePath
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                path
+            } finally {
+                staging?.delete()
             }
-            if (target.isFile) target.absolutePath else path
         }
 
     /** Removes queued work and its copied attachments (used on logout). */

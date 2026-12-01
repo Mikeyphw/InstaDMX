@@ -23,6 +23,8 @@ import com.goldrift.instadm.data.ReplySnapshot
 import com.goldrift.instadm.data.SettingsStore
 import com.goldrift.instadm.data.ShareEnqueueResult
 import com.goldrift.instadm.data.db.ParticipantEntity
+import com.goldrift.instadm.data.currentSentCacheFile
+import com.goldrift.instadm.data.usableCacheFile
 import com.goldrift.instadm.data.extractAudioWaveform
 import com.goldrift.instadm.data.participants
 import com.goldrift.instadm.service.AppVisibility
@@ -1377,14 +1379,33 @@ class InboxState(
         clearTyping(threadId)
     }
 
+    internal fun observeRestrictedParts(threadId: String) = chatStore.observeRestrictedParts(threadId)
+
     /** Downloads an attachment through the Go client into the app cache. */
     suspend fun downloadMedia(
         threadId: String,
         messageId: String,
         media: MessageMedia,
     ): File {
-        val file = repository.downloadMedia(threadId, messageId, media)
+        require(!media.isRestricted) { "Attachment is unavailable or restricted" }
+        suspend fun current(): MessageMedia {
+            val stored = requireNotNull(chatStore.downloadableAttachment(threadId, messageId, media.partIndex)) {
+                "Attachment is unavailable or restricted"
+            }.toMessageMedia()
+            require(!stored.isRestricted && stored.type == media.type && stored.targetId == media.targetId) {
+                "Attachment identity changed; reopen the media"
+            }
+            return stored
+        }
+        val stored = current()
+        val sentFile = withContext(Dispatchers.IO) {
+            currentSentCacheFile(File(appContext.cacheDir, "media"), stored.localPath)
+        }
+        val file = sentFile ?: repository.downloadMedia(threadId, messageId, stored)
+        current()
+        require(withContext(Dispatchers.IO) { usableCacheFile(file) }) { "Media cache file is unavailable" }
         chatStore.markAttachmentReady(messageId, media.partIndex, file.absolutePath)
+        current()
         if (media.isVoiceNote && media.waveform.isEmpty()) {
             launchWaveformExtraction(messageId, media.partIndex, file)
         }
@@ -1402,14 +1423,19 @@ class InboxState(
         if (!waveformRequested.add(key)) return
 
         scope.launch {
-            val localFile = withContext(Dispatchers.IO) { localVoiceFile(media) }
-            if (localFile != null) {
-                launchWaveformExtraction(messageId, media.partIndex, localFile)
-            } else if (!messageId.startsWith("local:")) {
-                runCatching { downloadMedia(threadId, messageId, media) }
-                    .onFailure { waveformRequested.remove(key) }
+            if (!messageId.startsWith("local:")) {
+                try {
+                    downloadMedia(threadId, messageId, media)
+                } catch (cancelled: CancellationException) {
+                    waveformRequested.remove(key)
+                    throw cancelled
+                } catch (_: Exception) {
+                    waveformRequested.remove(key)
+                }
             } else {
-                waveformRequested.remove(key)
+                val localFile = withContext(Dispatchers.IO) { localVoiceFile(media) }
+                if (localFile != null) launchWaveformExtraction(messageId, media.partIndex, localFile)
+                else waveformRequested.remove(key)
             }
         }
     }

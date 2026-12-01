@@ -421,6 +421,19 @@ func TestNewMessageViewViewOnceMedia(t *testing.T) {
 		}
 	})
 
+	t.Run("unknown policy is restricted even with a CDN URL", func(t *testing.T) {
+		for _, mode := range []slidetypes.RavenViewMode{-1, 3, 99} {
+			view := newMessageView(ravenImage(mode, attachment), 111, nil)
+			if len(view.Media) != 1 || (!view.Media[0].ViewOnce || view.Media[0].ViewMode != "unknown") {
+				t.Fatalf("mode %v: want restricted placeholder", mode)
+			}
+			m := view.Media[0]
+			if m.URL != "" || m.FallbackURL != "" || m.PreviewURL != "" || m.PreviewFallbackURL != "" || m.AttachmentFBID != "" {
+				t.Fatalf("unknown policy exposed attachment metadata: %+v", m)
+			}
+		}
+	})
+
 	t.Run("keeps keep-in-chat media", func(t *testing.T) {
 		view := newMessageView(ravenImage(slidetypes.RavenViewModeKeepInChat, attachment), 111, nil)
 		if len(view.Media) != 1 {

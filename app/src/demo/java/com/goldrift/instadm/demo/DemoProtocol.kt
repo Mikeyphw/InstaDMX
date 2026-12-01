@@ -2,6 +2,10 @@ package com.goldrift.instadm.demo
 
 import android.content.Context
 import com.goldrift.instadm.data.ChatStore
+import com.goldrift.instadm.data.DownloadMediaCache
+import com.goldrift.instadm.data.MEDIA_CACHE_MAX_BYTES
+import com.goldrift.instadm.data.mediaCacheKey
+import com.goldrift.instadm.data.newMediaStagingFile
 import com.goldrift.instadm.data.MessageMedia
 import com.goldrift.instadm.data.ProtocolApi
 import com.goldrift.instadm.data.RealtimeBus
@@ -31,6 +35,7 @@ internal class DemoProtocol(
     private val olderPagesServed = mutableSetOf<String>()
     private val olderInboxServed = mutableSetOf<String>()
     private val echoCounter = AtomicInteger()
+    private val mediaCache by lazy { DownloadMediaCache(File(context.cacheDir, "demo-media")) { MEDIA_CACHE_MAX_BYTES } }
 
     init {
         // There is no socket in the demo, so keep the other side typing in the
@@ -220,28 +225,25 @@ internal class DemoProtocol(
         messageId: String,
         media: MessageMedia,
     ): File = withContext(Dispatchers.IO) {
-        require(!media.viewOnce) { "Limited media must be viewed in Instagram" }
+        require(!media.isRestricted) { "Limited media must be viewed in Instagram" }
         seeder.ensureSeeded()
         val name = mediaAsset(media)
-        val target = File(context.cacheDir, "demo-media/$name")
-        if (!target.isFile) {
-            target.parentFile?.mkdirs()
-            val temp = File(target.parentFile, "${target.name}.tmp")
-            context.assets.open("demo/$name").use { input ->
+        val key = mediaCacheKey("demo", name, 0)
+        val epoch = mediaCache.snapshot()
+        mediaCache.find(key, epoch)?.let { return@withContext it }
+        val temp = newMediaStagingFile(File(context.cacheDir, "demo-media"))
+        try {
+            val size = context.assets.open("demo/$name").use { input ->
                 temp.outputStream().use { output -> input.copyTo(output) }
             }
-            if (!temp.renameTo(target)) {
-                temp.copyTo(target, overwrite = true)
-                temp.delete()
-            }
+            mediaCache.publish(key, name.substringAfterLast('.'), temp, size, epoch)
+        } finally {
+            temp.delete()
         }
-        target
     }
 
     override suspend fun clearMediaCache() {
-        withContext(Dispatchers.IO) {
-            File(context.cacheDir, "demo-media").deleteRecursively()
-        }
+        withContext(Dispatchers.IO) { mediaCache.clear() }
     }
 
     private fun sentMessage(threadId: String, text: String, otid: String): JSONObject = JSONObject()

@@ -1335,7 +1335,15 @@ fun ChatScreen(
         }
     }
 
-    if (onOpenMediaViewer == null) {
+    val fallbackRestricted = fallbackViewerRequest?.items?.any { item ->
+        item.media.isRestricted || conversation.messages.any { message ->
+            message.id == item.messageId && message.media.any { it.partIndex == item.media.partIndex && it.isRestricted }
+        }
+    } == true
+    LaunchedEffect(fallbackRestricted) {
+        if (fallbackRestricted) fallbackViewerRequest = null
+    }
+    if (onOpenMediaViewer == null && !fallbackRestricted) {
         MediaViewerOverlay(
             request = fallbackViewerRequest,
             loadMedia = onLoadMedia,
@@ -3060,13 +3068,13 @@ private fun MessageBubbleContent(
     val locationEnded = message.kind == "location-ended"
     val media = message.media.filter { it.isVisual && !it.isReel }
     val shares = message.media.filter {
-        (it.isLink || it.isReel) && !it.viewOnce && !it.isLiveLocation
+        (it.isLink || it.isReel) && !it.isRestricted && !it.isLiveLocation
     }
     val music = message.media.filter { it.isMusic }
     // An ended share is an edit of the same message, so a map ingested before
     // the edit would otherwise still render under the notice.
     val locations = message.media.filter { it.isLiveLocation && !locationEnded }
-    val viewOnce = message.media.filter { it.viewOnce }
+    val viewOnce = message.media.filter { it.isRestricted }
     val voiceNotes = message.media.filter { it.isVoiceNote }
     val localMedia = message.localMedia
     val unavailable = message.kind == "unavailable" ||
