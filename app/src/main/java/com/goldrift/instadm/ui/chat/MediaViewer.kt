@@ -1,5 +1,6 @@
 package com.goldrift.instadm.ui.chat
 
+import io.github.mikeyphw.instadmx.media.openInstagramInbox
 import android.content.Context
 import android.net.Uri
 import androidx.annotation.StringRes
@@ -75,9 +76,9 @@ import coil.compose.AsyncImagePainter
 import coil.request.ImageRequest
 import com.goldrift.instadm.R
 import com.goldrift.instadm.data.MessageMedia
-import com.goldrift.instadm.data.usableCacheFile
+import io.github.mikeyphw.instadmx.media.usableCacheFile
 import kotlinx.coroutines.CancellationException
-import com.goldrift.instadm.data.LimitedMediaPolicy
+import io.github.mikeyphw.instadmx.media.LimitedMediaPolicy
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File

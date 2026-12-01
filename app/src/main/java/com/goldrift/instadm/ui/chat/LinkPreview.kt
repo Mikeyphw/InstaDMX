@@ -20,8 +20,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import com.goldrift.instadm.data.appearanceAttachmentCorner
-import com.goldrift.instadm.ui.theme.LocalChatAppearance
+import io.github.mikeyphw.instadmx.appearance.appearanceAttachmentCorner
+import io.github.mikeyphw.instadmx.appearance.LocalChatAppearance
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Place

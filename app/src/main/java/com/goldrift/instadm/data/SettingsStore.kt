@@ -1,5 +1,9 @@
 package com.goldrift.instadm.data
 
+import io.github.mikeyphw.instadmx.appearance.AppearanceDraft
+import io.github.mikeyphw.instadmx.appearance.AppearanceProfile
+import io.github.mikeyphw.instadmx.appearance.appearanceProfile
+import io.github.mikeyphw.instadmx.appearance.withAppearanceProfile
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.compose.runtime.Stable

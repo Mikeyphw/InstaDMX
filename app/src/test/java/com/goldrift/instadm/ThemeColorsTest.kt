@@ -4,9 +4,9 @@ import androidx.compose.material3.ColorScheme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
-import com.goldrift.instadm.data.ChatAppearance
-import com.goldrift.instadm.ui.theme.applyAppearance
-import com.goldrift.instadm.ui.theme.applyBubbleAppearance
+import io.github.mikeyphw.instadmx.appearance.ChatAppearance
+import io.github.mikeyphw.instadmx.appearance.applyAppearance
+import io.github.mikeyphw.instadmx.appearance.applyBubbleAppearance
 import com.goldrift.instadm.ui.theme.DarkColorScheme
 import com.goldrift.instadm.ui.theme.LightColorScheme
 import com.goldrift.instadm.ui.theme.Typography

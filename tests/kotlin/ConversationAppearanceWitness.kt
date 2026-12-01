@@ -1,3 +1,12 @@
+import io.github.mikeyphw.instadmx.appearance.AppearanceProfile
+import io.github.mikeyphw.instadmx.appearance.BubblePadding
+import io.github.mikeyphw.instadmx.appearance.ChatAppearance
+import io.github.mikeyphw.instadmx.appearance.ChatWallpaper
+import io.github.mikeyphw.instadmx.appearance.MessageDensity
+import io.github.mikeyphw.instadmx.appearance.SwipeReplyDrag
+import io.github.mikeyphw.instadmx.appearance.appearanceAttachmentCorner
+import io.github.mikeyphw.instadmx.appearance.appearanceBubblePadding
+import io.github.mikeyphw.instadmx.appearance.appearanceQuoteCorner
 import com.goldrift.instadm.data.*
 
 fun main() {

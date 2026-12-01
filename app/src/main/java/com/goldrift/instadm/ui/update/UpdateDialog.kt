@@ -24,7 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.goldrift.instadm.R
-import com.goldrift.instadm.update.UpdateApk
+import io.github.mikeyphw.instadmx.updater.UpdateApk
 import com.goldrift.instadm.update.UpdateManifest
 import com.goldrift.instadm.update.UpdateState
 import java.util.Locale

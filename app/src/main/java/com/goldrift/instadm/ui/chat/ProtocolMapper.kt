@@ -14,7 +14,7 @@ import com.goldrift.instadm.data.parseAdminUserIds
 import com.goldrift.instadm.data.parseEditHistoryJson
 import com.goldrift.instadm.data.parseMentionsJson
 import com.goldrift.instadm.data.parseWaveform
-import com.goldrift.instadm.data.restrictedNotice
+import io.github.mikeyphw.instadmx.media.restrictedNotice
 import java.util.Locale
 import java.util.TimeZone
 

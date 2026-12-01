@@ -1,6 +1,6 @@
 package com.goldrift.instadm
 
-import com.goldrift.instadm.data.pruneMediaCache
+import io.github.mikeyphw.instadmx.media.pruneMediaCache
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule

@@ -1,7 +1,10 @@
 package com.goldrift.instadm.ui.theme
 
+import io.github.mikeyphw.instadmx.appearance.LocalChatAppearance
+import io.github.mikeyphw.instadmx.appearance.applyAppearance
+import io.github.mikeyphw.instadmx.appearance.applyBubbleAppearance
 import android.os.Build
-import com.goldrift.instadm.data.ChatAppearance
+import io.github.mikeyphw.instadmx.appearance.ChatAppearance
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialExpressiveTheme

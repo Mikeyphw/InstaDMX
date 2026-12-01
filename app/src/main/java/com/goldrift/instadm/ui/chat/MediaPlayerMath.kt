@@ -1,7 +1,7 @@
 package com.goldrift.instadm.ui.chat
 
 import com.goldrift.instadm.data.MessageMedia
-import com.goldrift.instadm.data.limitedMediaPolicy
+import io.github.mikeyphw.instadmx.media.limitedMediaPolicy
 import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.math.abs

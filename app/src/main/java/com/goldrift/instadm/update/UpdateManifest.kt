@@ -1,5 +1,7 @@
 package com.goldrift.instadm.update
 
+import io.github.mikeyphw.instadmx.updater.UpdateApk
+import io.github.mikeyphw.instadmx.updater.UpdateSecurity
 import org.json.JSONObject
 import org.json.JSONTokener
 

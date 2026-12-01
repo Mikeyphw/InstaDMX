@@ -11,7 +11,7 @@ import com.goldrift.instadm.R
 import com.goldrift.instadm.data.ChatStore
 import com.goldrift.instadm.data.MailboxSync
 import com.goldrift.instadm.data.MediaReader
-import com.goldrift.instadm.data.inboxCursorAdvanced
+import io.github.mikeyphw.instadmx.appearance.inboxCursorAdvanced
 import com.goldrift.instadm.data.MessageMedia
 import com.goldrift.instadm.data.Outbox
 import com.goldrift.instadm.data.PickedMedia
@@ -24,8 +24,8 @@ import com.goldrift.instadm.data.ReplySnapshot
 import com.goldrift.instadm.data.SettingsStore
 import com.goldrift.instadm.data.ShareEnqueueResult
 import com.goldrift.instadm.data.db.ParticipantEntity
-import com.goldrift.instadm.data.currentSentCacheFile
-import com.goldrift.instadm.data.usableCacheFile
+import io.github.mikeyphw.instadmx.media.currentSentCacheFile
+import io.github.mikeyphw.instadmx.media.usableCacheFile
 import com.goldrift.instadm.data.extractAudioWaveform
 import com.goldrift.instadm.data.participants
 import com.goldrift.instadm.service.AppVisibility

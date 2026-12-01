@@ -1,3 +1,9 @@
+import io.github.mikeyphw.instadmx.appearance.AppearanceColorSlot
+import io.github.mikeyphw.instadmx.appearance.AppearanceDraft
+import io.github.mikeyphw.instadmx.appearance.AppearancePreset
+import io.github.mikeyphw.instadmx.appearance.AppearanceProfile
+import io.github.mikeyphw.instadmx.appearance.ChatAppearance
+import io.github.mikeyphw.instadmx.appearance.InboxAppearance
 import com.goldrift.instadm.data.*
 
 fun main() {

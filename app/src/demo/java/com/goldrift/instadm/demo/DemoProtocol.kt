@@ -2,10 +2,10 @@ package com.goldrift.instadm.demo
 
 import android.content.Context
 import com.goldrift.instadm.data.ChatStore
-import com.goldrift.instadm.data.DownloadMediaCache
+import io.github.mikeyphw.instadmx.media.DownloadMediaCache
 import com.goldrift.instadm.data.MEDIA_CACHE_MAX_BYTES
-import com.goldrift.instadm.data.mediaCacheKey
-import com.goldrift.instadm.data.newMediaStagingFile
+import io.github.mikeyphw.instadmx.media.mediaCacheKey
+import io.github.mikeyphw.instadmx.media.newMediaStagingFile
 import com.goldrift.instadm.data.MessageMedia
 import com.goldrift.instadm.data.ProtocolApi
 import com.goldrift.instadm.data.RealtimeBus

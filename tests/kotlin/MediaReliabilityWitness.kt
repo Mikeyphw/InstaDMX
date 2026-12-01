@@ -1,4 +1,4 @@
-import com.goldrift.instadm.runMediaReliabilityChecks
+import io.github.mikeyphw.instadmx.media.runMediaReliabilityChecks
 
 fun main() {
     val count = runMediaReliabilityChecks()

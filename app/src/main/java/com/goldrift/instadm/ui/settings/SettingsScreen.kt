@@ -1,14 +1,13 @@
 package com.goldrift.instadm.ui.settings
 
 import android.os.Build
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import com.goldrift.instadm.data.AppearanceDraft
-import com.goldrift.instadm.data.AppearanceProfile
-import com.goldrift.instadm.data.appearanceProfile
-import com.goldrift.instadm.data.readBoundedUtf8
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import io.github.mikeyphw.instadmx.settings.ForkCacheLimitSetting
+import io.github.mikeyphw.instadmx.settings.forkAppearanceItems
+import io.github.mikeyphw.instadmx.settings.rememberForkAppearanceActions
+import io.github.mikeyphw.instadmx.settings.rememberForkCacheLimitAction
+import io.github.mikeyphw.instadmx.appearance.AppearanceDraft
+import io.github.mikeyphw.instadmx.appearance.AppearanceProfile
+import io.github.mikeyphw.instadmx.appearance.appearanceProfile
 import android.widget.Toast
 import androidx.annotation.StringRes
 import androidx.compose.animation.core.animateFloatAsState
@@ -119,7 +118,7 @@ import com.goldrift.instadm.ui.components.segmentTick
 import com.goldrift.instadm.ui.components.toggle
 import com.goldrift.instadm.ui.theme.InstaDMTheme
 import com.goldrift.instadm.ui.update.UpdateDialog
-import com.goldrift.instadm.update.UpdateApk
+import io.github.mikeyphw.instadmx.updater.UpdateApk
 import com.goldrift.instadm.update.UpdateInstaller
 import com.goldrift.instadm.update.UpdateManifest
 import com.goldrift.instadm.update.UpdateState
@@ -158,33 +157,9 @@ fun SettingsScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
-    var chooseCacheLimit by remember { mutableStateOf(false) }
-    val exportProfile = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
-        if (uri != null) scope.launch {
-            val profile = settings.appearanceProfile()
-            val ok = withContext(Dispatchers.IO) {
-                runCatching {
-                    requireNotNull(context.contentResolver.openOutputStream(uri, "wt")).use {
-                        it.write(profile.encode().toByteArray(Charsets.UTF_8))
-                    }
-                }.isSuccess
-            }
-            Toast.makeText(context, if (ok) R.string.idmx_profile_saved else R.string.idmx_profile_error, Toast.LENGTH_SHORT).show()
-        }
-    }
-    val importProfile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) scope.launch {
-            val profile = withContext(Dispatchers.IO) {
-                runCatching {
-                    requireNotNull(context.contentResolver.openInputStream(uri)).use { input ->
-                        AppearanceProfile.decode(readBoundedUtf8(input, AppearanceProfile.MAX_BYTES))
-                    }
-                }.getOrNull()
-            }
-            if (profile != null) onAppearanceProfileChange(profile)
-            Toast.makeText(context, if (profile != null) R.string.idmx_profile_loaded else R.string.idmx_profile_error, Toast.LENGTH_SHORT).show()
-        }
-    }
+    val profile = settings.appearanceProfile()
+    val appearanceActions = rememberForkAppearanceActions(profile, onAppearanceProfileChange)
+    val openCacheLimit = rememberForkCacheLimitAction(settings.mediaCacheLimit, onMediaCacheLimitChange)
     var showEmojiPicker by remember { mutableStateOf(false) }
     var confirmClearCache by remember { mutableStateOf(false) }
     var clearingCache by remember { mutableStateOf(false) }
@@ -201,13 +176,6 @@ fun SettingsScreen(
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
-    val upstreamVersion = remember(context) {
-        runCatching {
-            context.assets.open("instadmx-upstream.json").bufferedReader().use {
-                org.json.JSONObject(it.readText()).getString("tag")
-            }
-        }.getOrDefault(context.getString(R.string.idmx_unknown_upstream))
     }
     val dynamicColorSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
@@ -320,53 +288,13 @@ fun SettingsScreen(
                     }
                 }
 
-                item(key = "instadmx") {
-                    SettingsSectionHeader(R.string.idmx_section)
-                }
-                item(key = "instadmx-build-info") {
-                    Text(
-                        text = stringResource(R.string.idmx_build_info, installedVersion, upstreamVersion),
-                        style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.padding(vertical = 8.dp),
-                    )
-                    Text(
-                        text = stringResource(R.string.idmx_capabilities),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(bottom = 8.dp),
-                    )
-                }
-                item(key = "instadmx-appearance") {
-                    ChatAppearanceSettings(settings.appearanceProfile(), appearanceRevision, onApplyAppearanceDraft)
-                }
-                item(key = "instadmx-profile") {
-                    Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
-                        SettingActionRow(
-                            onClick = { exportProfile.launch("instadmx-appearance.txt") },
-                            icon = Icons.Rounded.Palette,
-                            label = stringResource(R.string.idmx_profile_export),
-                            supporting = stringResource(R.string.idmx_profile_export_hint),
-                            shapes = ListItemDefaults.segmentedShapes(index = 0, count = 3),
-                            trailing = {},
-                        )
-                        SettingActionRow(
-                            onClick = { importProfile.launch(arrayOf("text/plain", "application/octet-stream")) },
-                            icon = Icons.Rounded.Sync,
-                            label = stringResource(R.string.idmx_profile_import),
-                            supporting = stringResource(R.string.idmx_profile_import_hint),
-                            shapes = ListItemDefaults.segmentedShapes(index = 1, count = 3),
-                            trailing = {},
-                        )
-                        SettingActionRow(
-                            onClick = { onAppearanceProfileChange(AppearanceProfile()) },
-                            icon = Icons.Rounded.Refresh,
-                            label = stringResource(R.string.idmx_profile_reset),
-                            supporting = stringResource(R.string.idmx_profile_reset_hint),
-                            shapes = ListItemDefaults.segmentedShapes(index = 2, count = 3),
-                            trailing = {},
-                        )
-                    }
-                }
+                forkAppearanceItems(
+                    profile = profile,
+                    appearanceRevision = appearanceRevision,
+                    onApplyAppearanceDraft = onApplyAppearanceDraft,
+                    installedVersion = installedVersion,
+                    actions = appearanceActions,
+                )
                 item(key = "chats") {
                     SettingsSectionHeader(R.string.settings_section_chats)
                 }
@@ -541,13 +469,10 @@ fun SettingsScreen(
                 }
                 item(key = "storage-group") {
                     Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
-                        SettingActionRow(
-                            onClick = { chooseCacheLimit = true },
-                            icon = Icons.Rounded.DeleteSweep,
-                            label = stringResource(R.string.instadmx_cache_limit),
-                            supporting = stringResource(R.string.instadmx_cache_limit_hint),
+                        ForkCacheLimitSetting(
+                            limit = settings.mediaCacheLimit,
+                            onClick = openCacheLimit,
                             shapes = ListItemDefaults.segmentedShapes(index = 0, count = 2),
-                            trailing = { SettingsTrailingPill(stringResource(R.string.instadmx_cache_mib, settings.mediaCacheLimit.mebibytes)) },
                         )
                         SettingActionRow(
                             onClick = { confirmClearCache = true },
@@ -565,30 +490,6 @@ fun SettingsScreen(
                 }
             }
         }
-    }
-
-    if (chooseCacheLimit) {
-        AlertDialog(
-            onDismissRequest = { chooseCacheLimit = false },
-            title = { Text(stringResource(R.string.instadmx_cache_limit)) },
-            text = {
-                Column {
-                    MediaCacheLimit.entries.forEach { limit ->
-                        TextButton(onClick = {
-                            onMediaCacheLimitChange(limit)
-                            chooseCacheLimit = false
-                        }) {
-                            Text(stringResource(R.string.instadmx_cache_mib, limit.mebibytes))
-                            if (limit == settings.mediaCacheLimit) {
-                                Spacer(Modifier.width(8.dp))
-                                Icon(Icons.Rounded.Check, contentDescription = stringResource(R.string.instadmx_cache_selected))
-                            }
-                        }
-                    }
-                }
-            },
-            confirmButton = { TextButton(onClick = { chooseCacheLimit = false }) { Text(stringResource(R.string.instadmx_export_cancel)) } },
-        )
     }
 
     if (showEmojiPicker) {
@@ -686,7 +587,7 @@ private fun updateStateLabel(state: UpdateState): String = when (state) {
 }
 
 @Composable
-private fun SettingsSectionHeader(@StringRes title: Int) {
+internal fun SettingsSectionHeader(@StringRes title: Int) {
     Text(
         text = stringResource(title),
         style = MaterialTheme.typography.titleSmall,
@@ -793,7 +694,7 @@ private fun SettingSwitchRow(
 }
 
 @Composable
-private fun SettingActionRow(
+internal fun SettingActionRow(
     onClick: () -> Unit,
     icon: ImageVector,
     label: String,
@@ -818,7 +719,7 @@ private fun SettingActionRow(
 }
 
 @Composable
-private fun SettingsTrailingPill(text: String) {
+internal fun SettingsTrailingPill(text: String) {
     Surface(
         shape = CircleShape,
         color = MaterialTheme.colorScheme.surfaceContainerHighest,

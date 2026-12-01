@@ -1,5 +1,8 @@
 package com.goldrift.instadm.update
 
+import io.github.mikeyphw.instadmx.updater.UpdateApk
+import io.github.mikeyphw.instadmx.updater.UpdateHttp
+import io.github.mikeyphw.instadmx.updater.UpdateSecurity
 import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInstaller
@@ -11,7 +14,7 @@ import androidx.compose.runtime.setValue
 import androidx.core.content.edit
 import com.goldrift.instadm.InstaDmApplication
 import com.goldrift.instadm.R
-import com.goldrift.instadm.data.readBoundedUtf8
+import io.github.mikeyphw.instadmx.settings.readBoundedUtf8
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers

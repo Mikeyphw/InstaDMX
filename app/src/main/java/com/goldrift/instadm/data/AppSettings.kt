@@ -1,5 +1,7 @@
 package com.goldrift.instadm.data
 
+import io.github.mikeyphw.instadmx.appearance.ChatAppearance
+
 /** Emoji a double tap sends unless the viewer picked another one. */
 const val DEFAULT_DOUBLE_TAP_EMOJI = "❤️"
 

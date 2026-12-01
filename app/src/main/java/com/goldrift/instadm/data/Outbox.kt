@@ -1,5 +1,9 @@
 package com.goldrift.instadm.data
 
+import io.github.mikeyphw.instadmx.media.copyMediaFingerprint
+import io.github.mikeyphw.instadmx.media.newMediaStagingFile
+import io.github.mikeyphw.instadmx.media.publishMediaCacheFile
+import io.github.mikeyphw.instadmx.media.usableCacheFile
 import androidx.room.withTransaction
 import com.goldrift.instadm.data.db.AttachmentEntity
 import com.goldrift.instadm.data.db.InstaDmDatabase
