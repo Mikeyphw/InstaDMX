@@ -3,6 +3,12 @@ on:
   schedule:
     - cron: '17 */6 * * *'
   workflow_dispatch:
+    inputs:
+      check_only:
+        description: Rehearse the upstream merge without any remote writes
+        type: boolean
+        required: false
+        default: true
 permissions:
   contents: read
 concurrency:
@@ -10,7 +16,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   synchronize:
-    if: github.repository == 'Mikeyphw/InstaDMX'
+    if: github.repository == 'Mikeyphw/InstaDMX' && (github.event_name == 'schedule' || !inputs.check_only)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -25,3 +31,19 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.INSTADMX_SYNC_TOKEN }}
         run: python3 -B scripts/instadmx_sync.py
+  compatibility:
+    if: github.repository == 'Mikeyphw/InstaDMX' && github.event_name == 'workflow_dispatch' && inputs.check_only
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Configure rehearsal merge author
+        run: git config user.name 'InstaDMX Sync' && git config user.email 'instadmx-sync@users.noreply.github.com'
+      - name: Rehearse stable upstream merge
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B scripts/instadmx_sync.py --check-only
