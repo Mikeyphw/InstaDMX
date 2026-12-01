@@ -41,7 +41,7 @@ data class AttachmentEntity(
      * belongs to the official app, so the bubble only shows a notice.
      */
     @ColumnInfo(name = "view_once") val viewOnce: Boolean = false,
-    /** Raven replay policy for [viewOnce] media: `viewed` or `replayed`. */
+    /** Raven policy: `viewed`, `replayed` or `unknown`. */
     @ColumnInfo(name = "view_mode") val viewMode: String = "",
     /**
      * Instagram media ID for a native reel share. Persisting it lets the app

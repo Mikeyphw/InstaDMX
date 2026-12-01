@@ -261,6 +261,10 @@ import com.goldrift.instadm.ui.search.SearchUser
 import com.goldrift.instadm.ui.theme.InstaDMTheme
 import com.goldrift.instadm.ui.theme.LocalMessageBubbleColors
 import com.goldrift.instadm.data.appearanceBubbleCorners
+import com.goldrift.instadm.data.appearanceBubblePadding
+import com.goldrift.instadm.data.appearanceQuoteCorner
+import com.goldrift.instadm.data.SwipeReplyDrag
+import androidx.compose.runtime.key
 import com.goldrift.instadm.ui.theme.LocalChatAppearance
 import com.goldrift.instadm.ui.theme.chatWallpaper
 import com.goldrift.instadm.ui.theme.withChatFont
@@ -271,15 +275,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
-/** Bubble corner radius, shared with nested share cards so their curves line up. */
-internal val BubbleCornerRadius = 24.dp
-
-/** Inset between a bubble's edge and an inline attachment. */
-internal val AttachmentInset = 4.dp
-
-private val QuoteCardShape = RoundedCornerShape(16.dp)
-
-private fun bubbleShape(isMine: Boolean, position: ClusterPosition, radius: Int): RoundedCornerShape {
+internal fun bubbleShape(isMine: Boolean, position: ClusterPosition, radius: Int): RoundedCornerShape {
     val joinsAbove = position == ClusterPosition.Middle || position == ClusterPosition.Last
     val joinsBelow = position == ClusterPosition.Middle || position == ClusterPosition.First
     val corners = appearanceBubbleCorners(radius, isMine, joinsAbove, joinsBelow)
@@ -1036,7 +1032,7 @@ fun ChatScreen(
             shape = chatContentShape,
             color = MaterialTheme.colorScheme.surface,
         ) {
-            Column(Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxSize().chatWallpaper(MaterialTheme.colorScheme, LocalChatAppearance.current)) {
                 LiveAnnouncement(arrivalAnnouncement)
                 LiveAnnouncement(typingAnnouncement)
                 var lastErrorMessage by remember { mutableStateOf(errorMessage) }
@@ -1335,7 +1331,15 @@ fun ChatScreen(
         }
     }
 
-    if (onOpenMediaViewer == null) {
+    val fallbackRestricted = fallbackViewerRequest?.items?.any { item ->
+        item.media.isRestricted || conversation.messages.any { message ->
+            message.id == item.messageId && message.media.any { it.partIndex == item.media.partIndex && it.isRestricted }
+        }
+    } == true
+    LaunchedEffect(fallbackRestricted) {
+        if (fallbackRestricted) fallbackViewerRequest = null
+    }
+    if (onOpenMediaViewer == null && !fallbackRestricted) {
         MediaViewerOverlay(
             request = fallbackViewerRequest,
             loadMedia = onLoadMedia,
@@ -2020,7 +2024,7 @@ private fun MessageList(
         LazyColumn(
             state = listState,
             reverseLayout = true,
-            modifier = modifier.fillMaxSize().chatWallpaper(MaterialTheme.colorScheme, appearance).testTag("message_list"),
+            modifier = modifier.fillMaxSize().testTag("message_list"),
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(0.dp),
         ) {
@@ -2321,33 +2325,35 @@ private fun MessageRow(
 ) {
     val isMine = message.sender == MessageSender.Me
     // The tap, double-tap, and long-press detectors live in a pointerInput keyed
-    // only on the message, so read the current callbacks through state rather
+    // on the message and gesture eligibility, so read current callbacks through state rather
     // than capturing the ones present when the bubble first composed.
     val currentOnToggleTimestamp by rememberUpdatedState(onToggleTimestamp)
     val currentOnLongPress by rememberUpdatedState(onLongPress)
     val currentOnLike by rememberUpdatedState(onLike)
+    val currentOnReply by rememberUpdatedState(onReply)
     val canShowActions by rememberUpdatedState(message.isServerMessage())
     val bubbles = LocalMessageBubbleColors.current
     val appearance = LocalChatAppearance.current
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
     val motion = MaterialTheme.motionScheme
-    // Outlining the bubble a quote jumped to lets the eye find it after the
-    // scroll; the tint comes from the bubble's own content role so an outgoing
-    // accent bubble and a neutral incoming bubble both keep it visible.
+    // Standalone emoji and stickers sit directly on the transcript surface.
+    val stickerOnly = message.isStickerOnly()
+    val emojiOnly = message.isJumboEmoji()
+    val transparentBubble = stickerOnly || emojiOnly
+    // An unfilled bubble must use a transcript foreground rather than the
+    // foreground of the (possibly custom) fill that is not actually drawn.
     val jumpOutline by animateColorAsState(
-        targetValue = if (highlighted) {
-            if (isMine) bubbles.onOutgoing else if (appearance.incomingRgb != null) bubbles.onIncoming else bubbles.accent
-        } else {
-            Color.Transparent
+        targetValue = when {
+            !highlighted -> Color.Transparent
+            transparentBubble -> MaterialTheme.colorScheme.onSurface
+            isMine -> bubbles.onOutgoing
+            appearance.incomingRgb != null -> bubbles.onIncoming
+            else -> bubbles.accent
         },
         animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
         label = "quoteJumpOutline",
     )
-    // A sticker or 1 to 3 standalone emoji renders directly without a bubble container.
-    val stickerOnly = message.isStickerOnly()
-    val emojiOnly = message.isJumboEmoji()
-    val transparentBubble = stickerOnly || emojiOnly
     var reactionBurstToken by remember(message.id) { mutableIntStateOf(0) }
     val canReply = message.canReply() && appearance.swipeReply
     val messageStatus = when {
@@ -2356,12 +2362,24 @@ private fun MessageRow(
         message.seen -> MessageStatus.Seen
         else -> MessageStatus.Sent
     }
-    val scope = rememberCoroutineScope()
+    val currentCanReply by rememberUpdatedState(canReply)
+    val canDoubleTap = message.canReact() && appearance.doubleTapReaction
+    val currentCanDoubleTap by rememberUpdatedState(canDoubleTap)
     val replyThreshold = with(density) { SWIPE_REPLY_THRESHOLD.toPx() }
     val maxDrag = with(density) { SWIPE_REPLY_MAX.toPx() }
-    val swipeOffset = remember(message.id) { Animatable(0f) }
-    var swipeVisible by remember(message.id) { mutableStateOf(false) }
-    var replyArmed by remember(message.id) { mutableStateOf(false) }
+    var drag by remember(message.id, canReply, replyThreshold, maxDrag) { mutableStateOf(SwipeReplyDrag()) }
+    val animatedOffset = key(message.id, canReply, replyThreshold, maxDrag) {
+        animateFloatAsState(
+            targetValue = drag.offsetPx,
+            animationSpec = if (drag.active || !canReply) snap() else motion.defaultSpatialSpec(),
+            label = "swipeReplyOffset",
+        )
+    }
+    // The pointer coroutine owns drag state. No detached animation jobs can
+    // restore a stale offset after eligibility, message or density changes.
+    val swipeOffset = if (canReply) animatedOffset.value.coerceIn(0f, maxDrag) else 0f
+    val swipeVisible = canReply && (drag.active || swipeOffset > 0.5f)
+    val replyArmed = drag.armed(replyThreshold)
     // Center the picture on the sender name rather than its top edge: the name
     // line is shorter than the picture, so the bubble column starts half the
     // difference lower and the picture's midline meets the name's midline.
@@ -2425,7 +2443,7 @@ private fun MessageRow(
             ) {
                 if (swipeVisible) {
                     SwipeReplyIcon(
-                        progress = { (swipeOffset.value / replyThreshold).coerceIn(0f, 1f) },
+                        progress = { (swipeOffset / replyThreshold).coerceIn(0f, 1f) },
                         armed = replyArmed,
                         modifier = Modifier
                             .align(Alignment.CenterStart)
@@ -2436,57 +2454,33 @@ private fun MessageRow(
                 Surface(
                     modifier = Modifier
                         .padding(bottom = editBadgeProtrusion)
-                        .offset { IntOffset(swipeOffset.value.roundToInt(), 0) }
-                        .pointerInput(message.id, canReply) {
+                        .offset { IntOffset(swipeOffset.roundToInt(), 0) }
+                        .pointerInput(message.id, canReply, replyThreshold, maxDrag) {
                             if (!canReply) return@pointerInput
-                            var dragPx = 0f
-                            var swipeJob: kotlinx.coroutines.Job? = null
-                            detectHorizontalDragGestures(
-                                onDragStart = {
-                                    swipeJob?.cancel()
-                                    dragPx = swipeOffset.value
-                                    swipeVisible = true
-                                    replyArmed = false
-                                },
-                                onHorizontalDrag = { change, dragAmount ->
-                                    change.consume()
-                                    dragPx = (dragPx + dragAmount).coerceIn(0f, maxDrag)
-                                    val next = dragPx
-                                    swipeJob?.cancel()
-                                    swipeJob = scope.launch { swipeOffset.snapTo(next) }
-                                    val armed = next >= replyThreshold
-                                    if (armed != replyArmed) {
-                                        replyArmed = armed
-                                        if (armed) haptic.thresholdActivated()
-                                    }
-                                },
-                                onDragEnd = {
-                                    val shouldReply = dragPx >= replyThreshold
-                                    dragPx = 0f
-                                    replyArmed = false
-                                    swipeJob?.cancel()
-                                    swipeJob = scope.launch {
-                                        try {
-                                            swipeOffset.animateTo(0f, motion.defaultSpatialSpec())
-                                        } finally {
-                                            if (swipeOffset.value == 0f) swipeVisible = false
-                                        }
-                                    }
-                                    if (shouldReply) onReply()
-                                },
-                                onDragCancel = {
-                                    dragPx = 0f
-                                    replyArmed = false
-                                    swipeJob?.cancel()
-                                    swipeJob = scope.launch {
-                                        try {
-                                            swipeOffset.animateTo(0f, motion.defaultSpatialSpec())
-                                        } finally {
-                                            if (swipeOffset.value == 0f) swipeVisible = false
-                                        }
-                                    }
-                                },
-                            )
+                            fun reset() {
+                                drag = drag.reset()
+                            }
+                            try {
+                                detectHorizontalDragGestures(
+                                    onDragStart = {
+                                        drag = drag.start()
+                                    },
+                                    onHorizontalDrag = { change, dragAmount ->
+                                        change.consume()
+                                        val wasArmed = drag.armed(replyThreshold)
+                                        drag = drag.move(dragAmount, maxDrag)
+                                        if (!wasArmed && drag.armed(replyThreshold)) haptic.thresholdActivated()
+                                    },
+                                    onDragEnd = {
+                                        val shouldReply = drag.shouldReply(replyThreshold, currentCanReply)
+                                        reset()
+                                        if (shouldReply) currentOnReply()
+                                    },
+                                    onDragCancel = { reset() },
+                                )
+                            } finally {
+                                reset()
+                            }
                         }
                         .semantics {
                             onToggleTimestamp?.let { toggle ->
@@ -2506,7 +2500,7 @@ private fun MessageRow(
                                 true
                             }
                         }
-                        .pointerInput(message.id, message.isServerMessage(), appearance.doubleTapReaction) {
+                        .pointerInput(message.id, message.isServerMessage(), canDoubleTap) {
                             detectTapGestures(
                                 onTap = {
                                     currentOnToggleTimestamp?.let { toggle ->
@@ -2517,11 +2511,13 @@ private fun MessageRow(
                                 // A double tap likes the message, so a single
                                 // tap waits out the double-tap timeout; the
                                 // timestamp reveal can absorb that delay.
-                                onDoubleTap = if (message.canReact() && appearance.doubleTapReaction) {
+                                onDoubleTap = if (canDoubleTap) {
                                     {
-                                        reactionBurstToken++
-                                        haptic.confirm()
-                                        currentOnLike()
+                                        if (currentCanDoubleTap) {
+                                            reactionBurstToken++
+                                            haptic.confirm()
+                                            currentOnLike()
+                                        }
                                     }
                                 } else {
                                     null
@@ -2542,7 +2538,8 @@ private fun MessageRow(
                     } else {
                         bubbles.incoming
                     },
-                    contentColor = if (isMine) bubbles.onOutgoing else bubbles.onIncoming,
+                    contentColor = if (transparentBubble) MaterialTheme.colorScheme.onSurface
+                        else if (isMine) bubbles.onOutgoing else bubbles.onIncoming,
                     border = BorderStroke(2.dp, jumpOutline),
                 ) {
                     MessageBubbleContent(
@@ -2579,7 +2576,7 @@ private fun MessageRow(
                     Surface(
                         modifier = Modifier
                             .align(if (isMine) Alignment.BottomEnd else Alignment.BottomStart)
-                            .offset { IntOffset(swipeOffset.value.roundToInt(), 0) }
+                            .offset { IntOffset(swipeOffset.roundToInt(), 0) }
                             .padding(horizontal = 10.dp),
                         shape = CircleShape,
                         color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -2901,11 +2898,12 @@ private fun ReplyQuote(
     val contentColor =
         if (fromViewer) bubbles.onQuoteFromViewer else bubbles.onQuoteFromThem
     val quoteModifier = modifier.fillMaxWidth()
+    val quoteShape = RoundedCornerShape(appearanceQuoteCorner(LocalChatAppearance.current.bubbleRadius).dp)
 
     if (onClick == null) {
         Surface(
             modifier = quoteModifier,
-            shape = QuoteCardShape,
+            shape = quoteShape,
             color = color,
             contentColor = contentColor,
         ) {
@@ -2915,7 +2913,7 @@ private fun ReplyQuote(
         Surface(
             onClick = onClick,
             modifier = quoteModifier,
-            shape = QuoteCardShape,
+            shape = quoteShape,
             color = color,
             contentColor = contentColor,
         ) {
@@ -2941,7 +2939,7 @@ private fun ReplyQuoteBody(
         Column {
             Text(
                 text = label,
-                style = MaterialTheme.typography.bodyMedium,
+                style = MaterialTheme.typography.bodyMedium.withChatFont(LocalChatAppearance.current),
                 fontWeight = FontWeight.Medium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -2949,7 +2947,7 @@ private fun ReplyQuoteBody(
             Spacer(Modifier.height(2.dp))
             Text(
                 text = replyContent(reply),
-                style = MaterialTheme.typography.bodyLarge,
+                style = MaterialTheme.typography.bodyLarge.withChatFont(LocalChatAppearance.current),
                 maxLines = 3,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -3060,13 +3058,13 @@ private fun MessageBubbleContent(
     val locationEnded = message.kind == "location-ended"
     val media = message.media.filter { it.isVisual && !it.isReel }
     val shares = message.media.filter {
-        (it.isLink || it.isReel) && !it.viewOnce && !it.isLiveLocation
+        (it.isLink || it.isReel) && !it.isRestricted && !it.isLiveLocation
     }
     val music = message.media.filter { it.isMusic }
     // An ended share is an edit of the same message, so a map ingested before
     // the edit would otherwise still render under the notice.
     val locations = message.media.filter { it.isLiveLocation && !locationEnded }
-    val viewOnce = message.media.filter { it.viewOnce }
+    val viewOnce = message.media.filter { it.isRestricted }
     val voiceNotes = message.media.filter { it.isVoiceNote }
     val localMedia = message.localMedia
     val unavailable = message.kind == "unavailable" ||
@@ -3076,7 +3074,8 @@ private fun MessageBubbleContent(
         voiceNotes.isNotEmpty() || localMedia != null || unavailable
     // The quote card keeps as much room at the bubble sides as above it, so it
     // sits outside the content column's wider text padding.
-    val quoteInset = if (hasAttachment || emojiOnly) AttachmentInset else 9.dp
+    val padding = appearanceBubblePadding(hasAttachment || emojiOnly, message.hasEditHistory())
+    val quoteInset = padding.quoteDp.dp
     Column {
         if (reply != null) {
             ReplyQuote(
@@ -3093,19 +3092,12 @@ private fun MessageBubbleContent(
             )
         }
 
-        val contentHorizontalPadding = if (hasAttachment || emojiOnly) AttachmentInset else 14.dp
-        val contentTopPadding = if (hasAttachment || emojiOnly) AttachmentInset else 9.dp
-        val contentBottomPadding = when {
-            hasAttachment || emojiOnly -> AttachmentInset
-            message.hasEditHistory() -> 14.dp
-            else -> 9.dp
-        }
         Column(
             modifier = Modifier.padding(
-                start = contentHorizontalPadding,
-                end = contentHorizontalPadding,
-                top = contentTopPadding,
-                bottom = contentBottomPadding,
+                start = padding.horizontalDp.dp,
+                end = padding.horizontalDp.dp,
+                top = padding.topDp.dp,
+                bottom = padding.bottomDp.dp,
             ),
         ) {
             viewOnce.forEachIndexed { index, item ->
@@ -3228,7 +3220,7 @@ private fun MessageBubbleContent(
                     style = MaterialTheme.typography.bodyLarge.copy(
                         fontSize = 38.sp,
                         lineHeight = 44.sp,
-                    ),
+                    ).withChatFont(appearance),
                     modifier = Modifier.padding(horizontal = 2.dp, vertical = 2.dp),
                 )
             } else if (message.text.isNotBlank() && !locationEnded) {

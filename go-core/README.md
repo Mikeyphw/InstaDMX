@@ -264,9 +264,10 @@ without drawing a bubble. The message's top-level `content_type` is preserved in
 output; unknown admin subtypes stay `kind=admin`, so clients should treat every admin
 kind as an activity notice and must not parse the text for the activity type.
 View-once and replayable ("raven") attachments instead carry
-`view_once: true` plus `view_mode` (`viewed` or `replayed`) and omit every CDN URL, because
-the allowed views belong to the official app; the item is still present when Instagram has
-not sent an attachment yet, so clients can show a notice. Replies carry
+`view_once: true` plus `view_mode` (`viewed`, `replayed`, or `unknown`) and omit every CDN URL.
+The mode describes the sender policy, not actual remaining views or media availability.
+Only an explicit keep-in-chat mode is normalized as ordinary media. Unknown modes and
+missing restricted attachments stay as metadata-only notices; allowed views belong to the official app. Replies carry
 `replied_to_message_id` plus a `replied_to_message` snapshot (ID, sender, kind, text, and
 media count) so a client can render the quote without loading the original.
 CDN URLs are sensitive and expire; do not put them in shared fixtures.

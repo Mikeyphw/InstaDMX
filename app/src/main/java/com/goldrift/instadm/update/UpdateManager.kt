@@ -2,6 +2,7 @@ package com.goldrift.instadm.update
 
 import android.content.Context
 import android.content.pm.ApplicationInfo
+import android.content.pm.PackageInstaller
 import android.os.Build
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -10,15 +11,14 @@ import androidx.compose.runtime.setValue
 import androidx.core.content.edit
 import com.goldrift.instadm.InstaDmApplication
 import com.goldrift.instadm.R
+import com.goldrift.instadm.data.readBoundedUtf8
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
-import okhttp3.Request
 import java.io.IOException
-import java.util.concurrent.TimeUnit
 
 sealed interface UpdateState {
     data object Idle : UpdateState
@@ -41,11 +41,8 @@ class UpdateManager(
     private val context: Context = app.applicationContext
     private val settings = app.settings
     private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-    private val client = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(15, TimeUnit.SECONDS)
-        .build()
     private var job: Job? = null
+    private var installAttempt = 0L
 
     private val packageInfo = runCatching {
         context.packageManager.getPackageInfo(context.packageName, 0)
@@ -64,7 +61,7 @@ class UpdateManager(
 
     /** Debug and demo builds can't install the release APK over themselves. */
     private val canSelfUpdate: Boolean =
-        context.packageName == "io.github.mikeyphw.instadmx" &&
+        context.packageName == "io.github.mikeyphw.instadmx" && packageInfo != null &&
             (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) == 0
 
     /**
@@ -89,15 +86,38 @@ class UpdateManager(
     val pendingUpdate: UpdateState.Available?
         get() = lastFound
 
-    var state by mutableStateOf<UpdateState>(lastFound ?: UpdateState.Idle)
+    private fun recoverInstallSession(): Int? {
+        val id = prefs.getInt(KEY_INSTALL_SESSION, -1)
+        if (!canSelfUpdate || id < 0) return null
+        val installer = context.packageManager.packageInstaller
+        val info = runCatching { installer.getSessionInfo(id) }.getOrNull() ?: return null
+        if (info.installerPackageName != context.packageName || info.appPackageName != context.packageName) return null
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !info.isSealed) {
+            // A process death between recording and commit left an uncommitted own session.
+            runCatching { installer.abandonSession(id) }
+            prefs.edit { remove(KEY_INSTALL_SESSION) }
+            return null
+        }
+        return id
+    }
+
+    private var activeSessionId: Int? = recoverInstallSession()
+
+    var state by mutableStateOf<UpdateState>(if (activeSessionId != null) UpdateState.Installing else lastFound ?: UpdateState.Idle)
         private set
 
     var badgeSeenVersionCode by mutableLongStateOf(prefs.getLong(KEY_BADGE_SEEN, 0L))
         private set
 
     fun checkIfStale() {
+        // A terminal callback may have been lost during process death. Reconcile
+        // an absent session on foreground return, but not an in-flight commit.
+        if (state is UpdateState.Installing && job?.isActive != true && activeSessionId != null && recoverInstallSession() == null) {
+            clearInstallSession()
+            state = lastFound ?: UpdateState.Idle
+        }
         if (!canSelfUpdate || !settings.current.autoCheckUpdates) return
-        if (System.currentTimeMillis() - prefs.getLong(KEY_LAST_CHECK, 0L) < CHECK_INTERVAL_MS) {
+        if (System.currentTimeMillis() - prefs.getLong(KEY_LAST_CHECK, 0L) in 0 until CHECK_INTERVAL_MS) {
             return
         }
         check(manual = false)
@@ -106,34 +126,44 @@ class UpdateManager(
     fun checkNow() = check(manual = true)
 
     fun install() {
+        if (!canSelfUpdate || !UpdateInstaller.canInstall(context) ||
+            state is UpdateState.Checking || state is UpdateState.Downloading || state is UpdateState.Installing
+        ) return
         val available = state as? UpdateState.Available ?: lastFound ?: return
-        job?.cancel()
+        if (!available.update.isNewerThan(installedVersionCode)) return
+        val attempt = ++installAttempt
+        clearInstallSession()
+        state = UpdateState.Downloading(available.update, available.apk, 0f)
         job = scope.launch {
-            state = UpdateState.Downloading(available.update, available.apk, 0f)
-            val result = runCatching {
+            try {
                 withContext(Dispatchers.IO) {
-                    UpdateInstaller.install(context, available.apk) { sent ->
+                    UpdateInstaller.install(context, available.apk, onSessionReady = { sessionId ->
+                        withContext(Dispatchers.Main.immediate) {
+                            // Record before commit; an installer result may arrive before it returns.
+                            if (attempt != installAttempt) throw CancellationException("Stale install attempt")
+                            if (!prefs.edit().putInt(KEY_INSTALL_SESSION, sessionId).commit()) {
+                                throw IOException("Could not record install session")
+                            }
+                            activeSessionId = sessionId
+                            state = UpdateState.Installing
+                        }
+                    }) { sent ->
                         val fraction = sent.toFloat() / available.apk.size
                         scope.launch {
-                            if (state is UpdateState.Downloading) {
-                                state = UpdateState.Downloading(
-                                    update = available.update,
-                                    apk = available.apk,
-                                    fraction = fraction.coerceIn(0f, 1f),
-                                )
+                            if (attempt == installAttempt && state is UpdateState.Downloading) {
+                                state = UpdateState.Downloading(available.update, available.apk, fraction.coerceIn(0f, 1f))
                             }
                         }
                     }
                 }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                if (attempt == installAttempt && (state is UpdateState.Downloading || state is UpdateState.Installing)) {
+                    clearInstallSession()
+                    state = UpdateState.Failed(failure.message ?: context.getString(R.string.updates_install_failed))
+                }
             }
-            state = result.fold(
-                onSuccess = { UpdateState.Installing },
-                onFailure = {
-                    UpdateState.Failed(
-                        it.message ?: context.getString(R.string.updates_install_failed),
-                    )
-                },
-            )
         }
     }
 
@@ -143,10 +173,28 @@ class UpdateManager(
         prefs.edit { putLong(KEY_BADGE_SEEN, versionCode) }
     }
 
-    /** Only a session this process started can fail; a fresh process ignores it. */
-    fun installResult(status: Int, message: String?) {
-        if (state is UpdateState.Idle) return
-        state = UpdateState.Failed(message ?: context.getString(R.string.updates_install_failed))
+    private fun clearInstallSession() {
+        activeSessionId = null
+        prefs.edit { remove(KEY_INSTALL_SESSION) }
+    }
+
+    /** Bind callbacks to our recorded installer session, including after process recreation. */
+    fun acceptInstallResult(sessionId: Int, status: Int, message: String?): Boolean {
+        if (!canSelfUpdate || sessionId < 0 || sessionId != prefs.getInt(KEY_INSTALL_SESSION, -1)) return false
+        if (activeSessionId != null && activeSessionId != sessionId) return false
+        if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
+            if (activeSessionId != sessionId) return false
+            return true
+        }
+        clearInstallSession()
+        if (status == PackageInstaller.STATUS_SUCCESS) {
+            lastFound = null
+            prefs.edit { remove(KEY_PENDING) }
+            state = UpdateState.Idle
+        } else {
+            state = UpdateState.Failed(message ?: context.getString(R.string.updates_install_failed))
+        }
+        return true
     }
 
     private fun check(manual: Boolean) {
@@ -164,7 +212,13 @@ class UpdateManager(
         job?.cancel()
         state = UpdateState.Checking
         job = scope.launch {
-            val result = runCatching { withContext(Dispatchers.IO) { fetch() } }
+            val result = try {
+                Result.success(withContext(Dispatchers.IO) { fetch() })
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                Result.failure(failure)
+            }
             state = result.fold(
                 onSuccess = { next ->
                     lastFound = next as? UpdateState.Available
@@ -185,11 +239,16 @@ class UpdateManager(
     }
 
     private fun fetch(): UpdateState {
-        client.newCall(Request.Builder().url(UpdateManifest.URL).build()).execute().use { response ->
+        UpdateHttp.open(UpdateManifest.URL).use { response ->
             if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
-            val json = response.body?.string() ?: throw IOException("Empty response")
+            val body = response.body ?: throw IOException("Empty response")
+            if (body.contentLength() > UpdateSecurity.MAX_MANIFEST_BYTES) throw IOException("Manifest exceeds byte limit")
+            val json = body.byteStream().use { readBoundedUtf8(it, UpdateSecurity.MAX_MANIFEST_BYTES) }
             val update = UpdateManifest.parse(json) ?: throw IOException("Malformed manifest")
-            val apk = update.apkFor(Build.SUPPORTED_ABIS.toList()) ?: return UpdateState.Idle
+            val apk = update.apkFor(Build.SUPPORTED_ABIS.toList()) ?: run {
+                prefs.edit { remove(KEY_PENDING) }
+                return UpdateState.Idle
+            }
             return if (update.isNewerThan(installedVersionCode)) {
                 prefs.edit { putString(KEY_PENDING, json) }
                 UpdateState.Available(update, apk)
@@ -205,6 +264,7 @@ class UpdateManager(
         const val KEY_BADGE_SEEN = "badge_seen_version_code"
         const val KEY_LAST_CHECK = "last_check_at"
         const val KEY_PENDING = "pending_manifest"
+        const val KEY_INSTALL_SESSION = "active_install_session"
         const val CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000L
     }
 }

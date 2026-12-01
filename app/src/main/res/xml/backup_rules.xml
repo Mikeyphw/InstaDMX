@@ -2,6 +2,8 @@
 <full-backup-content>
     <!-- Session bearer cookies are never backed up. Debug copies are adb-pushed. -->
     <exclude domain="external" path="cookies.json" />
+    <!-- Installer session identities are device-local. -->
+    <exclude domain="sharedpref" path="instadm.updates.xml" />
     <!-- Cached DM content is rebuilt from Instagram and stays on-device. -->
     <exclude domain="database" path="instadm.db" />
     <exclude domain="database" path="instadm.db-wal" />

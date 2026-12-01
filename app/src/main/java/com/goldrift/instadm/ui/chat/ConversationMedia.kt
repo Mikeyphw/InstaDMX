@@ -11,7 +11,7 @@ internal data class GalleryEntry(val message: ChatMessage, val media: MessageMed
 internal fun collectGalleryEntries(messages: List<ChatMessage>): List<GalleryEntry> =
     messages.asReversed().filter { it.isServerMessage() && !it.isAdminNotice() && !it.isReactionLog() }
         .flatMap { message ->
-            message.media.filter { it.viewOnce || it.exportCategory != null }
+            message.media.filter { it.isRestricted || it.exportCategory != null }
                 .map { GalleryEntry(message, it) }
         }.distinctBy { it.key }
 

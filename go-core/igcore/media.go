@@ -544,6 +544,9 @@ func (c *Client) downloadMediaPart(ctx context.Context, threadID, messageID stri
 // item. Reels have no CDN URL in the message payload, so they are resolved
 // through Instagram's media info endpoint on demand.
 func (c *Client) mediaDownloadTarget(ctx context.Context, media MediaView) (rawURL, downloadType string, maxBytes int64, err error) {
+	if media.ViewOnce || media.ViewMode != "" {
+		return "", "", 0, errors.New("view-once media can only be viewed in the Instagram app")
+	}
 	switch media.Type {
 	case "reel":
 		resolved, resolveErr := c.resolveSharedMedia(ctx, media.TargetID, media.Shortcode)
@@ -569,7 +572,7 @@ func selectMediaPart(message *MessageView, partIndex int) (MediaView, error) {
 		return MediaView{}, fmt.Errorf("media part %d is out of range; message has %d part(s)", partIndex, len(message.Media))
 	}
 	media := message.Media[partIndex]
-	if media.ViewOnce {
+	if media.ViewOnce || media.ViewMode != "" {
 		return MediaView{}, errors.New("view-once media can only be viewed in the Instagram app")
 	}
 	return media, nil

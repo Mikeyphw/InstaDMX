@@ -2,6 +2,9 @@ package com.goldrift.instadm.data
 
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -168,7 +171,8 @@ class ProtocolRepository internal constructor(
     private val stateMutex = Mutex()
     private val uploadMutex = Mutex()
     private val downloadMutex = Mutex()
-    private val inFlightDownloads = HashMap<String, CompletableDeferred<File>>()
+    private val inFlightDownloads = HashMap<Pair<Long, String>, CompletableDeferred<File>>()
+    private val downloadCache by lazy { DownloadMediaCache(sessionStore.mediaCacheDir, cacheLimitBytes) }
 
     private var sessionGeneration = 0L
     private var rpcClient: ProtocolBackend? = null
@@ -370,42 +374,38 @@ class ProtocolRepository internal constructor(
         messageId: String,
         media: MessageMedia,
     ): File = withContext(Dispatchers.IO) {
-        require(!media.viewOnce) { "Limited media must be viewed in Instagram" }
+        require(!media.isRestricted) { "Limited media must be viewed in Instagram" }
         val cacheDir = sessionStore.mediaCacheDir
-        // The same reel can be shared in several messages; key its cache entry
-        // by the media ID so it is downloaded only once.
-        val baseName = if (media.targetId.isNotBlank()) {
-            "reel_${safeName(media.targetId)}"
-        } else {
-            "${safeName(threadId)}_${safeName(messageId)}_${media.partIndex}"
-        }
-        cachedMedia(cacheDir, baseName)?.let {
-            it.setLastModified(System.currentTimeMillis())
-            return@withContext it
-        }
+        val baseName = mediaCacheKey(threadId, messageId, media.partIndex, media.targetId)
+        val epoch = downloadCache.snapshot()
+        val identity = epoch to baseName
+        downloadCache.find(baseName, epoch)?.let { return@withContext it }
 
         var isOwner = false
         val deferred = downloadMutex.withLock {
-            inFlightDownloads[baseName] ?: CompletableDeferred<File>().also {
-                inFlightDownloads[baseName] = it
+            inFlightDownloads[identity] ?: CompletableDeferred<File>().also {
+                inFlightDownloads[identity] = it
                 isOwner = true
             }
         }
-        if (!isOwner) return@withContext deferred.await()
+        if (!isOwner) {
+            deferred.await()
+            return@withContext requireNotNull(downloadCache.find(baseName, epoch)) { "Media cache file is unavailable" }
+        }
 
         try {
-            val file = cachedMedia(cacheDir, baseName)?.also {
-                it.setLastModified(System.currentTimeMillis())
-            } ?: performMediaDownload(cacheDir, baseName, threadId, messageId, media)
+            val file = downloadCache.find(baseName, epoch)
+                ?: performMediaDownload(cacheDir, baseName, threadId, messageId, media, epoch)
             deferred.complete(file)
             file
         } catch (error: Throwable) {
             deferred.completeExceptionally(error)
             throw error
         } finally {
-            downloadMutex.withLock {
-                if (inFlightDownloads[baseName] === deferred) {
-                    inFlightDownloads.remove(baseName)
+            // A cancelled owner must not leave a failed deferred registered forever.
+            withContext(NonCancellable) {
+                downloadMutex.withLock {
+                    if (inFlightDownloads[identity] === deferred) inFlightDownloads.remove(identity)
                 }
             }
         }
@@ -417,32 +417,37 @@ class ProtocolRepository internal constructor(
         threadId: String,
         messageId: String,
         media: MessageMedia,
+        epoch: Long,
     ): File {
         val (active, generation) = acquireRpcClient()
-        val temp = File(cacheDir, "$baseName.download")
-        temp.delete()
-        val result = if (media.targetId.isNotBlank()) {
-            active.downloadSharedMedia(media.targetId, media.shortcode, temp.absolutePath)
-        } else {
-            active.downloadMedia(threadId, messageId, media.partIndex, temp.absolutePath)
-        }
-        persistRotatedCookies(active, generation)
-        val target = File(
-            cacheDir,
-            "$baseName.${extensionFor(result.optString("mime_type"), media.type)}",
-        )
-        if (!temp.renameTo(target)) {
-            temp.copyTo(target, overwrite = true)
+        val temp = newMediaStagingFile(cacheDir)
+        try {
+            val result = if (media.targetId.isNotBlank()) {
+                active.downloadSharedMedia(media.targetId, media.shortcode, temp.absolutePath)
+            } else {
+                active.downloadMedia(threadId, messageId, media.partIndex, temp.absolutePath)
+            }
+            persistRotatedCookies(active, generation)
+            currentCoroutineContext().ensureActive()
+            val size = when (val raw = result.opt("size_bytes")) {
+                is Int -> raw.toLong()
+                is Long -> raw
+                else -> error("Missing or invalid media download size")
+            }
+            val extension = mediaDownloadExtension(result.optString("mime_type"), media.type)
+            return stateMutex.withLock {
+                check(generation == sessionGeneration) { "Session changed during media download" }
+                currentCoroutineContext().ensureActive()
+                downloadCache.publish(baseName, extension, temp, size, epoch)
+            }
+        } finally {
             temp.delete()
         }
-        pruneMediaCache(cacheDir, cacheLimitBytes(), keep = target)
-        return target
     }
 
-    /** Removes every downloaded attachment; safe to call from any screen. */
+    /** Invalidate active downloads before removing completed cache files. */
     override suspend fun clearMediaCache(): Unit = withContext(Dispatchers.IO) {
-        sessionStore.mediaCacheDir.listFiles()?.forEach { runCatching { it.delete() } }
-        Unit
+        downloadCache.clear()
     }
 
     private suspend fun <T> withRpcClient(block: (ProtocolBackend) -> T): T =
@@ -467,6 +472,7 @@ class ProtocolRepository internal constructor(
         val cookies = sessionStore.readCookies()
             ?: error("cookies.json not found at ${sessionStore.cookieLocation}")
         if (lastPersistedCookies != null && cookies != lastPersistedCookies) {
+            sessionGeneration++
             rpcClient?.close()
             uploadClient?.close()
             rpcClient = null
@@ -488,6 +494,7 @@ class ProtocolRepository internal constructor(
         val cookies = sessionStore.readCookies()
             ?: error("cookies.json not found at ${sessionStore.cookieLocation}")
         if (lastPersistedCookies != null && cookies != lastPersistedCookies) {
+            sessionGeneration++
             rpcClient?.close()
             uploadClient?.close()
             rpcClient = null
@@ -522,29 +529,4 @@ class ProtocolRepository internal constructor(
         }
     }
 
-    private fun cachedMedia(directory: File, baseName: String): File? =
-        directory.listFiles()
-            ?.firstOrNull { file ->
-                file.isFile &&
-                    file.length() > 0 &&
-                    file.name.startsWith("$baseName.") &&
-                    !file.name.endsWith(".download")
-            }
-
-    private fun extensionFor(mimeType: String, mediaType: String): String = when {
-        mimeType.startsWith("audio/mp4") || mimeType == "audio/aac" -> "m4a"
-        mimeType.startsWith("audio/mpeg") || mimeType == "audio/mp3" -> "mp3"
-        mimeType.startsWith("audio/wav") || mimeType == "audio/x-wav" -> "wav"
-        mimeType.startsWith("audio/ogg") || mimeType == "audio/opus" -> "ogg"
-        mimeType.startsWith("audio/") || mediaType == "audio" -> "m4a"
-        mimeType.startsWith("video/") || mediaType == "video" || mediaType == "reel" -> "mp4"
-        mimeType == "image/gif" -> "gif"
-        mimeType == "image/webp" -> "webp"
-        mimeType == "image/png" -> "png"
-        mimeType.startsWith("image/") || mediaType == "image" -> "jpg"
-        else -> "bin"
-    }
-
-    private fun safeName(value: String): String =
-        value.replace(Regex("[^A-Za-z0-9._-]"), "_").take(120)
 }

@@ -2,6 +2,7 @@ package com.goldrift.instadm.ui.chat
 
 import android.app.Activity
 import android.content.Context
+import android.content.ClipData
 import android.content.ContextWrapper
 import android.content.Intent
 import android.net.Uri
@@ -159,6 +160,7 @@ import coil.request.ImageRequest
 import com.goldrift.instadm.R
 import com.goldrift.instadm.data.MessageMedia
 import com.goldrift.instadm.data.exportFormat
+import com.goldrift.instadm.data.usableCacheFile
 import com.goldrift.instadm.ui.components.segmentFrequentTick
 import com.goldrift.instadm.ui.components.segmentTick
 import com.goldrift.instadm.ui.components.thresholdActivated
@@ -167,6 +169,7 @@ import com.goldrift.instadm.ui.theme.InstaDMTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -194,6 +197,7 @@ fun MediaViewerOverlay(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
     onPageChanged: (Int) -> Unit = {},
+    observeRestrictedParts: ((String) -> Flow<Set<Pair<String, Int>>>)? = null,
 ) {
     var shownRequest by remember { mutableStateOf<MediaViewerRequest?>(null) }
     // Keep generation and open state saveable so configuration changes preserve the
@@ -210,9 +214,31 @@ fun MediaViewerOverlay(
         wasOpen = false
     }
 
+    // Do not render a restored viewer until the persisted policy is known.
+    // When an observed restriction arrives, remove the viewer content before dismissing it.
+    val activeRequest = request ?: shownRequest
+    var policyAllowed by remember(activeRequest?.threadId, activeRequest?.items, openGeneration, observeRestrictedParts) {
+        mutableStateOf(observeRestrictedParts == null)
+    }
+    val latestDismiss by rememberUpdatedState(onDismiss)
+    LaunchedEffect(request?.threadId, request?.items, openGeneration, observeRestrictedParts) {
+        val active = request ?: return@LaunchedEffect
+        val observer = observeRestrictedParts ?: return@LaunchedEffect
+        try {
+            observer(active.threadId).collect { restricted ->
+                policyAllowed = active.items.none { it.media.isRestricted || (it.messageId to it.media.partIndex) in restricted }
+                if (!policyAllowed) latestDismiss()
+            }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            policyAllowed = false
+            latestDismiss()
+        }
+    }
     val motion = MaterialTheme.motionScheme
     AnimatedVisibility(
-        visible = request != null,
+        visible = request != null && policyAllowed,
         modifier = modifier.fillMaxSize(),
         enter = fadeIn(motion.fastEffectsSpec()) +
             scaleIn(initialScale = 0.94f, animationSpec = motion.defaultSpatialSpec()),
@@ -221,6 +247,7 @@ fun MediaViewerOverlay(
         label = "mediaViewerOverlay",
     ) {
         val active = shownRequest ?: return@AnimatedVisibility
+        if (!policyAllowed) return@AnimatedVisibility
         key(openGeneration) {
             InstaDMTheme(darkTheme = true, dynamicColor = dynamicColor) {
                 MediaViewerContent(
@@ -534,12 +561,34 @@ private fun MediaViewerContent(
                 media = currentItem.media,
                 readyFile = currentReadyFile,
                 onClose = onDismiss,
-                onShare = { file -> shareMediaFile(context, file, currentItem.media) },
+                onShare = {
+                    scope.launch {
+                        try {
+                            val file = requireNotNull(loadMedia)(request.threadId, currentItem.messageId, currentItem.media)
+                            shareMediaFile(context, file, currentItem.media)
+                        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            Toast.makeText(context, R.string.media_viewer_share_error, Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                },
                 exportBusy = exporter.busy,
                 loopVideo = currentLoop,
                 onToggleLoop = { loopOverrides[currentItem.key] = !currentLoop },
-                onSave = { file -> exporter.choose(listOf(MediaExportRequest(request.threadId, currentItem.messageId, currentItem.media, file))) },
-                onOpenFile = { file -> shareMediaFile(context, file, currentItem.media, open = true) },
+                onSave = { exporter.choose(listOf(MediaExportRequest(request.threadId, currentItem.messageId, currentItem.media))) },
+                onOpenFile = {
+                    scope.launch {
+                        try {
+                            val file = requireNotNull(loadMedia)(request.threadId, currentItem.messageId, currentItem.media)
+                            shareMediaFile(context, file, currentItem.media, open = true)
+                        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            Toast.makeText(context, R.string.media_viewer_share_error, Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                },
             )
         }
     }
@@ -745,45 +794,25 @@ private fun MediaViewerPage(
     onReadyFile: (File?) -> Unit,
 ) {
     var retryToken by remember(messageId, media.partIndex) { mutableIntStateOf(0) }
-    var savedFilePath by rememberSaveable(messageId, media.partIndex) {
-        mutableStateOf<String?>(null)
-    }
-    var state by remember(messageId, media.partIndex) {
-        mutableStateOf<ViewerLoadState>(
-            savedFilePath?.let { ViewerLoadState.Ready(File(it)) } ?: ViewerLoadState.Loading,
-        )
+    var state by remember(messageId, media.partIndex, media) {
+        mutableStateOf<ViewerLoadState>(ViewerLoadState.Loading)
     }
 
-    LaunchedEffect(messageId, media.partIndex, retryToken) {
-        val cachedPath = savedFilePath
-        if (retryToken == 0 && cachedPath != null) {
-            val cachedFile = File(cachedPath)
-            val exists = withContext(Dispatchers.IO) { cachedFile.isFile }
-            if (exists) {
-                state = ViewerLoadState.Ready(cachedFile)
-                return@LaunchedEffect
-            }
-            savedFilePath = null
-        }
+    LaunchedEffect(messageId, media.partIndex, media, retryToken) {
         state = ViewerLoadState.Loading
         onReadyFile(null)
         val loader = loadMedia
-        if (loader == null) {
+        if (loader == null || media.isRestricted) {
             state = ViewerLoadState.Failed
             return@LaunchedEffect
         }
-        state = runCatching {
-            loader(threadId, messageId, media)
-        }.fold(
-            onSuccess = { file ->
-                savedFilePath = file.absolutePath
-                ViewerLoadState.Ready(file)
-            },
-            onFailure = {
-                savedFilePath = null
-                ViewerLoadState.Failed
-            },
-        )
+        state = try {
+            ViewerLoadState.Ready(loader(threadId, messageId, media))
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            ViewerLoadState.Failed
+        }
     }
 
     LaunchedEffect(state) {
@@ -1914,13 +1943,14 @@ private sealed interface ViewerLoadState {
     data object Failed : ViewerLoadState
 }
 
-private fun shareMediaFile(
+internal fun shareMediaFile(
     context: Context,
     file: File,
     media: MessageMedia,
     open: Boolean = false,
 ) {
     runCatching {
+        require(usableCacheFile(file)) { "Media file is unavailable" }
         val category = requireNotNull(media.exportCategory)
         val format = requireNotNull(exportFormat(file.name, category))
         val uri = FileProvider.getUriForFile(
@@ -1934,6 +1964,7 @@ private fun shareMediaFile(
             type = format.mime
             putExtra(Intent.EXTRA_STREAM, uri)
         }
+        intent.clipData = ClipData.newRawUri("media", uri)
         intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         context.startActivity(Intent.createChooser(intent, context.getString(
             if (open) R.string.instadmx_media_open_file else R.string.media_viewer_share,

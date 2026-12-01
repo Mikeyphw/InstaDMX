@@ -418,7 +418,8 @@ type MediaView struct {
 	// must show a notice instead of rendering or downloading the attachment.
 	ViewOnce bool `json:"view_once,omitempty"`
 	// ViewMode is the raven replay policy: "viewed" for a single view or
-	// "replayed" when Instagram allows one replay. Empty for permanent media.
+	// "replayed" when Instagram allows one replay, or "unknown" for an
+	// unrecognized Raven policy. Empty for permanent media.
 	ViewMode string `json:"view_mode,omitempty"`
 }
 
@@ -1283,14 +1284,17 @@ func applyXMAPreview(view *MediaView, xma *slidetypes.XMAContent) {
 // it is treated like a normal attachment.
 func appendRavenMedia(media []MediaView, attachment *slidetypes.Attachment, mode slidetypes.RavenViewMode, kind string) []MediaView {
 	viewType := mode.ViewType()
-	if viewType == "" {
+	if mode == slidetypes.RavenViewModeKeepInChat {
 		if view, ok := attachmentView(attachment, kind); ok {
 			media = append(media, view)
 		}
 		return media
 	}
-	// Keep the item even when the attachment is missing so clients can show
-	// the notice instead of an empty bubble.
+	// Unknown policy is not proof of permission to retain the attachment.
+	if viewType == "" {
+		viewType = "unknown"
+	}
+	// Keep the item even when the attachment is missing.
 	return append(media, MediaView{Type: kind, ViewOnce: true, ViewMode: viewType})
 }
 

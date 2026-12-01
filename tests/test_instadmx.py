@@ -118,6 +118,11 @@ class AutoMergeTests(unittest.TestCase):
             with patch.object(sync, "gh", side_effect=[json.dumps({"allow_auto_merge": True}), json.dumps(protection)]) as gh:
                 sync.maybe_enable_auto_merge(ROOT, 1, "a"*40)
                 self.assertEqual(gh.call_count, 2)
+    def test_denied_protection_read_keeps_pr_without_merge(self):
+        with patch.object(sync, "gh", side_effect=[json.dumps({"allow_auto_merge": True}), sync.SyncError("denied")]) as gh:
+            sync.maybe_enable_auto_merge(ROOT, 1, "a" * 40)
+            self.assertEqual(gh.call_count, 2)
+
     def test_stale_head_is_refused(self):
         with patch.object(sync, "gh", side_effect=[json.dumps({"allow_auto_merge": True}), json.dumps({"strict": True, "contexts": ["InstaDMX required CI"]}), json.dumps({"headRefOid": "b"*40, "baseRefName": "main", "state": "OPEN"})]) as gh:
             with self.assertRaisesRegex(sync.SyncError, "identity changed"):
@@ -161,18 +166,43 @@ class AppearanceWiringTests(unittest.TestCase):
     def test_appearance_controls_are_connected_to_actual_renderers(self):
         source = ROOT / 'app/src/main/java/com/goldrift/instadm'
         self.assertIn('chatAppearance = settings.chatAppearance', (source / 'MainActivity.kt').read_text())
-        self.assertIn('ChatAppearanceSettings(settings.appearanceProfile(), onAppearanceProfileChange)',
+        self.assertIn('ChatAppearanceSettings(settings.appearanceProfile(), appearanceRevision, onApplyAppearanceDraft)',
                       (source / 'ui/settings/SettingsScreen.kt').read_text())
         self.assertIn('LocalChatAppearance provides chatAppearance', (source / 'ui/theme/Theme.kt').read_text())
         renderer = (source / 'ui/chat/ChatScreen.kt').read_text()
         for route in ('appearanceBubbleCorners(radius, isMine, joinsAbove, joinsBelow)',
-                      '.chatWallpaper(MaterialTheme.colorScheme, appearance)',
+                      '.chatWallpaper(MaterialTheme.colorScheme, LocalChatAppearance.current)',
                       '.withChatFont(appearance)', 'appearance.density.joinedDp',
                       'message.canReply() && appearance.swipeReply', 'message.canReact() && appearance.doubleTapReaction'):
             self.assertIn(route, renderer)
         store = (source / 'data/SettingsStore.kt').read_text()
         self.assertIn('settings.appearanceProfile().encode()', store)
         self.assertIn('AppearanceProfile.decode(it)', store)
+
+
+    def test_m05_preview_and_transcript_share_geometry_and_font(self):
+        source = ROOT / 'app/src/main/java/com/goldrift/instadm'
+        renderer = (source / 'ui/chat/ChatScreen.kt').read_text()
+        editor = (source / 'ui/settings/ChatAppearanceSettings.kt').read_text()
+        for route in ('appearanceBubblePadding(', 'bubbleShape(', 'density.joinedDp', 'density.separatedDp', '.withChatFont(appearance)'):
+            self.assertIn(route, renderer)
+            self.assertIn(route, editor)
+        self.assertIn('ClusterPosition.First', editor)
+        self.assertIn('ClusterPosition.Last', editor)
+        self.assertIn('appearanceAttachmentCorner(LocalChatAppearance.current.bubbleRadius)', (source / 'ui/chat/LinkPreview.kt').read_text())
+        self.assertIn('replyContent(reply),\n                style = MaterialTheme.typography.bodyLarge.withChatFont', renderer)
+        self.assertIn('appearanceQuoteCorner(LocalChatAppearance.current.bubbleRadius)', renderer)
+        self.assertIn('transparentBubble -> MaterialTheme.colorScheme.onSurface', renderer)
+
+    def test_m05_gesture_state_is_owned_by_pointer_and_eligibility(self):
+        renderer = (ROOT / 'app/src/main/java/com/goldrift/instadm/ui/chat/ChatScreen.kt').read_text()
+        self.assertIn('remember(message.id, canReply, replyThreshold, maxDrag)', renderer)
+        self.assertIn('key(message.id, canReply, replyThreshold, maxDrag)', renderer)
+        self.assertIn('drag.shouldReply(replyThreshold, currentCanReply)', renderer)
+        self.assertIn('if (shouldReply) currentOnReply()', renderer)
+        self.assertIn('onDragCancel = { reset() }', renderer)
+        self.assertIn('if (currentCanDoubleTap)', renderer)
+        self.assertNotIn('swipeJob', renderer)
 
 
 class InboxEditorWiringTests(unittest.TestCase):
@@ -184,7 +214,53 @@ class InboxEditorWiringTests(unittest.TestCase):
         resources = ET.parse(ROOT / 'app/src/main/res/values/strings.xml').getroot()
         names = {node.attrib['name'] for node in resources if node.tag == 'string'}
         self.assertEqual(set(re.findall(r'R\.string\.(idmx_[a-z_]+)', editor + inbox)) - names, set())
-        for route in ('AppearanceDraft.restore(encodedDraft, profile)', 'InstaDMTheme(darkTheme = draft.themeMode.isDark', 'onChange(draft)', 'interactive = false', 'InboxAppearanceSettings(appearance.inbox)'):
+        for route in ('AppearanceDraft.restore(encodedDraft, profile, revision)', 'InstaDMTheme(darkTheme = draft.themeMode.isDark', 'onApply(latest)', 'interactive = false', 'InboxAppearanceSettings(appearance.inbox)'):
             self.assertIn(route, editor)
-        for route in ('visibleInboxRows(conversations, appearance.filterBar, unreadOnly)', 'if (filtering || !hasMoreConversations', 'onLoadMore = if (filtering) onLoadMore else null', 'appearance.density.minHeightDp', 'appearance.avatars', 'appearance.showPreview(typing)', 'appearance.timestamps', 'if (unread)'):
+        for route in ('visibleInboxRows(conversations, appearance.filterBar, unreadOnly)', 'shouldAutoLoadInbox(filtering, hasMoreConversations', 'onLoadMore = onLoadMore', 'appearance.density.minHeightDp', 'appearance.avatars', 'appearance.showPreview(typing)', 'appearance.timestamps', 'if (unread)'):
             self.assertIn(route, inbox)
+
+class VisualEditorAuditTests(unittest.TestCase):
+    def test_editor_apply_is_revision_guarded_and_import_invalidates(self):
+        source = ROOT / 'app/src/main/java/com/goldrift/instadm'
+        store = (source / 'data/SettingsStore.kt').read_text()
+        screen = (source / 'ui/settings/SettingsScreen.kt').read_text()
+        editor = (source / 'ui/settings/ChatAppearanceSettings.kt').read_text()
+        self.assertIn('draft.canApplyTo(current.appearanceProfile(), appearanceRevision)', store)
+        self.assertIn('replaceAppearance(profile)', store)
+        self.assertIn('onApplyAppearanceDraft', screen)
+        self.assertIn('AppearanceDraft.restore(encodedDraft, profile, revision)', editor)
+        self.assertIn('enabled = session.canApply', editor)
+
+    def test_hex_inputs_belong_to_the_single_saved_draft(self):
+        source = ROOT / 'app/src/main/java/com/goldrift/instadm'
+        editor = (source / 'ui/settings/ChatAppearanceSettings.kt').read_text()
+        self.assertIn('editColor(slot, it)', editor)
+        self.assertIn('session.colorText(slot)', editor)
+        self.assertNotIn('remember(rgb)', editor)
+        self.assertNotIn('R.string.idmx_color_apply', editor)
+        self.assertIn('enabled = session.isDirty', editor)
+
+class InboxAppearanceAuditTests(unittest.TestCase):
+    def test_inbox_preview_remember_import_resolves(self):
+        editor = (ROOT / 'app/src/main/java/com/goldrift/instadm/ui/settings/ChatAppearanceSettings.kt').read_text()
+        self.assertIn('val samples = remember {', editor)
+        self.assertIn('import androidx.compose.runtime.remember', editor.splitlines(),
+                      'InboxAppearancePreview uses Compose remember; rememberSaveable is a distinct API')
+
+    def test_empty_inbox_keeps_paging_and_manual_recovery(self):
+        source = ROOT / 'app/src/main/java/com/goldrift/instadm'
+        screen = (source / 'ui/inbox/InboxScreen.kt').read_text()
+        state = (source / 'ui/chat/InboxState.kt').read_text()
+        self.assertIn('!inboxHasOlderAction(hasMoreConversations, isLoadingMore, moreError)', screen)
+        self.assertIn('onLoadMore = onLoadMore', screen)
+        self.assertIn('inboxCursorAdvanced(requestedCursor, nextCursor)', state)
+        self.assertIn('moreConversationsError = false', state[state.index('private fun applyInboxPage'):])
+
+    def test_hidden_metadata_and_preview_use_shared_controls(self):
+        source = ROOT / 'app/src/main/java/com/goldrift/instadm'
+        screen = (source / 'ui/inbox/InboxScreen.kt').read_text()
+        editor = (source / 'ui/settings/ChatAppearanceSettings.kt').read_text()
+        self.assertIn('appearance.hasTrailingMetadata(unread, timestamp)', screen)
+        self.assertIn('InboxFilterBar(', editor)
+        self.assertIn('visibleInboxRows(samples', editor)
+        self.assertIn('key(filtering)', screen)

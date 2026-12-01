@@ -413,6 +413,8 @@ fun InstaDmApp(
                     settings = settings,
                     onThemeModeChange = settingsState::setThemeMode,
                     onAppearanceProfileChange = settingsState::setAppearanceProfile,
+                    appearanceRevision = settingsState.appearanceRevision,
+                    onApplyAppearanceDraft = settingsState::applyAppearanceDraft,
                     onDynamicColorChange = settingsState::setDynamicColor,
                     onDoubleTapEmojiChange = settingsState::setDoubleTapEmoji,
                     onSendTypingChange = { enabled ->
@@ -438,8 +440,8 @@ fun InstaDmApp(
                     onCheckUpdates = updates::checkNow,
                     onInstallUpdate = updates::install,
                     onClearMediaCache = {
-                        application.chatStore.clearDownloadedMediaFiles()
                         application.repository.clearMediaCache()
+                        application.chatStore.clearDownloadedMediaFiles()
                         runCatching { context.imageLoader.memoryCache?.clear() }
                         runCatching { context.imageLoader.diskCache?.clear() }
                     },
@@ -574,6 +576,7 @@ fun InstaDmApp(
             },
             voicePlayer = voicePlayer,
             dynamicColor = settings.dynamicColor,
+            observeRestrictedParts = remember(inboxState) { inboxState::observeRestrictedParts },
             onPageChanged = { page ->
                 mediaViewerRequest = mediaViewerRequest?.withCurrentPage(page)
             },

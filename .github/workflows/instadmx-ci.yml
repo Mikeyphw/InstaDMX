@@ -26,7 +26,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Verify upstream ancestry and provenance
-        run: python3 -B scripts/instadmx_compat.py source
+        run: python3 -B scripts/instadmx_compat.py source --ci
       - name: Fork regressions
         run: python3 -B -m unittest discover -s tests -v
       - name: Set up JDK 25
@@ -40,6 +40,13 @@ jobs:
           go-version-file: go-core/go.mod
           cache: true
           cache-dependency-path: go-core/go.sum
+
+      - name: Go checks
+        working-directory: go-core
+        run: |
+          go build ./...
+          go vet ./...
+          go test ./...
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
@@ -78,21 +85,24 @@ jobs:
           go install "golang.org/x/mobile/cmd/gobind@${xmobile}"
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
 
-      - name: Go checks
-        working-directory: go-core
-        run: |
-          go build ./...
-          go vet ./...
-          go test ./...
-
       - name: Generate Android bridge
         run: ./scripts/build-android-aar.sh
       - name: Verify generated bridge before Android compilation
-        run: python3 -B scripts/instadmx_compat.py bridge
+        run: python3 -B scripts/instadmx_compat.py bridge --receipt "$RUNNER_TEMP/instadmx-bridge.json"
       - name: Android unit tests and isolated build variants
-        run: ./gradlew :app:testDebugUnitTest :app:assembleDebug :app:assembleDev :app:assembleDemo
+        run: ./gradlew :app:testDebugUnitTest :app:assembleDebug :app:assembleDev :app:assembleDemo :app:assembleDebugAndroidTest
       - name: Verify built APK identities, ABIs, signatures and demo isolation
-        run: python3 -B scripts/instadmx_compat.py build --build-tools "$ANDROID_HOME/build-tools/$BUILD_TOOLS"
+        run: >-
+          python3 -B scripts/instadmx_compat.py build --build-tools "$ANDROID_HOME/build-tools/$BUILD_TOOLS"
+          --receipt "$RUNNER_TEMP/instadmx-bridge.json" --report "$RUNNER_TEMP/instadmx-ci-report.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: instadmx-ci-evidence
+          path: |
+            ${{ runner.temp }}/instadmx-bridge.json
+            ${{ runner.temp }}/instadmx-ci-report.json
+            app/build/test-results/testDebugUnitTest/TEST-*.xml
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
           name: instadmx-debug

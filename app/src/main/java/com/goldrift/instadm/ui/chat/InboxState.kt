@@ -11,6 +11,7 @@ import com.goldrift.instadm.R
 import com.goldrift.instadm.data.ChatStore
 import com.goldrift.instadm.data.MailboxSync
 import com.goldrift.instadm.data.MediaReader
+import com.goldrift.instadm.data.inboxCursorAdvanced
 import com.goldrift.instadm.data.MessageMedia
 import com.goldrift.instadm.data.Outbox
 import com.goldrift.instadm.data.PickedMedia
@@ -23,6 +24,8 @@ import com.goldrift.instadm.data.ReplySnapshot
 import com.goldrift.instadm.data.SettingsStore
 import com.goldrift.instadm.data.ShareEnqueueResult
 import com.goldrift.instadm.data.db.ParticipantEntity
+import com.goldrift.instadm.data.currentSentCacheFile
+import com.goldrift.instadm.data.usableCacheFile
 import com.goldrift.instadm.data.extractAudioWaveform
 import com.goldrift.instadm.data.participants
 import com.goldrift.instadm.service.AppVisibility
@@ -217,6 +220,7 @@ class InboxState(
         private set
 
     private var inboxCursor = ""
+    private var inboxPageEpoch = 0L
 
     init {
         scope.launch { loadViewer() }
@@ -422,6 +426,7 @@ class InboxState(
     fun refresh() {
         if (refreshInFlight) return
         refreshInFlight = true
+        inboxPageEpoch++
         scope.launch {
             try {
                 status = InboxStatus.Loading
@@ -439,6 +444,7 @@ class InboxState(
                     waveformRequested.clear()
                     waveformExtracting.clear()
                     hasMoreConversations = false
+                    moreConversationsError = false
                     inboxCursor = ""
                     status = InboxStatus.NoSession
                     return@launch
@@ -467,6 +473,7 @@ class InboxState(
     fun applyMailbox(mailbox: JSONObject) {
         // A mailbox means the session is live. Leaving the inbox on NoSession
         // until the ingest finishes would bounce the reader back to login.
+        inboxPageEpoch++
         status = InboxStatus.Loading
         scope.launch {
             runCatching { chatStore.ingestMailbox(mailbox) }
@@ -680,32 +687,45 @@ class InboxState(
      * `end_cursor` of the previous one and reports its own `has_next_page`.
      */
     fun loadMoreConversations() {
-        if (isLoadingMoreConversations || !hasMoreConversations) return
-        if (inboxCursor.isBlank()) return
+        if (refreshInFlight || status == InboxStatus.Loading || isLoadingMoreConversations || !hasMoreConversations) return
+        val requestedCursor = inboxCursor
+        val requestedEpoch = inboxPageEpoch
+        if (requestedCursor.isBlank()) return
 
         isLoadingMoreConversations = true
         moreConversationsError = false
         scope.launch {
-            runCatching { mailboxSync.fetchOlder(inboxCursor) }
-                .onSuccess { page ->
+            try {
+                val page = mailboxSync.fetchOlder(requestedCursor)
+                // A fresh mailbox owns its pagination cursor, even if the value is unchanged.
+                if (inboxPageEpoch != requestedEpoch || inboxCursor != requestedCursor) return@launch
+                val nextCursor = page.optString("end_cursor").trim()
+                if (page.optBoolean("has_next_page") && !inboxCursorAdvanced(requestedCursor, nextCursor)) {
+                    moreConversationsError = true
+                } else {
                     applyInboxPage(page)
                     scope.launch { mailboxSync.reconcileUnreadThreads() }
                 }
-                .onFailure { error ->
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                if (inboxPageEpoch == requestedEpoch && inboxCursor == requestedCursor) {
                     errorMessage = describeError(error)
                     moreConversationsError = true
                 }
-            isLoadingMoreConversations = false
+            } finally {
+                isLoadingMoreConversations = false
+            }
         }
     }
 
     /** Retries a failed older inbox page; automatic paging stays paused until then. */
     fun retryMoreConversations() {
-        moreConversationsError = false
         loadMoreConversations()
     }
 
     private fun applyInboxPage(page: JSONObject) {
+        moreConversationsError = false
         inboxCursor = page.optString("end_cursor").trim()
         hasMoreConversations = hasOlderConversations(inboxCursor, page.optBoolean("has_next_page"))
     }
@@ -1377,14 +1397,33 @@ class InboxState(
         clearTyping(threadId)
     }
 
+    internal fun observeRestrictedParts(threadId: String) = chatStore.observeRestrictedParts(threadId)
+
     /** Downloads an attachment through the Go client into the app cache. */
     suspend fun downloadMedia(
         threadId: String,
         messageId: String,
         media: MessageMedia,
     ): File {
-        val file = repository.downloadMedia(threadId, messageId, media)
+        require(!media.isRestricted) { "Attachment is unavailable or restricted" }
+        suspend fun current(): MessageMedia {
+            val stored = requireNotNull(chatStore.downloadableAttachment(threadId, messageId, media.partIndex)) {
+                "Attachment is unavailable or restricted"
+            }.toMessageMedia()
+            require(!stored.isRestricted && stored.type == media.type && stored.targetId == media.targetId) {
+                "Attachment identity changed; reopen the media"
+            }
+            return stored
+        }
+        val stored = current()
+        val sentFile = withContext(Dispatchers.IO) {
+            currentSentCacheFile(File(appContext.cacheDir, "media"), stored.localPath)
+        }
+        val file = sentFile ?: repository.downloadMedia(threadId, messageId, stored)
+        current()
+        require(withContext(Dispatchers.IO) { usableCacheFile(file) }) { "Media cache file is unavailable" }
         chatStore.markAttachmentReady(messageId, media.partIndex, file.absolutePath)
+        current()
         if (media.isVoiceNote && media.waveform.isEmpty()) {
             launchWaveformExtraction(messageId, media.partIndex, file)
         }
@@ -1402,14 +1441,19 @@ class InboxState(
         if (!waveformRequested.add(key)) return
 
         scope.launch {
-            val localFile = withContext(Dispatchers.IO) { localVoiceFile(media) }
-            if (localFile != null) {
-                launchWaveformExtraction(messageId, media.partIndex, localFile)
-            } else if (!messageId.startsWith("local:")) {
-                runCatching { downloadMedia(threadId, messageId, media) }
-                    .onFailure { waveformRequested.remove(key) }
+            if (!messageId.startsWith("local:")) {
+                try {
+                    downloadMedia(threadId, messageId, media)
+                } catch (cancelled: CancellationException) {
+                    waveformRequested.remove(key)
+                    throw cancelled
+                } catch (_: Exception) {
+                    waveformRequested.remove(key)
+                }
             } else {
-                waveformRequested.remove(key)
+                val localFile = withContext(Dispatchers.IO) { localVoiceFile(media) }
+                if (localFile != null) launchWaveformExtraction(messageId, media.partIndex, localFile)
+                else waveformRequested.remove(key)
             }
         }
     }

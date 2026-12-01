@@ -23,6 +23,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -31,12 +33,15 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.goldrift.instadm.R
 import com.goldrift.instadm.data.ExportCategory
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+import android.widget.Toast
 
 private enum class GalleryFilter { All, Photo, Video, Reel, Voice, File, Limited }
 
 private fun GalleryEntry.matches(filter: GalleryFilter): Boolean = when (filter) {
     GalleryFilter.All -> true
-    GalleryFilter.Limited -> media.viewOnce
+    GalleryFilter.Limited -> media.isRestricted
     GalleryFilter.Photo -> category == ExportCategory.Photo
     GalleryFilter.Video -> category == ExportCategory.Video
     GalleryFilter.Reel -> category == ExportCategory.Reel
@@ -69,8 +74,14 @@ internal fun ConversationMediaSheet(
     val entries = remember(conversation.messages) { collectGalleryEntries(conversation.messages) }
     var filter by remember(conversation.id) { mutableStateOf(GalleryFilter.All) }
     var selected by remember(conversation.id) { mutableStateOf<Set<Pair<String, Int>>>(emptySet()) }
-    val selectedEntries = entries.filter { it.category != null && it.key in selected }
+    val eligibleKeys = entries.filter { it.category != null }.mapTo(HashSet()) { it.key }
+    val activeSelection = selected.intersect(eligibleKeys)
+    LaunchedEffect(eligibleKeys) { selected = selected.intersect(eligibleKeys) }
+    val selectedEntries = entries.filter { it.key in activeSelection }
     val exporter = rememberMediaExporter(loadMedia)
+    val scope = rememberCoroutineScope()
+    var opening by remember(conversation.id) { mutableStateOf(false) }
+    val busy = exporter.busy || opening
     ModalBottomSheet(onDismissRequest = { if (!exporter.busy) onDismiss() }) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
             Text(stringResource(R.string.instadmx_gallery_title), style = MaterialTheme.typography.titleLarge)
@@ -80,7 +91,7 @@ internal fun ConversationMediaSheet(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 GalleryFilter.entries.forEach { item ->
-                    FilterChip(selected = item == filter, onClick = { filter = item }, label = { Text(galleryLabel(item)) })
+                    FilterChip(selected = item == filter, enabled = !busy, onClick = { filter = item }, label = { Text(galleryLabel(item)) })
                 }
             }
             val filtered = entries.filter { it.matches(filter) }
@@ -88,7 +99,7 @@ internal fun ConversationMediaSheet(
             LazyColumn(Modifier.fillMaxWidth().heightIn(max = 360.dp)) {
                 items(filtered, key = { "${it.message.id}:${it.media.partIndex}" }) { entry ->
                     val media = entry.media
-                    val label = if (media.viewOnce) stringResource(viewOnceNoticeText(media)) else when (entry.category) {
+                    val label = if (media.isRestricted) stringResource(viewOnceNoticeText(media)) else when (entry.category) {
                         ExportCategory.Photo -> galleryLabel(GalleryFilter.Photo)
                         ExportCategory.Video -> galleryLabel(GalleryFilter.Video)
                         ExportCategory.Reel -> galleryLabel(GalleryFilter.Reel)
@@ -99,16 +110,40 @@ internal fun ConversationMediaSheet(
                     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         if (entry.category != null) {
                             Checkbox(
-                                checked = entry.key in selected,
-                                enabled = !exporter.busy && (entry.key in selected || selectedEntries.size < 100),
-                                onCheckedChange = { checked -> selected = if (checked) selected + entry.key else selected - entry.key },
+                                checked = entry.key in activeSelection,
+                                enabled = !busy && (entry.key in activeSelection || activeSelection.size < 100),
+                                onCheckedChange = { checked ->
+                                    selected = if (checked && activeSelection.size < 100) activeSelection + entry.key
+                                        else if (!checked) activeSelection - entry.key else activeSelection
+                                },
                             )
                         }
-                        val openable = media.viewOnce || isViewableChatMedia(media)
+                        val openExternal = entry.category == ExportCategory.Voice || entry.category == ExportCategory.File
+                        val openable = media.isRestricted || (openExternal && loadMedia != null) ||
+                            (!openExternal && isViewableChatMedia(media))
                         Column(
                             Modifier.weight(1f).then(
-                                if (openable && !exporter.busy) Modifier.clickable {
-                                    if (media.viewOnce) openInstagramInbox(context) else onOpenMedia(entry)
+                                if (openable && !busy) Modifier.clickable {
+                                    when {
+                                        media.isRestricted -> openInstagramInbox(context)
+                                        openExternal -> {
+                                            val loader = loadMedia ?: return@clickable
+                                            opening = true
+                                            scope.launch {
+                                                try {
+                                                    val file = loader(conversation.id, entry.message.id, media)
+                                                    shareMediaFile(context, file, media, open = true)
+                                                } catch (cancelled: CancellationException) {
+                                                    throw cancelled
+                                                } catch (_: Exception) {
+                                                    Toast.makeText(context, R.string.media_viewer_share_error, Toast.LENGTH_SHORT).show()
+                                                } finally {
+                                                    opening = false
+                                                }
+                                            }
+                                        }
+                                        else -> onOpenMedia(entry)
+                                    }
                                 } else Modifier,
                             ).padding(8.dp),
                         ) {
@@ -116,26 +151,31 @@ internal fun ConversationMediaSheet(
                             val sender = if (entry.message.sender == MessageSender.Me) viewerName else entry.message.senderName.ifBlank { conversation.contact.name }
                             Text(listOf(sender, entry.message.timestamp).filter { it.isNotBlank() }.joinToString(" · "), style = MaterialTheme.typography.bodySmall)
                         }
-                        if (media.viewOnce) TextButton(onClick = { openInstagramInbox(context) }, enabled = !exporter.busy) {
+                        if (media.isRestricted) TextButton(onClick = { openInstagramInbox(context) }, enabled = !busy) {
                             Text(stringResource(R.string.instadmx_gallery_open))
                         }
                     }
                 }
             }
+            if (opening) Text(stringResource(R.string.instadmx_gallery_opening), style = MaterialTheme.typography.bodySmall)
             if (conversation.hasMoreOlder) {
-                TextButton(onClick = onLoadOlder, enabled = !conversation.isLoadingOlder && !exporter.busy) {
-                    Text(stringResource(if (conversation.isLoadingOlder) R.string.instadmx_gallery_loading else R.string.instadmx_gallery_older))
+                TextButton(onClick = onLoadOlder, enabled = !conversation.isLoadingOlder && !busy) {
+                    Text(stringResource(when {
+                        conversation.isLoadingOlder -> R.string.instadmx_gallery_loading
+                        conversation.olderError -> R.string.chat_older_retry
+                        else -> R.string.instadmx_gallery_older
+                    }))
                 }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = { selected = emptySet() }, enabled = selectedEntries.isNotEmpty() && !exporter.busy) {
+                TextButton(onClick = { selected = emptySet() }, enabled = selectedEntries.isNotEmpty() && !busy) {
                     Text(stringResource(R.string.instadmx_gallery_clear))
                 }
                 Button(
                     onClick = {
                         exporter.choose(selectedEntries.map { MediaExportRequest(conversation.id, it.message.id, it.media) })
                     },
-                    enabled = selectedEntries.isNotEmpty() && !exporter.busy && loadMedia != null,
+                    enabled = selectedEntries.isNotEmpty() && !busy && loadMedia != null,
                 ) {
                     Text(stringResource(R.string.instadmx_gallery_save_count, selectedEntries.size))
                 }

@@ -227,6 +227,106 @@ class SourceTests(unittest.TestCase):
             with self.assertRaisesRegex(compat.CompatibilityError, "exactly one universal demo APK"):
                 compat.verify_build(self.root, self.root / "sdk")
 
+    def ci_fixture(self):
+        jar = io.BytesIO()
+        archive(jar, {"com/goldrift/instadm/core/mobile/Mobile.class": b"\xca\xfe\xba\xbe"})
+        aar = self.root / "app/libs/igcore.aar"
+        aar.parent.mkdir(parents=True)
+        archive(aar, {**{f"jni/{abi}/libgojni.so": elf(abi) for abi in compat.ABIS}, "classes.jar": jar.getvalue()})
+        return aar
+
+    def ci_outputs(self):
+        for variant in compat.VARIANTS:
+            apk = self.root / "app/build/outputs/apk" / variant / f"app-{variant}.apk"
+            apk.parent.mkdir(parents=True)
+            archive(apk, {**{f"lib/{abi}/libgojni.so": elf(abi) for abi in compat.ABIS},
+                          "assets/instadmx-upstream.json": self.path.read_bytes(), "AndroidManifest.xml": b"manifest", "classes.dex": b"dex\n035\x00"})
+        reports = self.root / "app/build/test-results/testDebugUnitTest"
+        reports.mkdir(parents=True)
+        for name in compat.REQUIRED_JVM_SUITES:
+            (reports / f"TEST-{name}.xml").write_text(f'<testsuite name="{name}" tests="1" skipped="0" failures="0" errors="0"><testcase name="works" classname="{name}"/></testsuite>')
+        return reports
+
+    def test_ci_bridge_receipt_refuses_stale_outputs_and_source_drift(self):
+        self.ci_fixture()
+        with self.assertRaisesRegex(compat.CompatibilityError, "workflow checkout SHA"):
+            compat.capture_ci_bridge(self.root, "0" * 40)
+        receipt = compat.capture_ci_bridge(self.root, self.git("rev-parse", "HEAD"))
+        self.assertEqual(receipt["source"]["commit"], self.git("rev-parse", "HEAD"))
+        self.assertEqual(receipt["source"]["tree"], self.git("rev-parse", "HEAD^{tree}"))
+        self.ci_outputs()
+        with self.assertRaisesRegex(compat.CompatibilityError, "stale"):
+            compat.capture_ci_bridge(self.root)
+        (self.root / "a").write_text("tracked drift")
+        with self.assertRaisesRegex(compat.CompatibilityError, "source"):
+            compat.verify_ci_build(self.root, self.root / "sdk", receipt)
+
+    def test_ci_build_binds_bridge_before_compilation_and_actual_test_discovery(self):
+        aar = self.ci_fixture()
+        receipt = compat.capture_ci_bridge(self.root)
+        reports = self.ci_outputs()
+        def tool(*args, **kwargs):
+            variant = pathlib.Path(args[-1]).parent.name
+            if pathlib.Path(args[0]).name == "aapt2":
+                return (f"package: name='{compat.VARIANTS[variant]}' versionCode='1' versionName='1.0'\n"
+                        "minSdkVersion:'24'\ntargetSdkVersion:'37'\n" +
+                        ("uses-permission: name='android.permission.INTERNET'\n" if variant != "demo" else ""))
+            if pathlib.Path(args[0]).name == "apksigner":
+                return ""
+            raise AssertionError(args)
+        with patch.object(compat, "command", side_effect=lambda *a, **kw: tool(*a, **kw) if pathlib.Path(a[0]).name in {"aapt2", "apksigner"} else subprocess.check_output(a, text=True, **kw).strip()):
+            result = compat.verify_ci_build(self.root, self.root / "sdk", receipt)
+            self.assertEqual(result["bridge"], receipt["bridge"])
+            self.assertEqual(set(result["apks"]), {"debug", "dev", "demo"})
+            self.assertEqual(set(result["jvm"]["suites"]), set(compat.REQUIRED_JVM_SUITES))
+            target = reports / f"TEST-{next(iter(compat.REQUIRED_JVM_SUITES))}.xml"
+            original = target.read_bytes()
+            target.unlink()
+            with self.assertRaisesRegex(compat.CompatibilityError, "Missing required JVM"):
+                compat.verify_ci_build(self.root, self.root / "sdk", receipt)
+            target.write_bytes(original.replace(b'skipped="0"', b'skipped="1"').replace(b'/></testsuite>', b'><skipped/></testcase></testsuite>'))
+            with self.assertRaisesRegex(compat.CompatibilityError, "JVM"):
+                compat.verify_ci_build(self.root, self.root / "sdk", receipt)
+            target.write_bytes(original)
+            with zipfile.ZipFile(aar, "a") as z:
+                z.writestr("changed-after-preflight.txt", b"changed")
+            with self.assertRaisesRegex(compat.CompatibilityError, "bridge receipt"):
+                compat.verify_ci_build(self.root, self.root / "sdk", receipt)
+
+    def test_ci_cli_requires_receipt_and_emits_exact_report(self):
+        self.ci_fixture()
+        tools = self.root / "sdk"
+        tools.mkdir()
+        aapt = tools / "aapt2"
+        aapt.write_text("#!/usr/bin/env python3\nimport sys\nfrom pathlib import Path\nv = Path(sys.argv[-1]).parent.name\np = 'io.github.mikeyphw.instadmx' + ('' if v == 'debug' else '.' + v)\nprint(f\"package: name='{p}'\")\nprint(\"minSdkVersion:'24'\\ntargetSdkVersion:'37'\")\nif v != 'demo': print(\"uses-permission: name='android.permission.INTERNET'\")\n")
+        signer = tools / "apksigner"
+        signer.write_text("#!/usr/bin/env python3\nimport sys\nassert sys.argv[1:4] == ['verify', '--min-sdk-version', '24']\n")
+        for tool in (aapt, signer):
+            tool.chmod(0o755)
+        receipt = self.root / "receipt.json"
+        report = self.root / "report.json"
+        env = dict(os.environ, GITHUB_SHA=self.git("rev-parse", "HEAD"))
+        def cli(stage, *args, **kwargs):
+            return subprocess.run([os.sys.executable, "-B", str(ROOT / "scripts/instadmx_compat.py"), stage,
+                                   "--repo", str(self.root), *map(str, args)], env=kwargs.get("env", env), capture_output=True, text=True)
+        self.assertEqual(cli("source", "--ci").returncode, 0)
+        self.assertNotEqual(cli("source", "--ci", env=dict(env, GITHUB_SHA="0" * 40)).returncode, 0)
+        result = cli("bridge", "--receipt", receipt)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.ci_outputs()
+        result = cli("build", "--build-tools", tools, "--report", report)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse(report.exists())
+        args = ("--build-tools", tools, "--receipt", receipt, "--report", report)
+        result = cli("build", *args)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        output = json.loads(report.read_text())
+        self.assertEqual(output, json.loads(result.stdout))
+        self.assertEqual(output["source"]["commit"], env["GITHUB_SHA"])
+        for variant, item in output["apks"].items():
+            self.assertEqual(item["sha256"], hashlib.sha256((self.root / "app/build/outputs/apk" / variant / f"app-{variant}.apk").read_bytes()).hexdigest())
+        self.assertNotEqual(cli("build", *args).returncode, 0)
+
     def test_valid_object_not_in_ancestry_is_refused(self):
         foreign = subprocess.check_output(["git", "-C", str(self.root), "commit-tree", self.record["tree"], "-m", "unrelated"], text=True).strip()
         self.path.write_text(json.dumps(dict(self.record, commit=foreign)))
@@ -250,10 +350,14 @@ class SyncRehearsalTests(unittest.TestCase):
         self.real_git = sync.git
         self.real_git(self.root, "init", "-q", "-b", "main", str(self.upstream))
         self.author(self.upstream)
-        self.commit(self.upstream, "shared.txt", "base")
+        baseline = self.commit(self.upstream, "shared.txt", "base")
+        baseline_tree = self.real_git(self.upstream, "rev-parse", baseline + "^{tree}")
         self.real_git(self.root, "clone", "-q", "--bare", str(self.upstream), str(self.origin))
         self.real_git(self.root, "clone", "-q", str(self.origin), str(self.fork))
         self.author(self.fork)
+        provenance = self.fork / sync.PROVENANCE
+        provenance.parent.mkdir(parents=True)
+        self.commit(self.fork, sync.PROVENANCE, json.dumps({"repository": sync.UPSTREAM, "tag": "v1.15.0", "commit": baseline, "tree": baseline_tree}))
         self.base = self.commit(self.fork, "fork.txt", "fork")
         self.real_git(self.fork, "push", "origin", "main")
         self.upstream_commit = self.commit(self.upstream, "upstream.txt", "upstream")
@@ -262,9 +366,11 @@ class SyncRehearsalTests(unittest.TestCase):
         self.calls = []
         self.git_calls = []
         self.addCleanup(patch.stopall)
-        patch.dict(os.environ, {"GITHUB_REPOSITORY": sync.REPO, "GH_TOKEN": "fixture-only"}).start()
+        patch.dict(os.environ, {"GITHUB_REPOSITORY": sync.REPO, "GITHUB_REF": "refs/heads/main", "GH_TOKEN": "fixture-only", "INSTADMX_MIRROR_TOKEN": "mirror-fixture-only"}).start()
         patch.object(sync, "git", side_effect=self.git).start()
         patch.object(sync, "gh", side_effect=self.gh).start()
+        self.pushes = []
+        patch.object(sync, "authenticated_push", side_effect=self.push).start()
 
     def author(self, cwd):
         self.real_git(cwd, "config", "user.email", "fixture@example.invalid")
@@ -278,10 +384,17 @@ class SyncRehearsalTests(unittest.TestCase):
 
     def git(self, cwd, *args):
         self.git_calls.append(args)
-        if args == ("remote", "get-url", "origin"):
+        if args in (("remote", "get-url", "--all", "origin"), ("remote", "get-url", "--push", "--all", "origin")):
             return f"https://github.com/{sync.REPO}.git"
+        if args == ("ls-remote", "--get-url", f"https://github.com/{sync.UPSTREAM}.git"):
+            return args[-1]
         args = tuple(str(self.upstream) if arg == f"https://github.com/{sync.UPSTREAM}.git" else arg for arg in args)
         return self.real_git(cwd, *args)
+
+    def push(self, cwd, head, ref, *, mirror):
+        self.pushes.append((head, ref, mirror))
+        self.git(cwd, "push", "--no-follow-tags", "--recurse-submodules=no", "origin", f"{head}:{ref}")
+        self.assertEqual(sync.remote_ref(cwd, ref), head)
 
     def gh(self, cwd, *args):
         self.calls.append(args)
@@ -291,12 +404,18 @@ class SyncRehearsalTests(unittest.TestCase):
             return json.dumps({"tag_name": "v1.16.0", "draft": False, "prerelease": False})
         if args[0] == "api" and args[1].endswith("required_status_checks"):
             return json.dumps({"strict": True, "contexts": ["InstaDMX required CI"]})
+        if args == ("api", f"repos/{sync.REPO}/pulls/17"):
+            head = self.prs[0]["headRefOid"]
+            branch = self.pr_branch
+            return json.dumps({"number": 17, "state": "open" if self.prs[0]["state"] == "OPEN" else "closed", "draft": getattr(self, "draft", False), "head": {"repo": {"id": sync.FORK_ID}, "ref": branch, "sha": head},
+                               "base": {"repo": {"id": sync.FORK_ID}, "ref": "main", "sha": self.base}})
         if args[:2] == ("pr", "list"):
             return json.dumps(self.prs)
         if args[:2] == ("pr", "create"):
             branch = args[args.index("--head") + 1]
             head = self.real_git(self.origin, "rev-parse", "refs/heads/" + branch)
-            self.prs = [{"number": 17, "headRefOid": head}]
+            self.pr_branch = branch
+            self.prs = [{"number": 17, "headRefOid": head, "state": "OPEN"}]
             return "fixture PR"
         if args[:2] == ("pr", "view"):
             return json.dumps({"headRefOid": self.prs[0]["headRefOid"], "baseRefName": "main", "state": "OPEN", "autoMergeRequest": None})
@@ -338,29 +457,233 @@ class SyncRehearsalTests(unittest.TestCase):
         self.assertFalse(any(args[0] == "pr" for args in self.calls))
         self.assert_pristine()
 
+    def test_unsafe_push_destination_refused_before_any_write(self):
+        original = self.git
+        def redirected(cwd, *args):
+            if args == ("remote", "get-url", "--push", "--all", "origin"):
+                return "https://github.com/other/fork.git"
+            return original(cwd, *args)
+        with patch.object(sync, "git", side_effect=redirected):
+            with self.assertRaisesRegex(sync.SyncError, "origin"):
+                sync.synchronize(self.fork)
+        self.assertFalse(any(args[0] == "push" for args in self.git_calls))
+        self.assertEqual(self.prs, [])
+
+    def test_missing_mirror_token_refused_before_any_write(self):
+        with patch.dict(os.environ, {"INSTADMX_MIRROR_TOKEN": ""}):
+            with self.assertRaisesRegex(sync.SyncError, "mirror token"):
+                sync.synchronize(self.fork)
+        self.assertFalse(any(args[0] == "push" for args in self.git_calls))
+        self.assertEqual(self.prs, [])
+
+    def test_provenance_symlink_never_writes_outside_checkout(self):
+        # Exercise prepare_merge independently of the stricter committed-base
+        # provenance check, with a source that introduces the unsafe path.
+        outside = self.root / "outside.json"
+        outside.write_text("untouched")
+        unsafe = self.root / "unsafe"
+        self.real_git(self.root, "clone", "-q", str(self.upstream), str(unsafe))
+        self.author(unsafe)
+        base = self.real_git(unsafe, "rev-parse", "HEAD")
+        self.real_git(unsafe, "checkout", "-qb", "incoming")
+        path = unsafe / sync.PROVENANCE
+        path.parent.mkdir(parents=True)
+        path.symlink_to(outside)
+        self.real_git(unsafe, "add", "--", sync.PROVENANCE)
+        self.real_git(unsafe, "commit", "-qm", "unsafe provenance")
+        incoming = self.real_git(unsafe, "rev-parse", "HEAD")
+        self.real_git(unsafe, "checkout", "-q", "main")
+        fork_base = self.commit(unsafe, "fork-only", "fork")
+        with self.assertRaisesRegex(sync.SyncError, "provenance"):
+            sync.prepare_merge(unsafe, fork_base, incoming, "v1.17.0")
+        self.assertEqual(outside.read_text(), "untouched")
+        self.assertEqual(self.real_git(unsafe, "rev-parse", "HEAD"), fork_base)
+        self.assertEqual(self.real_git(unsafe, "status", "--porcelain"), "")
+
+    def test_non_main_dispatch_refused(self):
+        with patch.dict(os.environ, {"GITHUB_REF": "refs/heads/upstream-mirror"}):
+            with self.assertRaisesRegex(sync.SyncError, "main"):
+                sync.synchronize(self.fork)
+        self.assertEqual(self.prs, [])
+        self.assertFalse(any(args[0] == "push" for args in self.git_calls))
+
+    def test_retagged_current_release_refused(self):
+        self.real_git(self.upstream, "tag", "v1.15.0", self.upstream_commit)
+        def retagged(cwd, *args):
+            if args == ("api", f"repos/{sync.UPSTREAM}/releases/latest"):
+                return json.dumps({"tag_name": "v1.15.0", "draft": False, "prerelease": False})
+            return self.gh(cwd, *args)
+        with patch.object(sync, "gh", side_effect=retagged):
+            with self.assertRaisesRegex(sync.SyncError, "retagged"):
+                sync.synchronize(self.fork)
+        self.assertEqual(self.pushes, [])
+
+    def test_older_release_refused(self):
+        self.real_git(self.upstream, "tag", "v1.14.0", self.upstream_commit)
+        def older(cwd, *args):
+            if args == ("api", f"repos/{sync.UPSTREAM}/releases/latest"):
+                return json.dumps({"tag_name": "v1.14.0", "draft": False, "prerelease": False})
+            return self.gh(cwd, *args)
+        with patch.object(sync, "gh", side_effect=older):
+            with self.assertRaisesRegex(sync.SyncError, "older"):
+                sync.synchronize(self.fork)
+        self.assertEqual(self.pushes, [])
+
+    def test_upstream_url_rewrite_refused(self):
+        original = self.git
+        def redirected(cwd, *args):
+            if args[:2] == ("ls-remote", "--get-url"):
+                return "https://github.com/other/upstream.git"
+            return original(cwd, *args)
+        with patch.object(sync, "git", side_effect=redirected):
+            with self.assertRaisesRegex(sync.SyncError, "upstream URL"):
+                sync.synchronize(self.fork)
+        self.assertEqual(self.pushes, [])
+
+    def test_mirror_divergence_refused_without_force(self):
+        self.real_git(self.fork, "push", "origin", self.base + ":" + sync.MIRROR_REF)
+        before = self.refs()
+        with self.assertRaisesRegex(sync.SyncError, "rewritten"):
+            sync.synchronize(self.fork)
+        self.assertEqual(self.refs(), before)
+        self.assertEqual(self.pushes, [])
+        self.assert_pristine()
+
+    def test_main_advance_after_mirror_prevents_candidate_publication(self):
+        def move_main(cwd, head, ref, *, mirror):
+            self.push(cwd, head, ref, mirror=mirror)
+            if mirror:
+                self.real_git(self.origin, "update-ref", "refs/heads/main", head)
+        with patch.object(sync, "authenticated_push", side_effect=move_main):
+            with self.assertRaisesRegex(sync.SyncError, "main moved"):
+                sync.synchronize(self.fork)
+        self.assertEqual([(ref, mirror) for _, ref, mirror in self.pushes], [(sync.MIRROR_REF, True)])
+        self.assertEqual(self.prs, [])
+        self.assert_pristine()
+
+    def test_candidate_branch_drift_prevents_pr_creation(self):
+        def drift(cwd, head, ref, *, mirror):
+            self.push(cwd, head, ref, mirror=mirror)
+            if not mirror:
+                self.real_git(self.origin, "update-ref", ref, self.base)
+        with patch.object(sync, "authenticated_push", side_effect=drift):
+            with self.assertRaisesRegex(sync.SyncError, "Candidate branch changed"):
+                sync.synchronize(self.fork)
+        self.assertEqual(self.prs, [])
+        self.assert_pristine()
+
+    def test_foreign_head_repository_cannot_auto_merge(self):
+        def foreign(cwd, *args):
+            response = self.gh(cwd, *args)
+            if args == ("api", f"repos/{sync.REPO}/pulls/17"):
+                pr = json.loads(response)
+                pr["head"]["repo"]["id"] = 999
+                return json.dumps(pr)
+            return response
+        with patch.object(sync, "gh", side_effect=foreign):
+            with self.assertRaisesRegex(sync.SyncError, "PR identity changed"):
+                sync.synchronize(self.fork)
+        self.assertFalse(any(args[:2] == ("pr", "merge") for args in self.calls))
+        self.assert_pristine()
+
+    def test_workflow_changes_require_review_and_no_candidate_publication(self):
+        path = self.upstream / ".github/workflows/new.yml"
+        path.parent.mkdir(parents=True)
+        self.upstream_commit = self.commit(self.upstream, ".github/workflows/new.yml", "name: Example")
+        self.real_git(self.upstream, "tag", "-f", "v1.16.0")
+        before = self.refs()
+        with contextlib.redirect_stdout(io.StringIO()) as output:
+            sync.synchronize(self.fork, check_only=True)
+        self.assertEqual(json.loads(output.getvalue())["status"], "REVIEW_REQUIRED")
+        self.assertEqual(self.refs(), before)
+        with self.assertRaisesRegex(sync.SyncError, "owner review"):
+            sync.synchronize(self.fork)
+        self.assertEqual([(ref, mirror) for _, ref, mirror in self.pushes], [(sync.MIRROR_REF, True)])
+        self.assertEqual(self.prs, [])
+        self.assert_pristine()
+
+    def test_closed_pr_with_deleted_branch_is_not_recreated(self):
+        with contextlib.redirect_stdout(io.StringIO()):
+            sync.synchronize(self.fork)
+        self.prs[0]["state"] = "CLOSED"
+        self.real_git(self.origin, "update-ref", "-d", "refs/heads/" + self.pr_branch)
+        self.calls.clear()
+        self.pushes.clear()
+        before = self.refs()
+        with contextlib.redirect_stdout(io.StringIO()) as output:
+            sync.synchronize(self.fork)
+        self.assertIn("respecting its disposition", output.getvalue())
+        self.assertEqual(self.refs(), before)
+        self.assertEqual(self.pushes, [])
+        self.assertEqual([args[1] for args in self.calls if args[0] == "pr"], ["list"])
+        self.assert_pristine()
+
+    def test_owner_draft_pr_is_not_auto_merged(self):
+        self.draft = True
+        with contextlib.redirect_stdout(io.StringIO()) as output:
+            sync.synchronize(self.fork)
+        self.assertIn("is a draft", output.getvalue())
+        self.assertFalse(any(args[:2] == ("pr", "merge") for args in self.calls))
+        self.assert_pristine()
+
     def test_new_pr_reconciled_before_protected_auto_merge_and_reused(self):
         with contextlib.redirect_stdout(io.StringIO()):
             sync.synchronize(self.fork)
         route = [args[1] for args in self.calls if args[0] == "pr"]
         self.assertEqual(route, ["list", "create", "list", "view", "merge"])
+        self.assertEqual([(ref, mirror) for _, ref, mirror in self.pushes], [(sync.MIRROR_REF, True), ("refs/heads/sync/v1.16.0-" + self.upstream_commit[:12] + "-" + self.base[:12], False)])
         head = self.prs[0]["headRefOid"]
         self.assertEqual(self.real_git(self.origin, "show", "-s", "--format=%P", head).split(), [self.base, self.upstream_commit])
         before = self.refs()
         self.calls.clear()
+        self.pushes.clear()
         with contextlib.redirect_stdout(io.StringIO()):
             sync.synchronize(self.fork)
         self.assertEqual([args[1] for args in self.calls if args[0] == "pr"], ["list", "view", "merge"])
         self.assertEqual(self.refs(), before)
+        self.assertEqual(self.pushes, [])
         self.assert_pristine()
+
+
+class SyncTokenTests(unittest.TestCase):
+    def test_push_auth_scope_and_readback(self):
+        import base64
+        head = "a" * 40
+        with patch.dict(os.environ, {"GH_TOKEN": "candidate-fixture", "INSTADMX_MIRROR_TOKEN": "mirror-fixture"}), patch.object(sync, "verify_origin", return_value=sync.ORIGIN_URL), patch.object(sync, "run") as run, patch.object(sync, "remote_ref", return_value=head):
+            for ref, mirror, expected in ((sync.MIRROR_REF, True, "mirror-fixture"), ("refs/heads/sync/v1.16.0-a-b", False, "candidate-fixture")):
+                sync.authenticated_push(ROOT, head, ref, mirror=mirror)
+                args = run.call_args.args
+                env = run.call_args.kwargs["env"]
+                self.assertEqual(args[-1], head + ":" + ref)
+                self.assertIn("--no-follow-tags", args)
+                self.assertNotIn("--force", args)
+                self.assertNotIn(expected, str(args))
+                self.assertEqual(env["GIT_CONFIG_KEY_1"], f"http.{sync.ORIGIN_URL}.extraHeader")
+                self.assertEqual(env["GIT_CONFIG_VALUE_1"], "AUTHORIZATION: basic " + base64.b64encode(("x-access-token:" + expected).encode()).decode())
+            with patch.object(sync, "remote_ref", return_value="b" * 40), self.assertRaisesRegex(sync.SyncError, "readback"):
+                sync.authenticated_push(ROOT, head, sync.MIRROR_REF, mirror=True)
+            with self.assertRaisesRegex(sync.SyncError, "destination"):
+                sync.authenticated_push(ROOT, head, sync.MAIN_REF, mirror=False)
+
+    def test_git_children_do_not_receive_token_variables(self):
+        with patch.dict(os.environ, {"GH_TOKEN": "candidate-fixture", "INSTADMX_MIRROR_TOKEN": "mirror-fixture", "GITHUB_TOKEN": "github-fixture"}), patch.object(sync.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, "", "")) as run:
+            sync.run(ROOT, "git", "status")
+            args = run.call_args.args[0]
+            self.assertIn("core.hooksPath=/dev/null", args)
+            env = run.call_args.kwargs["env"]
+            self.assertTrue({"GH_TOKEN", "INSTADMX_MIRROR_TOKEN", "GITHUB_TOKEN"}.isdisjoint(env))
 
 
 class WorkflowTests(unittest.TestCase):
     def test_required_workflow_keeps_old_gates_and_orders_new_ones(self):
         workflow = (ROOT / ".github/workflows/instadmx-ci.yml").read_text()
         self.assertIn("name: InstaDMX required CI", workflow)
-        ordered = ("instadmx_compat.py source", "unittest discover -s tests", "Set up Android SDK", "go build ./...", "go vet ./...", "go test ./...", "build-android-aar.sh", "instadmx_compat.py bridge", ":app:testDebugUnitTest :app:assembleDebug :app:assembleDev :app:assembleDemo", "instadmx_compat.py build", "actions/upload-artifact@v4")
+        ordered = ("instadmx_compat.py source --ci", "unittest discover -s tests", "go build ./...", "go vet ./...", "go test ./...", "Set up Android SDK", "build-android-aar.sh", "instadmx_compat.py bridge --receipt", ":app:testDebugUnitTest :app:assembleDebug :app:assembleDev :app:assembleDemo :app:assembleDebugAndroidTest", "instadmx_compat.py build", "actions/upload-artifact@v4")
         indexes = [workflow.index(item) for item in ordered]
         self.assertEqual(indexes, sorted(indexes))
+        self.assertIn('--receipt "$RUNNER_TEMP/instadmx-bridge.json"', workflow)
+        self.assertIn('--report "$RUNNER_TEMP/instadmx-ci-report.json"', workflow)
+        self.assertIn("name: instadmx-ci-evidence", workflow)
         self.assertIn("fetch-depth: 0", workflow)
         self.assertIn("persist-credentials: false", workflow)
 
@@ -370,6 +693,13 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn("default: true", regular)
         self.assertIn("github.event_name == 'schedule' || !inputs.check_only", regular)
         self.assertIn("GH_TOKEN: ${{ github.token }}", rehearsal)
+        self.assertIn("INSTADMX_MIRROR_TOKEN: ${{ github.token }}", regular)
+        self.assertIn("contents: write", regular)
+        self.assertIn("github.ref == 'refs/heads/main'", regular)
+        self.assertIn("github.ref == 'refs/heads/main'", rehearsal)
+        self.assertNotIn("INSTADMX_MIRROR_TOKEN", rehearsal)
+        self.assertNotIn("token: ${{ secrets.INSTADMX_SYNC_TOKEN }}", regular)
+        self.assertIn("persist-credentials: false", regular)
         self.assertIn("--check-only", rehearsal)
         self.assertNotIn("INSTADMX_SYNC_TOKEN", rehearsal)
         self.assertIn("persist-credentials: false", rehearsal)

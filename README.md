@@ -2,6 +2,8 @@
 
 InstaDMX adds a conversation media gallery and file export for ordinary attachments. Select media from the chat toolbar, choose a destination folder, or use the fullscreen viewer’s media menu. View-limited attachments remain marked and are opened in the official Instagram app.
 
+Settings also provides compact, standard and spacious inbox layouts, optional avatars, previews and timestamps, and an unread-only filter for loaded conversations. Older conversations can be loaded without clearing the filter.
+
 InstaDMX is an independent AGPL-3.0 fork of [GoldRift/InstaDM](https://github.com/GoldRift/InstaDM). It retains upstream attribution and protocol behavior. Install the fork from [its own releases](https://github.com/Mikeyphw/InstaDMX/releases), not upstream APKs. The following original documentation and screenshots describe upstream; see [the fork roadmap](docs/roadmaps/instadmx.md) for differences.
 
 An Android Instagram Direct client with a Go protocol core.
@@ -78,7 +80,9 @@ official app.
 - A settings screen in the account sheet covers appearance (system/light/dark,
   wallpaper colors), chat behavior (double-tap reaction, typing signals, read
   receipts), notification previews, and clearing the downloaded-media cache.
-  Settings are device-local and survive logout.
+  Settings are device-local and survive logout. The visual editor previews chat
+  and inbox appearance, stages presets and live hex colors, and saves only on
+  Apply. Discard or profile import/reset clears pending edits.
 - Read receipts can stay off when you open a chat; sending a message still marks
   the thread read so the client and Instagram do not disagree about what you saw.
 - Instagram's like and reaction activity entries (`kind=reaction-log`, such as
@@ -116,8 +120,9 @@ official app.
 - Material 3 Expressive with Material You colors and the expressive motion
   scheme: date headers, animated loading indicators, a two-pane inbox/chat
   layout at 840 dp and wider, and TalkBack-friendly controls.
-- Bounded storage: at most 10,000 messages per thread and a 250 MB media cache,
-  with 8 MB image and 25 MB other-attachment upload caps.
+- Bounded message storage: at most 10,000 messages per thread, a configurable
+  100/250/500/1024 MiB completed-media cache target (default 250 MiB), and
+  8 MB image and 25 MB other-attachment upload caps.
 
 > **Note:** Android does not let a normal app keep a connection alive in the
 > background; the supported way is a foreground service, and every foreground

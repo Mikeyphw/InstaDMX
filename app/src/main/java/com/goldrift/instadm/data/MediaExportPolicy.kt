@@ -28,10 +28,14 @@ internal fun exportFormat(filename: String, category: ExportCategory): ExportFor
         "jpg", "jpeg" -> "image/jpeg"
         "png" -> "image/png"
         "webp" -> "image/webp"
+        "avif" -> "image/avif"
         "gif" -> "image/gif"
         "mp4", "m4v" -> if (category == ExportCategory.Voice) "audio/mp4" else "video/mp4"
         "webm" -> "video/webm"
         "mov" -> "video/quicktime"
+        "ogv" -> "video/ogg"
+        "weba" -> "audio/webm"
+        "flac" -> "audio/flac"
         "m4a" -> "audio/mp4"
         "mp3" -> "audio/mpeg"
         "wav" -> "audio/wav"
@@ -116,11 +120,15 @@ internal fun <Entry> exportVerifiedMedia(
             copyMediaFingerprint(it, checkActive = checkActive)
         }
         require(stored == fingerprint) { "Existing file differs; not overwritten" }
+        checkActive()
+        require(destination.find(name) == existing) { "Existing file changed during export" }
         return ExportOutcome.Duplicate
     }
     checkActive()
     val created = destination.create(name, format.mime)
     try {
+        require(destination.find(name) == listOf(created)) { "Provider changed the export filename or identity" }
+        checkActive()
         val written = source().use { input ->
             destination.write(created).use { output ->
                 copyMediaFingerprint(input, output, checkActive = checkActive)
@@ -131,6 +139,7 @@ internal fun <Entry> exportVerifiedMedia(
             copyMediaFingerprint(it, checkActive = checkActive)
         }
         require(verified == fingerprint) { "Export verification failed" }
+        require(destination.find(name) == listOf(created)) { "Export identity changed during verification" }
         checkActive()
         return ExportOutcome.Saved
     } catch (failure: Exception) {
@@ -141,4 +150,33 @@ internal fun <Entry> exportVerifiedMedia(
         }
         throw failure
     }
+}
+
+/** Preserve the actual supported container rather than relabeling every video as MP4. */
+internal fun mediaDownloadExtension(mimeType: String, mediaType: String): String {
+    val mime = mimeType.substringBefore(';').trim().lowercase(Locale.ROOT)
+    val extension = when (mime) {
+        "image/jpeg", "image/jpg", "image/pjpeg" -> "jpg"
+        "image/png" -> "png"
+        "image/webp" -> "webp"
+        "image/gif" -> "gif"
+        "image/avif" -> "avif"
+        "video/mp4", "video/x-m4v" -> if (mediaType == "audio") "m4a" else "mp4"
+        "video/webm" -> "webm"
+        "video/quicktime" -> "mov"
+        "video/ogg" -> "ogv"
+        "audio/mp4", "audio/m4a", "audio/x-m4a" -> "m4a"
+        "audio/mpeg", "audio/mp3" -> "mp3"
+        "audio/wav", "audio/x-wav", "audio/wave" -> "wav"
+        "audio/ogg", "audio/opus" -> "ogg"
+        "audio/aac" -> "aac"
+        "audio/webm" -> "weba"
+        "audio/flac" -> "flac"
+        else -> "bin"
+    }
+    val category = exportCategory(mediaType, restricted = false, hasSource = true)
+    if (category != null && category != ExportCategory.File) {
+        require(exportFormat("payload.$extension", category) != null) { "Unexpected media MIME type" }
+    }
+    return extension
 }

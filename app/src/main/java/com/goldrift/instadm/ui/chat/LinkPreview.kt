@@ -20,6 +20,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import com.goldrift.instadm.data.appearanceAttachmentCorner
+import com.goldrift.instadm.ui.theme.LocalChatAppearance
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Place
@@ -509,23 +511,26 @@ private fun LinkTargetRow(
  * Concentric with the bubble: its corner radius minus the attachment inset, so
  * the preview and link strip sit inside the bubble without a clashing curve.
  */
-private val ShareCorner = BubbleCornerRadius - AttachmentInset
+@Composable
+private fun shareCorner(): Dp = appearanceAttachmentCorner(LocalChatAppearance.current.bubbleRadius).dp
 
 /** Tallest inline preview; portrait covers are clamped to this for links. */
 private val MaxPreviewHeight = 200.dp
 
 /** Rounds only the top of a preview that has a link strip beneath it. */
+@Composable
 private fun shareShape(hasLink: Boolean): Shape =
     if (hasLink) {
-        RoundedCornerShape(topStart = ShareCorner, topEnd = ShareCorner)
+        RoundedCornerShape(topStart = shareCorner(), topEnd = shareCorner())
     } else {
-        RoundedCornerShape(ShareCorner)
+        RoundedCornerShape(shareCorner())
     }
 
 /** Rounds only the bottom of a link strip that sits under a preview. */
+@Composable
 private fun linkShape(hasPreview: Boolean): Shape =
     if (hasPreview) {
-        RoundedCornerShape(bottomStart = ShareCorner, bottomEnd = ShareCorner)
+        RoundedCornerShape(bottomStart = shareCorner(), bottomEnd = shareCorner())
     } else {
-        RoundedCornerShape(ShareCorner)
+        RoundedCornerShape(shareCorner())
     }

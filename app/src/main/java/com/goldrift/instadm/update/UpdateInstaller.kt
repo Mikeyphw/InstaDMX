@@ -12,12 +12,9 @@ import androidx.core.content.IntentCompat
 import androidx.core.net.toUri
 import com.goldrift.instadm.InstaDmApplication
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
-import okhttp3.Request
 import java.io.IOException
-import java.security.MessageDigest
-import java.util.concurrent.TimeUnit
 
 /**
  * Streams the release APK straight into a PackageInstaller session, so the
@@ -25,11 +22,6 @@ import java.util.concurrent.TimeUnit
  */
 object UpdateInstaller {
     private const val SESSION_NAME = "base.apk"
-
-    private val client = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(15, TimeUnit.SECONDS)
-        .build()
 
     fun canInstall(context: Context): Boolean =
         Build.VERSION.SDK_INT < Build.VERSION_CODES.O ||
@@ -51,6 +43,7 @@ object UpdateInstaller {
     suspend fun install(
         context: Context,
         apk: UpdateApk,
+        onSessionReady: suspend (Int) -> Unit,
         onProgress: (sent: Long) -> Unit,
     ) = withContext(Dispatchers.IO) {
         val installer = context.packageManager.packageInstaller
@@ -59,46 +52,43 @@ object UpdateInstaller {
         )
         params.setAppPackageName(context.packageName)
         val sessionId = installer.createSession(params)
-        val session = installer.openSession(sessionId)
         var committed = false
         try {
-            client.newCall(Request.Builder().url(apk.url).build()).execute().use { response ->
-                if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
-                val body = response.body ?: throw IOException("Empty response")
-                val length = body.contentLength()
-                if (length >= 0 && length != apk.size) throw IOException("Unexpected size")
-                val digest = MessageDigest.getInstance("SHA-256")
-                session.openWrite(SESSION_NAME, 0, apk.size).use { output ->
-                    body.byteStream().use { input ->
-                        val buffer = ByteArray(64 * 1024)
-                        var sent = 0L
-                        var lastPercent = -1
-                        while (true) {
-                            val read = input.read(buffer)
-                            if (read < 0) break
-                            output.write(buffer, 0, read)
-                            digest.update(buffer, 0, read)
-                            sent += read
-                            val percent = (sent * 100 / apk.size).toInt()
-                            if (percent != lastPercent) {
-                                lastPercent = percent
-                                onProgress(sent)
+            val session = installer.openSession(sessionId)
+            try {
+                val transferContext = coroutineContext
+                UpdateHttp.open(apk.url).use { response ->
+                    if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
+                    val body = response.body ?: throw IOException("Empty response")
+                    val length = body.contentLength()
+                    if (length >= 0 && length != apk.size) throw IOException("Unexpected size")
+                    session.openWrite(SESSION_NAME, 0, apk.size).use { output ->
+                        body.byteStream().use { input ->
+                            var lastPercent = -1
+                            copyVerifiedUpdate(input, output, apk) { sent ->
+                                transferContext.ensureActive()
+                                val percent = (sent * 100 / apk.size).toInt()
+                                if (percent != lastPercent) {
+                                    lastPercent = percent
+                                    onProgress(sent)
+                                }
                             }
                         }
+                        output.flush()
+                        session.fsync(output)
                     }
-                    output.flush()
-                    session.fsync(output)
                 }
-                val actual = digest.digest().joinToString("") { "%02x".format(it) }
-                if (!actual.equals(apk.sha256, ignoreCase = true)) {
-                    throw IOException("Checksum mismatch")
-                }
+                transferContext.ensureActive()
+                onSessionReady(sessionId)
+                transferContext.ensureActive()
+                session.commit(resultIntentSender(context, sessionId))
+                committed = true
+            } finally {
+                runCatching { session.close() }
             }
-            session.commit(resultIntentSender(context, sessionId))
-            committed = true
         } finally {
-            if (!committed) runCatching { session.abandon() }
-            runCatching { session.close() }
+            // Also abandon when openSession itself failed after allocation.
+            if (!committed) runCatching { installer.abandonSession(sessionId) }
         }
     }
 
@@ -121,9 +111,8 @@ object UpdateInstaller {
 }
 
 /**
- * The installer reports back through this receiver. It can run in a fresh
- * process, so every call is optional and the confirmation intent is started
- * before asking the manager for anything.
+ * The installer reports back through this non-exported receiver. Only the
+ * recorded session can start system confirmation or change updater state.
  */
 class InstallResultReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -131,6 +120,9 @@ class InstallResultReceiver : BroadcastReceiver() {
             PackageInstaller.EXTRA_STATUS,
             PackageInstaller.STATUS_FAILURE,
         )
+        val sessionId = intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -1)
+        val app = context.applicationContext as? InstaDmApplication ?: return
+        if (!app.updates.acceptInstallResult(sessionId, status, intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE))) return
         when (status) {
             PackageInstaller.STATUS_SUCCESS -> Unit
             PackageInstaller.STATUS_PENDING_USER_ACTION -> {
@@ -142,13 +134,7 @@ class InstallResultReceiver : BroadcastReceiver() {
                 confirmation.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 context.startActivity(confirmation)
             }
-            else -> {
-                val app = context.applicationContext as? InstaDmApplication ?: return
-                app.updates.installResult(
-                    status,
-                    intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE),
-                )
-            }
+            else -> Unit
         }
     }
 }

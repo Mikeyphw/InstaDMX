@@ -75,6 +75,9 @@ import coil.compose.AsyncImagePainter
 import coil.request.ImageRequest
 import com.goldrift.instadm.R
 import com.goldrift.instadm.data.MessageMedia
+import com.goldrift.instadm.data.usableCacheFile
+import kotlinx.coroutines.CancellationException
+import com.goldrift.instadm.data.LimitedMediaPolicy
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -306,7 +309,7 @@ internal val LocalInlineGifPool = staticCompositionLocalOf { InlineGifPool() }
 internal fun resolveCachedMediaFile(localPath: String): File? {
     if (localPath.isBlank()) return null
     val candidate = File(localPath)
-    return candidate.takeIf { it.isFile && it.length() > 0L }
+    return candidate.takeIf { usableCacheFile(it) && !it.name.endsWith(".download") }
 }
 
 /**
@@ -339,23 +342,22 @@ private fun InlineGif(
         pool.setVisible(gifKey, visible)
     }
 
-    LaunchedEffect(gifKey, media.localPath, visible) {
-        if (!visible || file != null) return@LaunchedEffect
-        val cached = if (media.localPath.isNotBlank()) {
-            withContext(Dispatchers.IO) { resolveCachedMediaFile(media.localPath) }
-        } else {
-            null
+    LaunchedEffect(gifKey, threadId, media, visible) {
+        file = null
+        failed = false
+        if (!visible || media.isRestricted) return@LaunchedEffect
+        try {
+            file = if (messageId.startsWith("local:")) {
+                withContext(Dispatchers.IO) { resolveCachedMediaFile(media.localPath) }
+            } else {
+                loadMedia?.invoke(threadId, messageId, media)
+            }
+            failed = file == null
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            failed = true
         }
-        if (cached != null) {
-            file = cached
-            failed = false
-            return@LaunchedEffect
-        }
-        if (failed) return@LaunchedEffect
-        val loader = loadMedia ?: return@LaunchedEffect
-        runCatching { loader(threadId, messageId, media) }
-            .onSuccess { file = it }
-            .onFailure { failed = true }
     }
 
     Box(
@@ -606,11 +608,10 @@ private fun NoticeCard(
 @StringRes
 internal fun viewOnceNoticeText(media: MessageMedia): Int {
     val video = media.type == "video"
-    return when {
-        media.viewMode == "replayed" && video -> R.string.chat_view_twice_video
-        media.viewMode == "replayed" -> R.string.chat_view_twice_photo
-        video -> R.string.chat_view_once_video
-        else -> R.string.chat_view_once_photo
+    return when (media.limitedPolicy) {
+        LimitedMediaPolicy.Once -> if (video) R.string.chat_view_once_video else R.string.chat_view_once_photo
+        LimitedMediaPolicy.Replay -> if (video) R.string.chat_view_twice_video else R.string.chat_view_twice_photo
+        else -> R.string.idmx_limited_unknown
     }
 }
 
