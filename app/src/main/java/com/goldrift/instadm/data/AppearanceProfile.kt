@@ -39,6 +39,34 @@ data class ChatAppearance(
     }
 }
 
+/** Shared transcript/preview geometry; retain upstream text and attachment insets. */
+internal data class BubblePadding(val horizontalDp: Int, val topDp: Int, val bottomDp: Int, val quoteDp: Int)
+
+internal fun appearanceBubblePadding(attachmentOrEmoji: Boolean, edited: Boolean): BubblePadding =
+    if (attachmentOrEmoji) BubblePadding(4, 4, 4, 4)
+    else BubblePadding(14, 9, if (edited) 14 else 9, 9)
+
+internal fun appearanceAttachmentCorner(radius: Int): Int {
+    require(radius in 0..32)
+    return (radius - appearanceBubblePadding(true, false).horizontalDp).coerceAtLeast(0)
+}
+
+/** Keep the upstream 16 dp quote radius at the default 24 dp bubble radius. */
+internal fun appearanceQuoteCorner(radius: Int): Int {
+    require(radius in 0..32)
+    return (radius - 8).coerceAtLeast(0)
+}
+
+/** A single pointer gesture; cancellation and release always discard this state. */
+internal data class SwipeReplyDrag(val active: Boolean = false, val offsetPx: Float = 0f) {
+    fun start() = SwipeReplyDrag(active = true)
+    fun move(deltaPx: Float, maxPx: Float): SwipeReplyDrag =
+        if (!active || !deltaPx.isFinite()) this else copy(offsetPx = (offsetPx + deltaPx).coerceIn(0f, maxPx))
+    fun armed(thresholdPx: Float): Boolean = active && offsetPx >= thresholdPx
+    fun shouldReply(thresholdPx: Float, enabled: Boolean): Boolean = enabled && armed(thresholdPx)
+    fun reset() = SwipeReplyDrag()
+}
+
 data class BubbleCorners(val topStart: Int, val topEnd: Int, val bottomEnd: Int, val bottomStart: Int)
 
 /** Preserve the upstream grouped-bubble topology even at square corners. */
@@ -58,15 +86,76 @@ fun parseAppearanceRgb(text: String): Int? =
 
 fun appearanceRgbText(rgb: Int): String = "#" + rgb.toString(16).uppercase().padStart(6, '0')
 
+// WCAG contrast is evaluated in opaque, quantized sRGB: these are the
+// colors actually stored in profiles and passed to the Material scheme.
+private val srgbLinear = DoubleArray(256) { channel ->
+    val s = channel / 255.0
+    if (s <= 0.04045) s / 12.92 else ((s + 0.055) / 1.055).pow(2.4)
+}
+
+private fun appearanceLuminance(rgb: Int): Double {
+    require(rgb in 0..0xffffff)
+    return 0.2126 * srgbLinear[rgb shr 16 and 255] +
+        0.7152 * srgbLinear[rgb shr 8 and 255] + 0.0722 * srgbLinear[rgb and 255]
+}
+
+private fun luminanceContrast(a: Double, b: Double): Double =
+    (maxOf(a, b) + 0.05) / (minOf(a, b) + 0.05)
+
+internal fun appearanceContrastRatio(a: Int, b: Int): Double =
+    luminanceContrast(appearanceLuminance(a), appearanceLuminance(b))
+
 /** Choose the more legible of opaque black/white (WCAG relative luminance). */
-fun appearanceUsesBlackText(rgb: Int): Boolean {
-    fun linear(channel: Int): Double {
-        val s = channel / 255.0
-        return if (s <= 0.04045) s / 12.92 else ((s + 0.055) / 1.055).pow(2.4)
+fun appearanceUsesBlackText(rgb: Int): Boolean =
+    appearanceContrastRatio(rgb, 0) >= appearanceContrastRatio(rgb, 0xffffff)
+
+/**
+ * Keep the requested tone if it is readable on every supplied surface. Otherwise
+ * move it toward black or white by the smallest quantized step that meets 4.5:1.
+ * For incompatible input surfaces (e.g. equal black and mid-gray requirements
+ * with no common valid tone), return the best worst-case candidate, not a false
+ * guarantee. Real light/dark surface families have a common readable tone.
+ */
+internal fun appearanceReadableRgb(preferred: Int, backgrounds: List<Int>): Int {
+    require(preferred in 0..0xffffff && backgrounds.isNotEmpty())
+    val levels = backgrounds.map(::appearanceLuminance)
+    fun score(rgb: Int): Double {
+        val luminance = appearanceLuminance(rgb)
+        return levels.minOf { luminanceContrast(luminance, it) }
     }
-    val luminance = 0.2126 * linear(rgb shr 16 and 255) +
-        0.7152 * linear(rgb shr 8 and 255) + 0.0722 * linear(rgb and 255)
-    return (luminance + 0.05) / 0.05 >= 1.05 / (luminance + 0.05)
+    var best = preferred
+    var bestScore = score(best)
+    if (bestScore >= 4.5) return best
+    fun mix(endpoint: Int, step: Int): Int {
+        fun channel(shift: Int): Int =
+            (((preferred shr shift and 255) * (255 - step) + endpoint * step + 127) / 255)
+        return (channel(16) shl 16) or (channel(8) shl 8) or channel(0)
+    }
+    for (step in 1..255) {
+        val darker = mix(0, step)
+        val lighter = mix(255, step)
+        val darkScore = score(darker)
+        val lightScore = score(lighter)
+        val candidate = if (darkScore >= lightScore) darker else lighter
+        val contrast = maxOf(darkScore, lightScore)
+        if (contrast >= 4.5) return candidate
+        if (contrast > bestScore) {
+            best = candidate
+            bestScore = contrast
+        }
+    }
+    return best
+}
+
+/** True-black base with ordered, neutral elevation and variant surfaces. */
+internal object AmoledSurfaceRgb {
+    const val base = 0x000000
+    const val low = 0x080808
+    const val container = 0x101010
+    const val high = 0x1a1a1a
+    const val highest = 0x262626
+    const val bright = 0x303030
+    const val variant = 0x262626
 }
 
 /** Versioned, appearance-only settings. Never exports account or privacy data. */
@@ -92,7 +181,7 @@ data class AppearanceProfile(
         const val MAX_BYTES = 256
 
         fun decode(raw: String): AppearanceProfile? {
-            if (raw.length > MAX_BYTES) return null
+            if (raw.length > MAX_BYTES || raw.any { it.code > 127 }) return null
             val lines = raw.split('\n')
             if (lines.size !in setOf(4, 14, 19) || lines.last().isNotEmpty()) return null
             val mode = ThemeMode.entries.firstOrNull { it.storedValue == lines[1] } ?: return null

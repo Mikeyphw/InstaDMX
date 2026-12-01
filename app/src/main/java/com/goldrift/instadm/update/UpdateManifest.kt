@@ -1,8 +1,7 @@
 package com.goldrift.instadm.update
 
 import org.json.JSONObject
-
-data class UpdateApk(val url: String, val size: Long, val sha256: String)
+import org.json.JSONTokener
 
 data class UpdateManifest(
     val version: String,
@@ -20,15 +19,17 @@ data class UpdateManifest(
         const val URL =
             "https://github.com/Mikeyphw/InstaDMX/releases/latest/download/latest.json"
 
-        private val SHA256 = Regex("[0-9a-fA-F]{64}")
-
         /** Null on any malformed input; a bad APK entry is dropped, not repaired. */
         fun parse(json: String): UpdateManifest? = runCatching {
-            val root = JSONObject(json)
+            if (json.length > UpdateSecurity.MAX_MANIFEST_BYTES || json.toByteArray(Charsets.UTF_8).size > UpdateSecurity.MAX_MANIFEST_BYTES) return null
+            if ('\u0000' in json) return null
+            val tokener = JSONTokener(json)
+            val root = tokener.nextValue() as? JSONObject ?: return null
+            if (tokener.nextClean() != '\u0000') return null
             val version = root.opt("version") as? String
-            if (version.isNullOrBlank()) return null
-            val versionCode = (root.opt("versionCode") as? Number)?.toLong()
-            if (versionCode == null || versionCode <= 0) return null
+            if (version == null) return null
+            val versionCode = UpdateSecurity.versionCode(version) ?: return null
+            if (UpdateSecurity.integer(root.opt("versionCode")) != versionCode) return null
             val notes = when (val raw = root.opt("notes")) {
                 null, JSONObject.NULL -> ""
                 is String -> raw
@@ -37,7 +38,7 @@ data class UpdateManifest(
             val entries = root.optJSONObject("apks") ?: return null
             val apks = entries.keys().asSequence()
                 .mapNotNull { abi ->
-                    val apk = entries.optJSONObject(abi)?.let(::parseApk)
+                    val apk = entries.optJSONObject(abi)?.let { parseApk(version, abi, it) }
                         ?: return@mapNotNull null
                     abi to apk
                 }
@@ -46,14 +47,10 @@ data class UpdateManifest(
             UpdateManifest(version, versionCode, notes, apks)
         }.getOrNull()
 
-        private fun parseApk(json: JSONObject): UpdateApk? {
+        private fun parseApk(version: String, abi: String, json: JSONObject): UpdateApk? {
             val url = json.opt("url") as? String ?: return null
-            if (!url.startsWith("https://")) return null
-            val size = (json.opt("size") as? Number)?.toLong() ?: return null
-            if (size <= 0) return null
             val sha256 = json.opt("sha256") as? String ?: return null
-            if (!SHA256.matches(sha256)) return null
-            return UpdateApk(url, size, sha256.lowercase())
+            return UpdateSecurity.apk(version, abi, url, json.opt("size"), sha256)
         }
     }
 }

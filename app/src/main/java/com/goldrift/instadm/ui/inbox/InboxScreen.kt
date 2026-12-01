@@ -14,6 +14,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -78,6 +79,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -87,6 +89,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.material3.FilterChip
 import com.goldrift.instadm.data.visibleInboxRows
 import com.goldrift.instadm.data.showPreview
+import com.goldrift.instadm.data.hasTrailingMetadata
+import com.goldrift.instadm.data.inboxHasOlderAction
+import com.goldrift.instadm.data.shouldAutoLoadInbox
 import com.goldrift.instadm.ui.theme.LocalChatAppearance
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -171,9 +176,8 @@ fun InboxScreen(
     listBottomInset: Dp = 0.dp,
 ) {
     val appearance = LocalChatAppearance.current.inbox
-    var unreadOnly by rememberSaveable { mutableStateOf(false) }
+    var unreadOnly by rememberSaveable(appearance.filterBar) { mutableStateOf(false) }
     val filtering = appearance.filterBar && unreadOnly
-    LaunchedEffect(appearance.filterBar) { if (!appearance.filterBar) unreadOnly = false }
     val visibleConversations = visibleInboxRows(conversations, appearance.filterBar, unreadOnly) { it.hasUnread }
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -326,7 +330,7 @@ fun InboxScreen(
                         )
                     }
 
-                    conversations.isEmpty() -> {
+                    conversations.isEmpty() && !inboxHasOlderAction(hasMoreConversations, isLoadingMore, moreError) -> {
                         InboxMessage(
                             badgeShape = MaterialShapes.Clover4Leaf.toShape(),
                             badgeIcon = Icons.Rounded.Forum,
@@ -364,15 +368,12 @@ fun InboxScreen(
                             )
                         }
                         if (appearance.filterBar) {
-                            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                FilterChip(selected = !unreadOnly, onClick = { unreadOnly = false }, label = { Text(stringResource(R.string.idmx_inbox_all)) })
-                                FilterChip(selected = unreadOnly, onClick = { unreadOnly = true }, label = { Text(stringResource(R.string.idmx_inbox_unread)) })
-                            }
+                            InboxFilterBar(unreadOnly = unreadOnly, onChange = { unreadOnly = it })
                         }
                         val navBarBottom = WindowInsets.navigationBars
                             .asPaddingValues()
                             .calculateBottomPadding()
-                        val listState = rememberLazyListState()
+                        val listState = key(filtering) { rememberLazyListState() }
                         // Ask for the next page once the oldest rows are on
                         // screen, so scrolling to the bottom keeps going.
                         val loadMoreNow by remember(
@@ -381,16 +382,12 @@ fun InboxScreen(
                             isLoadingMore,
                             moreError,
                             filtering,
+                            status,
                         ) {
                             derivedStateOf {
-                                if (filtering || !hasMoreConversations || isLoadingMore || moreError) {
-                                    false
-                                } else {
-                                    val info = listState.layoutInfo
-                                    val lastVisible = info.visibleItemsInfo.lastOrNull()?.index
-                                    lastVisible != null &&
-                                        lastVisible >= info.totalItemsCount - 3
-                                }
+                                val info = listState.layoutInfo
+                                shouldAutoLoadInbox(filtering, hasMoreConversations, isLoadingMore, moreError,
+                                    status == InboxStatus.Loading, info.visibleItemsInfo.lastOrNull()?.index, info.totalItemsCount)
                             }
                         }
                         LaunchedEffect(loadMoreNow, conversations.size) {
@@ -422,7 +419,7 @@ fun InboxScreen(
                                     Text(stringResource(R.string.idmx_inbox_no_loaded_unread), modifier = Modifier.padding(16.dp))
                                 }
                             }
-                            if (hasMoreConversations) {
+                            if (inboxHasOlderAction(hasMoreConversations, isLoadingMore, moreError)) {
                                 item(
                                     key = "older",
                                     contentType = "footer",
@@ -431,7 +428,8 @@ fun InboxScreen(
                                         isLoading = isLoadingMore,
                                         hasError = moreError,
                                         onRetry = onRetryMore,
-                                        onLoadMore = if (filtering) onLoadMore else null,
+                                        onLoadMore = onLoadMore,
+                                        enabled = status != InboxStatus.Loading,
                                     )
                                 }
                             }
@@ -443,6 +441,14 @@ fun InboxScreen(
     }
 }
 
+@Composable
+internal fun InboxFilterBar(unreadOnly: Boolean, onChange: (Boolean) -> Unit) {
+    FlowRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilterChip(selected = !unreadOnly, onClick = { onChange(false) }, label = { Text(stringResource(R.string.idmx_inbox_all)) })
+        FilterChip(selected = unreadOnly, onClick = { onChange(true) }, label = { Text(stringResource(R.string.idmx_inbox_unread)) })
+    }
+}
+
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun OlderConversationsFooter(
@@ -450,6 +456,7 @@ private fun OlderConversationsFooter(
     hasError: Boolean,
     onRetry: () -> Unit,
     onLoadMore: (() -> Unit)? = null,
+    enabled: Boolean = true,
 ) {
     Box(
         modifier = Modifier
@@ -459,7 +466,7 @@ private fun OlderConversationsFooter(
         contentAlignment = Alignment.Center,
     ) {
         when {
-            hasError -> TextButton(onClick = onRetry) {
+            hasError -> TextButton(onClick = onRetry, enabled = enabled) {
                 Text(stringResource(R.string.inbox_retry))
             }
 
@@ -471,7 +478,7 @@ private fun OlderConversationsFooter(
                         .semantics { contentDescription = description },
                 )
             }
-            onLoadMore != null -> TextButton(onClick = onLoadMore) {
+            onLoadMore != null -> TextButton(onClick = onLoadMore, enabled = enabled) {
                 Text(stringResource(R.string.idmx_inbox_load_older))
             }
         }
@@ -560,7 +567,9 @@ internal fun ConversationRow(
             typingSenders.first().name,
         )
     }
-    val timestamp = lastMessage?.timestamp ?: formatInboxTime(conversation.lastActivityMs)
+    val timestamp = if (appearance.timestamps) {
+        lastMessage?.timestamp?.takeIf { it.isNotBlank() } ?: formatInboxTime(conversation.lastActivityMs)
+    } else ""
     // Unread rows use the same bold-name, accent-time, badge treatment as the
     // other messengers people already read, so the contrast alone says "new".
     val unread = conversation.hasUnread
@@ -584,7 +593,7 @@ internal fun ConversationRow(
             .semantics { this.selected = selected }
             .heightIn(min = appearance.density.minHeightDp.dp)
             .padding(horizontal = 8.dp, vertical = appearance.density.verticalPaddingDp.dp),
-        verticalAlignment = Alignment.Top,
+        verticalAlignment = if (appearance.previews || typing) Alignment.Top else Alignment.CenterVertically,
     ) {
         if (appearance.avatars) {
             ConversationAvatar(
@@ -624,8 +633,8 @@ internal fun ConversationRow(
                             fontWeight = if (isTypingLine || unread) FontWeight.Medium else null,
                         ),
                         color = when {
+                            selected -> MaterialTheme.colorScheme.onSecondaryContainer
                             isTypingLine -> MaterialTheme.colorScheme.primary
-                            selected -> MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f)
                             unread -> MaterialTheme.colorScheme.onSurface
                             else -> MaterialTheme.colorScheme.onSurfaceVariant
                         },
@@ -635,28 +644,32 @@ internal fun ConversationRow(
                 }
             }
         }
-        Spacer(Modifier.width(12.dp))
-        Column(
-            horizontalAlignment = Alignment.End,
-            modifier = Modifier.padding(top = 2.dp),
-        ) {
-            if (appearance.timestamps) Text(
-                text = timestamp,
-                style = MaterialTheme.typography.labelMedium.copy(
-                    fontWeight = if (unread) FontWeight.SemiBold else null,
-                ),
-                color = when {
-                    unread -> MaterialTheme.colorScheme.primary
-                    selected -> MaterialTheme.colorScheme.onSecondaryContainer
-                    else -> MaterialTheme.colorScheme.onSurfaceVariant
-                },
-            )
-            if (unread) {
-                Spacer(Modifier.height(6.dp))
-                if (conversation.unreadCount > 0) {
-                    UnreadBadge(conversation.unreadCount)
-                } else {
-                    UnreadDot()
+        if (appearance.hasTrailingMetadata(unread, timestamp)) {
+            Spacer(Modifier.width(12.dp))
+            Column(
+                horizontalAlignment = Alignment.End,
+                modifier = Modifier.padding(top = 2.dp),
+            ) {
+                if (appearance.timestamps && timestamp.isNotBlank()) Text(
+                    text = timestamp,
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontWeight = if (unread) FontWeight.SemiBold else null,
+                    ),
+                    color = when {
+                        selected -> MaterialTheme.colorScheme.onSecondaryContainer
+                        unread -> MaterialTheme.colorScheme.primary
+                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (unread) {
+                    if (appearance.timestamps && timestamp.isNotBlank()) Spacer(Modifier.height(6.dp))
+                    if (conversation.unreadCount > 0) {
+                        UnreadBadge(conversation.unreadCount)
+                    } else {
+                        UnreadDot()
+                    }
                 }
             }
         }

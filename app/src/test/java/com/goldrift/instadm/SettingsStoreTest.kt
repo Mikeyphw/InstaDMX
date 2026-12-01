@@ -1,5 +1,7 @@
 package com.goldrift.instadm
 
+import com.goldrift.instadm.data.AppearanceDraft
+import com.goldrift.instadm.data.AppearanceColorSlot
 import com.goldrift.instadm.data.AppSettings
 import com.goldrift.instadm.data.AppearanceProfile
 import com.goldrift.instadm.data.ChatAppearance
@@ -93,5 +95,40 @@ class SettingsStoreTest {
         store.setAppearanceProfile(AppearanceProfile())
         assertEquals(initial, store.current)
         assertEquals(3, writes.size)
+    }
+    @Test fun appearanceDraftCommitsOnceAndRejectsReplacementEvenWhenProfileIsEqual() {
+        val initial = AppSettings(sendReadReceipts = false, mediaCacheLimit = MediaCacheLimit.Large)
+        val writes = mutableListOf<Pair<AppSettings, Long>>()
+        val store = SettingsStore(initial, 7, persistWithRevision = { settings, revision -> writes += settings to revision })
+        val base = store.current.appearanceProfile()
+        val stale = AppearanceDraft(base, revision = 7).editColor(AppearanceColorSlot.Accent, "#112233")
+        store.setAppearanceProfile(base)
+        assertEquals(8L, store.appearanceRevision)
+        assertEquals(listOf(initial to 8L), writes)
+        assertFalse(store.applyAppearanceDraft(stale))
+        val current = AppearanceDraft(base, revision = 8).editColor(AppearanceColorSlot.Accent, "#112233")
+        val invalid = current.editColor(AppearanceColorSlot.Incoming, "#f")
+        assertFalse(store.applyAppearanceDraft(invalid))
+        store.setShowNotificationPreviews(false)
+        assertEquals(8L, store.appearanceRevision)
+        assertTrue(store.applyAppearanceDraft(current))
+        assertFalse(store.applyAppearanceDraft(current))
+        assertEquals(9L, store.appearanceRevision)
+        assertEquals(current.value, store.current.appearanceProfile())
+        assertFalse(store.current.sendReadReceipts)
+        assertFalse(store.current.showNotificationPreviews)
+        assertEquals(MediaCacheLimit.Large, store.current.mediaCacheLimit)
+        assertEquals(3, writes.size)
+        assertEquals(store.current to 9L, writes.last())
+    }
+
+    @Test fun changingAppearanceAwayAndBackDoesNotReviveAnOldDraft() {
+        val store = SettingsStore()
+        val base = store.current.appearanceProfile()
+        val draft = AppearanceDraft(base, revision = store.appearanceRevision).editColor(AppearanceColorSlot.Outgoing, "#123456")
+        store.setThemeMode(ThemeMode.Dark)
+        store.setThemeMode(ThemeMode.System)
+        assertEquals(base, store.current.appearanceProfile())
+        assertFalse(store.applyAppearanceDraft(draft))
     }
 }

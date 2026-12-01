@@ -16,16 +16,35 @@ import androidx.core.content.edit
 @Stable
 class SettingsStore(
     initial: AppSettings = AppSettings(),
+    initialAppearanceRevision: Long = 0,
+    private val persistWithRevision: ((AppSettings, Long) -> Unit)? = null,
     private val persist: (AppSettings) -> Unit = {},
 ) {
     var current by mutableStateOf(initial)
+        private set
+
+    var appearanceRevision by mutableStateOf(initialAppearanceRevision)
         private set
 
     fun setThemeMode(value: ThemeMode) = update { it.copy(themeMode = value) }
 
     fun setDynamicColor(value: Boolean) = update { it.copy(dynamicColor = value) }
 
-    fun setAppearanceProfile(profile: AppearanceProfile) = update { it.withAppearanceProfile(profile) }
+    fun setAppearanceProfile(profile: AppearanceProfile) = replaceAppearance(profile)
+
+    fun applyAppearanceDraft(draft: AppearanceDraft): Boolean {
+        if (!draft.canApplyTo(current.appearanceProfile(), appearanceRevision)) return false
+        replaceAppearance(draft.value)
+        return true
+    }
+
+    private fun replaceAppearance(profile: AppearanceProfile) {
+        val next = current.withAppearanceProfile(profile)
+        val changed = next != current
+        appearanceRevision++
+        current = next
+        if (changed || persistWithRevision != null) saveCurrent()
+    }
 
     fun setDoubleTapEmoji(value: String) =
         update { it.copy(doubleTapEmoji = normalizeDoubleTapEmoji(value)) }
@@ -48,19 +67,26 @@ class SettingsStore(
         update { it.copy(autoCheckUpdates = value) }
 
     fun reset() {
+        appearanceRevision++
         current = AppSettings()
-        persist(current)
+        saveCurrent()
     }
 
     private fun update(transform: (AppSettings) -> AppSettings) {
         val next = transform(current)
         if (next == current) return
+        if (next.appearanceProfile() != current.appearanceProfile()) appearanceRevision++
         current = next
-        persist(next)
+        saveCurrent()
+    }
+
+    private fun saveCurrent() {
+        if (persistWithRevision != null) persistWithRevision.invoke(current, appearanceRevision) else persist(current)
     }
 
     companion object {
         private const val PREFS = "instadm.settings"
+        private const val KEY_APPEARANCE_REVISION = "appearance_revision"
         private const val KEY_CHAT_APPEARANCE = "chat_appearance"
         private const val KEY_THEME_MODE = "theme_mode"
         private const val KEY_DYNAMIC_COLOR = "dynamic_color"
@@ -76,7 +102,8 @@ class SettingsStore(
             val prefs = context.applicationContext
                 .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             val initial = runCatching { load(prefs) }.getOrDefault(AppSettings())
-            return SettingsStore(initial) { save(prefs, it) }
+            val revision = runCatching { prefs.getLong(KEY_APPEARANCE_REVISION, 0) }.getOrDefault(0)
+            return SettingsStore(initial, revision, persistWithRevision = { settings, epoch -> save(prefs, settings, epoch) })
         }
 
         private fun load(prefs: SharedPreferences): AppSettings {
@@ -118,8 +145,9 @@ class SettingsStore(
         private fun SharedPreferences.booleanOr(key: String, default: Boolean): Boolean =
             runCatching { getBoolean(key, default) }.getOrDefault(default)
 
-        private fun save(prefs: SharedPreferences, settings: AppSettings) {
+        private fun save(prefs: SharedPreferences, settings: AppSettings, revision: Long) {
             prefs.edit {
+                putLong(KEY_APPEARANCE_REVISION, revision)
                 putString(KEY_CHAT_APPEARANCE, settings.appearanceProfile().encode())
                 putString(KEY_THEME_MODE, settings.themeMode.storedValue)
                 putBoolean(KEY_DYNAMIC_COLOR, settings.dynamicColor)

@@ -425,8 +425,10 @@
     <string name="idmx_swipe_reply">Swipe to reply</string>
     <string name="idmx_double_tap">Double tap to react</string>
     <string name="idmx_preview_incoming">Hey! How are you?</string>
+    <string name="idmx_preview_incoming_followup">Ready for today?</string>
     <string name="idmx_preview_outgoing">Looking good!</string>
-    <string name="idmx_color_apply">Apply</string>
+    <string name="idmx_color_invalid">Enter six hexadecimal digits, or clear for the default.</string>
+    <string name="idmx_color_live_hint">Valid colors update the draft preview.</string>
     <string name="idmx_color_default">Use default</string>
     <string name="idmx_visual_editor">Visual appearance editor</string>
     <string name="idmx_editor_hint">Preview a draft before applying it. Discard restores the saved appearance.</string>

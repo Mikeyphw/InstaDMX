@@ -3,6 +3,8 @@
     <cloud-backup>
         <!-- The encrypted session lives in noBackupFilesDir; exclude debug cookies. -->
         <exclude domain="external" path="cookies.json" />
+        <!-- Installer session identities are device-local. -->
+        <exclude domain="sharedpref" path="instadm.updates.xml" />
         <!-- Cached DM content is rebuilt from Instagram and stays on-device. -->
         <exclude domain="database" path="instadm.db" />
         <exclude domain="database" path="instadm.db-wal" />
@@ -11,6 +13,8 @@
     </cloud-backup>
     <device-transfer>
         <exclude domain="external" path="cookies.json" />
+        <!-- Installer session identities are device-local. -->
+        <exclude domain="sharedpref" path="instadm.updates.xml" />
         <exclude domain="database" path="instadm.db" />
         <exclude domain="database" path="instadm.db-wal" />
         <exclude domain="database" path="instadm.db-shm" />

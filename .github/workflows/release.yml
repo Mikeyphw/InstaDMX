@@ -11,7 +11,7 @@ on:
         required: true
         type: string
       publish:
-        description: "Create or update the GitHub Release"
+        description: "Create a new immutable GitHub Release"
         required: false
         default: false
         type: boolean
@@ -20,7 +20,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: instadmx-release
   cancel-in-progress: false
 
 env:
@@ -39,15 +39,14 @@ jobs:
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Verify release source
-        run: git fetch origin main && git merge-base --is-ancestor HEAD origin/main
-
-      - name: Set up JDK 25
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: "25"
+        run: |
+          git fetch origin refs/heads/main:refs/remotes/origin/main &&
+          git merge-base --is-ancestor HEAD refs/remotes/origin/main &&
+          python3 -B scripts/instadmx_compat.py source &&
+          python3 -B -m unittest discover -s tests -v
 
       - name: Resolve version
         id: version
@@ -55,33 +54,11 @@ jobs:
           INPUT_VERSION: ${{ inputs.version }}
         run: python3 -B scripts/instadmx_release.py version
 
-      - name: Configure signing
-        env:
-          KEYSTORE_BASE64: ${{ secrets.INSTADMX_KEYSTORE_BASE64 }}
-          KEYSTORE_PASSWORD: ${{ secrets.INSTADMX_KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.INSTADMX_KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.INSTADMX_KEY_PASSWORD }}
-        run: |
-          missing=0
-          for name in KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
-            if [[ -z "${!name:-}" ]]; then
-              echo "::error::missing required secret $name"
-              missing=1
-            fi
-          done
-          if [[ "$missing" -ne 0 ]]; then
-            exit 1
-          fi
-          umask 077
-          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/instadm-release.jks"
-          keytool -list -keystore "$RUNNER_TEMP/instadm-release.jks" \
-            -storepass "$KEYSTORE_PASSWORD" -alias "$KEY_ALIAS" >/dev/null
-          {
-            echo "INSTADM_KEYSTORE=$RUNNER_TEMP/instadm-release.jks"
-            echo "INSTADM_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD"
-            echo "INSTADM_KEY_ALIAS=$KEY_ALIAS"
-            echo "INSTADM_KEY_PASSWORD=$KEY_PASSWORD"
-          } >> "$GITHUB_ENV"
+      - name: Set up JDK 25
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
 
       - name: Set up Go
         uses: actions/setup-go@v5
@@ -134,13 +111,45 @@ jobs:
           go vet ./...
           go test ./...
 
-      - name: Build release APKs
+      - name: Build signed release APKs
+        id: signed_build
         env:
           VERSION: ${{ steps.version.outputs.version }}
+          KEYSTORE_BASE64: ${{ secrets.INSTADMX_KEYSTORE_BASE64 }}
+          SIGNER_PIN: ${{ vars.INSTADMX_SIGNER_SHA256 }}
+          INSTADM_KEYSTORE_PASSWORD: ${{ secrets.INSTADMX_KEYSTORE_PASSWORD }}
+          INSTADM_KEY_ALIAS: ${{ secrets.INSTADMX_KEY_ALIAS }}
+          INSTADM_KEY_PASSWORD: ${{ secrets.INSTADMX_KEY_PASSWORD }}
         run: |
-          ./scripts/build-release.sh \
+          for name in KEYSTORE_BASE64 INSTADM_KEYSTORE_PASSWORD INSTADM_KEY_ALIAS INSTADM_KEY_PASSWORD; do
+            if [[ -z "${!name:-}" ]]; then
+              echo "::error::missing required signing secret $name"
+              exit 1
+            fi
+          done
+          umask 077
+          signing_dir=$(mktemp -d "$RUNNER_TEMP/instadmx-signing.XXXXXXXX") || exit 1
+          trap 'rm -rf -- "$signing_dir"' EXIT
+          export INSTADM_KEYSTORE="$signing_dir/release.jks"
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$INSTADM_KEYSTORE" || exit 1
+          unset KEYSTORE_BASE64
+          keytool -exportcert -keystore "$INSTADM_KEYSTORE" \
+            -storepass:env INSTADM_KEYSTORE_PASSWORD -alias "$INSTADM_KEY_ALIAS" \
+            -file "$signing_dir/signer.der" >/dev/null || exit 1
+          signer=$(sha256sum "$signing_dir/signer.der") || exit 1
+          signer=${signer%% *}
+          [[ "$signer" =~ ^[0-9a-f]{64}$ ]] || exit 1
+          # The protected environment owns the stable public signing pin.
+          [[ "$SIGNER_PIN" =~ ^[0-9a-f]{64}$ && "$SIGNER_PIN" == "$signer" ]] || {
+            echo "::error::configured signing certificate does not match the protected fork pin"
+            exit 1
+          }
+          printf 'signer_sha256=%s\n' "$signer" >> "$GITHUB_OUTPUT" || exit 1
+          # Keep the historical build-script executable mode under the hosted build.
+          umask 022
+          ./scripts/build-release.sh --no-daemon --no-configuration-cache \
             -PversionCode="${{ steps.version.outputs.version_code }}" \
-            -PversionName="${{ steps.version.outputs.version }}"
+            -PversionName="${{ steps.version.outputs.version }}" || exit 1
 
       - name: JVM unit tests
         run: ./gradlew :app:testDebugUnitTest
@@ -149,6 +158,7 @@ jobs:
         env:
           VERSION: ${{ steps.version.outputs.version }}
           VERSION_CODE: ${{ steps.version.outputs.version_code }}
+          INSTADMX_EXPECTED_SIGNER_SHA256: ${{ steps.signed_build.outputs.signer_sha256 }}
         run: python3 -B scripts/instadmx_release.py verify
 
       - name: Upload dry-run artifacts
@@ -166,4 +176,5 @@ jobs:
           TAG: ${{ steps.version.outputs.tag }}
           VERSION: ${{ steps.version.outputs.version }}
           VERSION_CODE: ${{ steps.version.outputs.version_code }}
+          INSTADMX_EXPECTED_SIGNER_SHA256: ${{ steps.signed_build.outputs.signer_sha256 }}
         run: python3 -B scripts/instadmx_release.py publish

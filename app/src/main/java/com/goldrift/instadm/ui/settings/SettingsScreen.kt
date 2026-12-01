@@ -3,8 +3,10 @@ package com.goldrift.instadm.ui.settings
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import com.goldrift.instadm.data.AppearanceDraft
 import com.goldrift.instadm.data.AppearanceProfile
 import com.goldrift.instadm.data.appearanceProfile
+import com.goldrift.instadm.data.readBoundedUtf8
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import android.widget.Toast
@@ -133,6 +135,8 @@ fun SettingsScreen(
     settings: AppSettings,
     onThemeModeChange: (ThemeMode) -> Unit,
     onAppearanceProfileChange: (AppearanceProfile) -> Unit,
+    appearanceRevision: Long,
+    onApplyAppearanceDraft: (AppearanceDraft) -> Boolean,
     onDynamicColorChange: (Boolean) -> Unit,
     onDoubleTapEmojiChange: (String) -> Unit,
     onSendTypingChange: (Boolean) -> Unit,
@@ -158,7 +162,7 @@ fun SettingsScreen(
             val profile = settings.appearanceProfile()
             val ok = withContext(Dispatchers.IO) {
                 runCatching {
-                    requireNotNull(context.contentResolver.openOutputStream(uri)).use {
+                    requireNotNull(context.contentResolver.openOutputStream(uri, "wt")).use {
                         it.write(profile.encode().toByteArray(Charsets.UTF_8))
                     }
                 }.isSuccess
@@ -171,13 +175,7 @@ fun SettingsScreen(
             val profile = withContext(Dispatchers.IO) {
                 runCatching {
                     requireNotNull(context.contentResolver.openInputStream(uri)).use { input ->
-                        val bytes = java.io.ByteArrayOutputStream()
-                        repeat(AppearanceProfile.MAX_BYTES + 1) {
-                            val next = input.read()
-                            if (next < 0) return@use AppearanceProfile.decode(bytes.toString("UTF-8"))
-                            bytes.write(next)
-                        }
-                        null
+                        AppearanceProfile.decode(readBoundedUtf8(input, AppearanceProfile.MAX_BYTES))
                     }
                 }.getOrNull()
             }
@@ -337,7 +335,7 @@ fun SettingsScreen(
                     )
                 }
                 item(key = "instadmx-appearance") {
-                    ChatAppearanceSettings(settings.appearanceProfile(), onAppearanceProfileChange)
+                    ChatAppearanceSettings(settings.appearanceProfile(), appearanceRevision, onApplyAppearanceDraft)
                 }
                 item(key = "instadmx-profile") {
                     Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
@@ -848,6 +846,8 @@ private fun SettingsLightPreview() {
             settings = AppSettings(),
             onThemeModeChange = {},
             onAppearanceProfileChange = {},
+            appearanceRevision = 0,
+            onApplyAppearanceDraft = { true },
             onDynamicColorChange = {},
             onDoubleTapEmojiChange = {},
             onSendTypingChange = {},
@@ -880,6 +880,8 @@ private fun SettingsDarkPreview() {
             settings = AppSettings(),
             onThemeModeChange = {},
             onAppearanceProfileChange = {},
+            appearanceRevision = 0,
+            onApplyAppearanceDraft = { true },
             onDynamicColorChange = {},
             onDoubleTapEmojiChange = {},
             onSendTypingChange = {},

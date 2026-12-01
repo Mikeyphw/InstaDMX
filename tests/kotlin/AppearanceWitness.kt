@@ -31,6 +31,41 @@ fun main() {
         check(contrast >= 4.5) { "low contrast $rgb $contrast" }
         check(parseAppearanceRgb(appearanceRgbText(rgb)) == rgb)
     }
+    fun independentLuminance(rgb: Int): Double {
+        fun linear(c: Int): Double { val v = c / 255.0; return if (v <= 0.04045) v / 12.92 else Math.pow((v + 0.055) / 1.055, 2.4) }
+        return 0.2126 * linear(rgb shr 16 and 255) + 0.7152 * linear(rgb shr 8 and 255) + 0.0722 * linear(rgb and 255)
+    }
+    fun contrast(a: Int, b: Int): Double {
+        val x = independentLuminance(a); val y = independentLuminance(b)
+        return (maxOf(x,y)+0.05)/(minOf(x,y)+0.05)
+    }
+    val lightSurfaces = listOf(0xfaf8ff, 0xffffff, 0xf2f3ff, 0xecedfb, 0xe6e7f5, 0xe0e2ef, 0xd8d9e7, 0xdfe2f2)
+    val darkSurfaces = listOf(0x10131c, 0x0b0e17, 0x181b25, 0x1c1f29, 0x272a34, 0x32343f, 0x363943, 0x434654)
+    val amoled = listOf(AmoledSurfaceRgb.base, AmoledSurfaceRgb.low, AmoledSurfaceRgb.container,
+        AmoledSurfaceRgb.high, AmoledSurfaceRgb.highest, AmoledSurfaceRgb.bright)
+    check(amoled.zipWithNext().all { (a,b) -> a < b })
+    check(amoled.all { it shr 16 == (it shr 8 and 255) && it shr 16 == (it and 255) })
+    check(AmoledSurfaceRgb.variant == AmoledSurfaceRgb.highest)
+    // Original two-surface check accepts this dark accent despite failing on
+    // surfaceContainerHighest. The actual replacement must adjust it.
+    check(contrast(0x919191, 0x10131c) >= 4.5 && contrast(0x919191, 0x272a34) >= 4.5)
+    check(contrast(0x919191, 0x32343f) < 4.5)
+    check(appearanceReadableRgb(0x919191, darkSurfaces) != 0x919191)
+    var paletteCases = 0
+    for (r in 0..255 step 17) for (g in 0..255 step 17) for (b in 0..255 step 17) {
+        val rgb = (r shl 16) or (g shl 8) or b
+        for (surfaces in listOf(lightSurfaces, darkSurfaces, amoled + AmoledSurfaceRgb.variant, listOf(0x2d303a), listOf(0xe0e2ef))) {
+            val resolved = appearanceReadableRgb(rgb, surfaces)
+            check(resolved in 0..0xffffff && surfaces.all { contrast(resolved, it) >= 4.5 }) { "contrast failed: $rgb -> $resolved on $surfaces" }
+            if (surfaces.all { contrast(rgb, it) >= 4.5 }) check(resolved == rgb)
+            check(appearanceReadableRgb(resolved, surfaces) == resolved)
+            paletteCases++
+        }
+    }
+    check(appearanceReadableRgb(0x919191, listOf(0, 0x777777)) in 0..0xffffff)
+    check(runCatching { appearanceReadableRgb(-1, lightSurfaces) }.isFailure)
+    check(runCatching { appearanceReadableRgb(0, emptyList()) }.isFailure)
+    println("PASS: $paletteCases custom accent/neutral/inverse role cases, exact readable tone preservation and AMOLED elevation ordering; original contrast gap reproduced")
     check(MessageDensity.Compact.separatedDp < MessageDensity.Standard.separatedDp)
     check(MessageDensity.Standard.separatedDp < MessageDensity.Spacious.separatedDp)
     check(appearanceBubbleCorners(24, true, true, true) == BubbleCorners(24, 6, 6, 24))

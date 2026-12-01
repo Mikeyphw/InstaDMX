@@ -4,17 +4,27 @@ import argparse
 import hashlib
 import io
 import json
+import os
 from pathlib import Path
 import re
 import struct
 import subprocess
 import sys
 import zipfile
+import xml.etree.ElementTree as ET
 
 PACKAGE = "io.github.mikeyphw.instadmx"
 PROVENANCE = "config/instadmx-assets/instadmx-upstream.json"
 ABIS = {"armeabi-v7a": (1, 40), "arm64-v8a": (2, 183), "x86": (1, 3), "x86_64": (2, 62)}
 VARIANTS = {"debug": PACKAGE, "dev": PACKAGE + ".dev", "demo": PACKAGE + ".demo"}
+AAR = "app/libs/igcore.aar"
+JVM_REPORTS = "app/build/test-results/testDebugUnitTest"
+REQUIRED_JVM_SUITES = frozenset("com.goldrift.instadm." + name for name in (
+    "AppSettingsTest", "AppearanceProfileTest", "SettingsStoreTest",
+    "ConversationAppearanceTest", "InboxAppearanceTest", "LimitedMediaPolicyTest",
+    "MediaReliabilityTest", "MediaExportPolicyTest", "ProtocolRepositoryConcurrencyTest",
+    "update.UpdateManifestTest", "update.UpdateSecurityTest",
+))
 
 
 class CompatibilityError(RuntimeError):
@@ -59,12 +69,15 @@ def inventory(z):
     return set(names)
 
 
-def validate_bridge(z, names, prefix):
-    expected = {f"{prefix}/{abi}/libgojni.so" for abi in ABIS}
+def validate_bridge(z, names, prefix, abis=None):
+    abis = set(ABIS) if abis is None else set(abis)
+    require(bool(abis) and abis <= set(ABIS), "Invalid expected ABI inventory")
+    expected = {f"{prefix}/{abi}/libgojni.so" for abi in abis}
     actual = {name for name in names if name.startswith(prefix + "/") and name.endswith("/libgojni.so")}
     require(actual == expected, "Go bridge ABI inventory mismatch")
     digests = {}
-    for abi, (bits, machine) in ABIS.items():
+    for abi in sorted(abis):
+        bits, machine = ABIS[abi]
         with z.open(f"{prefix}/{abi}/libgojni.so") as library:
             header = library.read(64)
             require(len(header) >= (64 if bits == 2 else 52) and header[:7] == b"\x7fELF" + bytes((bits, 1, 1)) and struct.unpack_from("<HHI", header, 16) == (3, machine, 1), f"Invalid Go bridge ELF architecture: {abi}")
@@ -91,12 +104,12 @@ def verify_aar(path):
         raise CompatibilityError("Invalid generated AAR") from exc
 
 
-def verify_apk_archive(path, provenance, expected_bridge=None):
+def verify_apk_archive(path, provenance, expected_bridge=None, *, abis=None):
     require(path.is_file() and not path.is_symlink(), "Missing APK")
     try:
         with zipfile.ZipFile(path) as z:
             names = inventory(z)
-            bridge = validate_bridge(z, names, "lib")
+            bridge = validate_bridge(z, names, "lib", abis)
             if expected_bridge is not None:
                 require(bridge == expected_bridge, "APK Go bridge differs from generated AAR")
             require("AndroidManifest.xml" in names, "Missing binary manifest")
@@ -123,10 +136,10 @@ def require_sdk(lines, names, expected, variant, description):
 
 
 def verify_badging(text, variant):
-    require(variant in VARIANTS, "Unknown build variant")
+    require(variant in VARIANTS or variant == "release", "Unknown build variant")
     lines = text.splitlines()
     packages = [re.match(r"package: name='([^']+)'", line) for line in lines if line.startswith("package:")]
-    require(len(packages) == 1 and packages[0] and packages[0].group(1) == VARIANTS[variant],
+    require(len(packages) == 1 and packages[0] and packages[0].group(1) == (PACKAGE if variant == "release" else VARIANTS[variant]),
             f"{variant} APK package identity mismatch")
     require_sdk(lines, ("minSdkVersion", "sdkVersion"), 24, variant, "minimum")
     require_sdk(lines, ("targetSdkVersion",), 37, variant, "target")
@@ -134,9 +147,9 @@ def verify_badging(text, variant):
     require(internet == (variant != "demo"), f"{variant} APK unexpected INTERNET permission")
 
 
-def verify_build(root, tools):
+def verify_build(root, tools, *, verified_bridge=None):
     verify_source(root)
-    bridge = verify_aar(root / "app/libs/igcore.aar")
+    bridge = verify_aar(root / AAR) if verified_bridge is None else verified_bridge
     provenance = (root / PROVENANCE).read_bytes()
     result = {}
     for variant in VARIANTS:
@@ -147,8 +160,89 @@ def verify_build(root, tools):
         digest = verify_apk_archive(apk, provenance, bridge)
         verify_badging(command(str(tools / "aapt2"), "dump", "badging", str(apk)), variant)
         command(str(tools / "apksigner"), "verify", "--min-sdk-version", "24", str(apk))
+        require(file_sha256(apk) == digest, f"{variant} APK changed during verification")
         result[variant] = {"package": VARIANTS[variant], "sha256": digest, "abis": sorted(ABIS)}
     return result
+
+
+def file_sha256(path):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def ci_source(root, expected_sha=None):
+    provenance = verify_source(root)
+    commit = command("git", "rev-parse", "HEAD", cwd=root)
+    tree = command("git", "rev-parse", "HEAD^{tree}", cwd=root)
+    require(not command("git", "status", "--porcelain", "--untracked-files=no", cwd=root),
+            "CI source contains tracked changes")
+    require(expected_sha is None or expected_sha == commit, "CI source differs from workflow checkout SHA")
+    return {"commit": commit, "tree": tree, "upstream": provenance}
+
+
+def bridge_receipt(root, expected_sha=None):
+    source = ci_source(root, expected_sha)
+    aar = root / AAR
+    bridge = verify_aar(aar)
+    return {"schema": "instadmx.ci-bridge.v1", "source": source,
+            "aar_sha256": file_sha256(aar), "bridge": bridge}
+
+
+def capture_ci_bridge(root, expected_sha=None):
+    # Capture only before any Android build or test output exists. A rerun must
+    # start with a fresh checkout, not silently reuse a prior variant or report.
+    for directory in (root / "app/build/outputs/apk", root / JVM_REPORTS):
+        require(not directory.exists() and not directory.is_symlink(),
+                f"Refusing stale Android outputs: {directory.relative_to(root)}")
+    return bridge_receipt(root, expected_sha)
+
+
+def verify_jvm_reports(root):
+    directory = root / JVM_REPORTS
+    require(directory.is_dir() and not directory.is_symlink(), "Missing JVM test reports")
+    paths = sorted(directory.glob("TEST-*.xml"))
+    require(bool(paths), "Missing JVM test reports")
+    suites = {}
+    evidence = {}
+    for path in paths:
+        require(path.is_file() and not path.is_symlink(), "Invalid JVM report file")
+        raw = path.read_bytes()
+        try:
+            suite = ET.fromstring(raw)
+            name = suite.attrib["name"]
+            counts = {key: int(suite.attrib[key]) for key in ("tests", "failures", "errors", "skipped")}
+        except (ET.ParseError, KeyError, ValueError) as exc:
+            raise CompatibilityError(f"Malformed JVM report: {path.name}") from exc
+        cases = suite.findall("testcase")
+        require(suite.tag == "testsuite" and name not in suites and name and
+                counts["tests"] == len(cases) and counts["tests"] > 0 and
+                all(counts[key] == 0 for key in ("failures", "errors", "skipped")) and
+                all(case.get("classname") == name and case.get("name") and
+                    all(case.find(tag) is None for tag in ("failure", "error", "skipped")) for case in cases),
+                f"JVM suite failed, skipped, duplicated or inconsistent: {path.name}")
+        suites[name] = counts["tests"]
+        evidence[path.name] = hashlib.sha256(raw).hexdigest()
+    missing = REQUIRED_JVM_SUITES - suites.keys()
+    require(not missing, "Missing required JVM suites: " + ", ".join(sorted(missing)))
+    return {"suites": suites, "tests": sum(suites.values()), "reports_sha256": evidence}
+
+
+def verify_ci_build(root, tools, receipt, expected_sha=None):
+    current = bridge_receipt(root, expected_sha)
+    require(current == receipt, "CI bridge receipt differs from pre-compilation source or AAR")
+    jvm = verify_jvm_reports(root)
+    apks = verify_build(root, tools, verified_bridge=current["bridge"])
+    require(ci_source(root, expected_sha) == current["source"] and
+            file_sha256(root / AAR) == current["aar_sha256"],
+            "CI bridge receipt changed during verification")
+    return {"schema": "instadmx.ci-build.v1", **{k: current[k] for k in ("source", "aar_sha256", "bridge")},
+            "jvm": jvm, "apks": apks}
+
+
+def write_json_exclusive(path, value):
+    with path.open("x", encoding="utf-8") as stream:
+        json.dump(value, stream, indent=2, sort_keys=True)
+        stream.write("\n")
 
 
 def main():
@@ -156,17 +250,29 @@ def main():
     parser.add_argument("stage", choices=("source", "bridge", "build"))
     parser.add_argument("--repo", type=Path, default=Path.cwd())
     parser.add_argument("--build-tools", type=Path)
+    parser.add_argument("--receipt", type=Path)
+    parser.add_argument("--report", type=Path)
+    parser.add_argument("--ci", action="store_true", help="Bind source preflight to the clean workflow checkout")
     args = parser.parse_args()
     try:
         root = args.repo.resolve()
+        expected_sha = os.environ.get("GITHUB_SHA")
         if args.stage == "source":
-            print(json.dumps(verify_source(root), sort_keys=True))
+            print(json.dumps(ci_source(root, expected_sha) if args.ci else verify_source(root), sort_keys=True))
         elif args.stage == "bridge":
-            verify_aar(root / "app/libs/igcore.aar")
+            if args.receipt is not None:
+                write_json_exclusive(args.receipt, capture_ci_bridge(root, expected_sha))
+            else:
+                verify_aar(root / AAR)
             print("Generated bridge inventory and class binding verified")
         else:
-            require(args.build_tools is not None, "Android build-tools directory required")
-            print(json.dumps(verify_build(root, args.build_tools.resolve()), sort_keys=True))
+            require(args.build_tools is not None and args.receipt is not None and args.report is not None,
+                    "Android build-tools directory, pre-compilation bridge receipt and report path required")
+            require(args.receipt.is_file() and not args.receipt.is_symlink(), "Missing CI bridge receipt")
+            receipt = json.loads(args.receipt.read_text(encoding="utf-8"))
+            result = verify_ci_build(root, args.build_tools.resolve(), receipt, expected_sha)
+            write_json_exclusive(args.report, result)
+            print(json.dumps(result, sort_keys=True))
     except (CompatibilityError, OSError, ValueError, subprocess.TimeoutExpired) as exc:
         print(f"Compatibility refused: {exc}", file=sys.stderr)
         return 1

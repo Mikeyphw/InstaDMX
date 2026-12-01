@@ -11,17 +11,17 @@ class UpdateManifestTest {
     private val shaB = "b".repeat(64)
 
     private fun document(
-        version: String = "1.2.3",
-        versionCode: String = "10203",
+        version: String = "1.2.3-x.1",
+        versionCode: String = "1020301",
         notes: String = "\"What changed\"",
         apks: String = """
             "arm64-v8a": {
-              "url": "https://example.com/instadm-arm64-v8a.apk",
+              "url": "https://github.com/Mikeyphw/InstaDMX/releases/download/instadmx-v1.2.3-x.1/instadmx-1.2.3-x.1-arm64-v8a.apk",
               "size": 23140233,
               "sha256": "$shaA"
             },
             "x86": {
-              "url": "https://example.com/instadm-x86.apk",
+              "url": "https://github.com/Mikeyphw/InstaDMX/releases/download/instadmx-v1.2.3-x.1/instadmx-1.2.3-x.1-x86.apk",
               "size": 20000000,
               "sha256": "$shaB"
             }
@@ -39,11 +39,11 @@ class UpdateManifestTest {
     fun parsesFullDocument() {
         val manifest = UpdateManifest.parse(document())
 
-        assertEquals("1.2.3", manifest?.version)
-        assertEquals(10203L, manifest?.versionCode)
+        assertEquals("1.2.3-x.1", manifest?.version)
+        assertEquals(1020301L, manifest?.versionCode)
         assertEquals("What changed", manifest?.notes)
         assertEquals(2, manifest?.apks?.size)
-        assertEquals("https://example.com/instadm-arm64-v8a.apk", manifest?.apks?.get("arm64-v8a")?.url)
+        assertEquals("https://github.com/Mikeyphw/InstaDMX/releases/download/instadmx-v1.2.3-x.1/instadmx-1.2.3-x.1-arm64-v8a.apk", manifest?.apks?.get("arm64-v8a")?.url)
         assertEquals(23140233L, manifest?.apks?.get("arm64-v8a")?.size)
         assertEquals(shaA, manifest?.apks?.get("arm64-v8a")?.sha256)
     }
@@ -52,11 +52,11 @@ class UpdateManifestTest {
     fun missingNotesIsEmpty() {
         val json = """
             {
-              "version": "1.2.3",
-              "versionCode": 1,
+              "version": "1.2.3-x.1",
+              "versionCode": 1020301,
               "apks": {
                 "arm64-v8a": {
-                  "url": "https://example.com/a.apk",
+                  "url": "https://github.com/Mikeyphw/InstaDMX/releases/download/instadmx-v1.2.3-x.1/instadmx-1.2.3-x.1-arm64-v8a.apk",
                   "size": 1,
                   "sha256": "$shaA"
                 }
@@ -72,11 +72,11 @@ class UpdateManifestTest {
         val manifest = UpdateManifest.parse(document())!!
 
         assertEquals(
-            "https://example.com/instadm-arm64-v8a.apk",
+            "https://github.com/Mikeyphw/InstaDMX/releases/download/instadmx-v1.2.3-x.1/instadmx-1.2.3-x.1-arm64-v8a.apk",
             manifest.apkFor(listOf("arm64-v8a", "x86"))?.url,
         )
         assertEquals(
-            "https://example.com/instadm-x86.apk",
+            "https://github.com/Mikeyphw/InstaDMX/releases/download/instadmx-v1.2.3-x.1/instadmx-1.2.3-x.1-x86.apk",
             manifest.apkFor(listOf("x86", "arm64-v8a"))?.url,
         )
     }
@@ -91,15 +91,17 @@ class UpdateManifestTest {
         assertNull(UpdateManifest.parse("{"))
         assertNull(UpdateManifest.parse(""))
         assertNull(UpdateManifest.parse("[]"))
+        assertNull(UpdateManifest.parse(document() + "{}"))
+        assertNull(UpdateManifest.parse(document() + "\u0000"))
     }
 
     @Test
     fun missingFieldsAreRejected() {
-        assertNull(UpdateManifest.parse("""{"version": "1.2.3", "versionCode": 1}"""))
-        assertNull(UpdateManifest.parse("""{"versionCode": 1, "apks": {}}"""))
+        assertNull(UpdateManifest.parse("""{"version": "1.2.3-x.1", "versionCode": 1}"""))
+        assertNull(UpdateManifest.parse("""{"versionCode": 1020301, "apks": {}}"""))
         assertNull(UpdateManifest.parse(document(versionCode = "0")))
         assertNull(UpdateManifest.parse(document(versionCode = "-5")))
-        assertNull(UpdateManifest.parse(document(versionCode = "\"10203\"")))
+        assertNull(UpdateManifest.parse(document(versionCode = "\"1020301\"")))
     }
 
     @Test
@@ -107,12 +109,12 @@ class UpdateManifestTest {
         val json = document(
             apks = """
                 "arm64-v8a": {
-                  "url": "https://example.com/a.apk",
+                  "url": "https://github.com/Mikeyphw/InstaDMX/releases/download/instadmx-v1.2.3-x.1/instadmx-1.2.3-x.1-arm64-v8a.apk",
                   "size": 1,
                   "sha256": "not-a-digest"
                 },
                 "x86": {
-                  "url": "https://example.com/b.apk",
+                  "url": "https://github.com/Mikeyphw/InstaDMX/releases/download/instadmx-v1.2.3-x.1/instadmx-1.2.3-x.1-x86.apk",
                   "size": 1,
                   "sha256": "$shaB"
                 }
@@ -144,8 +146,31 @@ class UpdateManifestTest {
     fun newerVersionCodeWins() {
         val manifest = UpdateManifest.parse(document())!!
 
-        assertTrue(manifest.isNewerThan(10202))
-        assertFalse(manifest.isNewerThan(10203))
-        assertFalse(manifest.isNewerThan(10204))
+        assertTrue(manifest.isNewerThan(1020300))
+        assertFalse(manifest.isNewerThan(1020301))
+        assertFalse(manifest.isNewerThan(1020302))
+    }
+
+    @Test fun rejectsInconsistentVersionsAndNumericCoercion() {
+        for (value in listOf("1020301.5", "1020301.0", "1020301e0", "1020302", "2100000001")) {
+            assertNull(value, UpdateManifest.parse(document(versionCode = value)))
+        }
+        for (version in listOf("1.2.3", "01.2.3-x.1", "1.2.3-x.0", "1.2.3-x.100", "9999.0.0-x.1")) {
+            assertNull(version, UpdateManifest.parse(document(version = version)))
+        }
+    }
+
+    @Test fun refusesForeignAssetsAndOutOfBoundsManifest() {
+        val valid = document()
+        val arm = UpdateSecurity.assetUrl("1.2.3-x.1", "arm64-v8a")!!
+        for (url in listOf("https://example.com/a.apk", arm.replace("Mikeyphw", "Other"),
+            arm.replace("arm64-v8a", "x86"), "$arm?download=1", "https://github.com.evil.invalid/a.apk")) {
+            val manifest = UpdateManifest.parse(valid.replace(arm, url))!!
+            assertNull(url, manifest.apkFor(listOf("arm64-v8a")))
+        }
+        for (size in listOf("0", "1.5", "536870913", "\"1\"")) {
+            assertNull(UpdateManifest.parse(valid.replace("23140233", size))!!.apkFor(listOf("arm64-v8a")))
+        }
+        assertNull(UpdateManifest.parse(valid + " ".repeat(UpdateSecurity.MAX_MANIFEST_BYTES)))
     }
 }

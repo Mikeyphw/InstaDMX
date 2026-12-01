@@ -11,6 +11,7 @@ import com.goldrift.instadm.R
 import com.goldrift.instadm.data.ChatStore
 import com.goldrift.instadm.data.MailboxSync
 import com.goldrift.instadm.data.MediaReader
+import com.goldrift.instadm.data.inboxCursorAdvanced
 import com.goldrift.instadm.data.MessageMedia
 import com.goldrift.instadm.data.Outbox
 import com.goldrift.instadm.data.PickedMedia
@@ -219,6 +220,7 @@ class InboxState(
         private set
 
     private var inboxCursor = ""
+    private var inboxPageEpoch = 0L
 
     init {
         scope.launch { loadViewer() }
@@ -424,6 +426,7 @@ class InboxState(
     fun refresh() {
         if (refreshInFlight) return
         refreshInFlight = true
+        inboxPageEpoch++
         scope.launch {
             try {
                 status = InboxStatus.Loading
@@ -441,6 +444,7 @@ class InboxState(
                     waveformRequested.clear()
                     waveformExtracting.clear()
                     hasMoreConversations = false
+                    moreConversationsError = false
                     inboxCursor = ""
                     status = InboxStatus.NoSession
                     return@launch
@@ -469,6 +473,7 @@ class InboxState(
     fun applyMailbox(mailbox: JSONObject) {
         // A mailbox means the session is live. Leaving the inbox on NoSession
         // until the ingest finishes would bounce the reader back to login.
+        inboxPageEpoch++
         status = InboxStatus.Loading
         scope.launch {
             runCatching { chatStore.ingestMailbox(mailbox) }
@@ -682,32 +687,45 @@ class InboxState(
      * `end_cursor` of the previous one and reports its own `has_next_page`.
      */
     fun loadMoreConversations() {
-        if (isLoadingMoreConversations || !hasMoreConversations) return
-        if (inboxCursor.isBlank()) return
+        if (refreshInFlight || status == InboxStatus.Loading || isLoadingMoreConversations || !hasMoreConversations) return
+        val requestedCursor = inboxCursor
+        val requestedEpoch = inboxPageEpoch
+        if (requestedCursor.isBlank()) return
 
         isLoadingMoreConversations = true
         moreConversationsError = false
         scope.launch {
-            runCatching { mailboxSync.fetchOlder(inboxCursor) }
-                .onSuccess { page ->
+            try {
+                val page = mailboxSync.fetchOlder(requestedCursor)
+                // A fresh mailbox owns its pagination cursor, even if the value is unchanged.
+                if (inboxPageEpoch != requestedEpoch || inboxCursor != requestedCursor) return@launch
+                val nextCursor = page.optString("end_cursor").trim()
+                if (page.optBoolean("has_next_page") && !inboxCursorAdvanced(requestedCursor, nextCursor)) {
+                    moreConversationsError = true
+                } else {
                     applyInboxPage(page)
                     scope.launch { mailboxSync.reconcileUnreadThreads() }
                 }
-                .onFailure { error ->
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                if (inboxPageEpoch == requestedEpoch && inboxCursor == requestedCursor) {
                     errorMessage = describeError(error)
                     moreConversationsError = true
                 }
-            isLoadingMoreConversations = false
+            } finally {
+                isLoadingMoreConversations = false
+            }
         }
     }
 
     /** Retries a failed older inbox page; automatic paging stays paused until then. */
     fun retryMoreConversations() {
-        moreConversationsError = false
         loadMoreConversations()
     }
 
     private fun applyInboxPage(page: JSONObject) {
+        moreConversationsError = false
         inboxCursor = page.optString("end_cursor").trim()
         hasMoreConversations = hasOlderConversations(inboxCursor, page.optBoolean("has_next_page"))
     }

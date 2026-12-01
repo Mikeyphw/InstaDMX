@@ -10,11 +10,11 @@ class BadgeSeenTest {
     private val manifest = UpdateManifest.parse(
         """
         {
-          "version": "1.2.3",
-          "versionCode": 10203,
+          "version": "1.2.3-x.1",
+          "versionCode": 1020301,
           "apks": {
             "arm64-v8a": {
-              "url": "https://example.com/instadm-arm64-v8a.apk",
+              "url": "https://github.com/Mikeyphw/InstaDMX/releases/download/instadmx-v1.2.3-x.1/instadmx-1.2.3-x.1-arm64-v8a.apk",
               "size": 23140233,
               "sha256": "${"a".repeat(64)}"
             }

@@ -7,9 +7,17 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import importlib.util
+
+# Resolve the sibling compatibility verifier by path, including when tests load this
+# module via importlib rather than executing it as a script.
+_spec = importlib.util.spec_from_file_location("instadmx_compat", Path(__file__).with_name("instadmx_compat.py"))
+compat = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(compat)
 
 REPOSITORY = "Mikeyphw/InstaDMX"
 PACKAGE = "io.github.mikeyphw.instadmx"
+MAX_APK_BYTES = 512 * 1024 * 1024
 ABIS = ("arm64-v8a", "armeabi-v7a", "x86_64", "x86")
 VERSION = re.compile(r"(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]?)\.(0|[1-9][0-9]?)-x\.([1-9][0-9]?)\Z")
 
@@ -36,7 +44,7 @@ def manifest(dist, version, code):
     for abi in ABIS:
         name = f"instadmx-{version}-{abi}.apk"
         path = dist / name
-        if path.is_symlink() or not path.is_file() or path.stat().st_size == 0:
+        if path.is_symlink() or not path.is_file() or not 0 < path.stat().st_size <= MAX_APK_BYTES:
             raise ValueError("Missing or unsafe APK: " + name)
         with path.open("rb") as file:
             digest = hashlib.file_digest(file, "sha256").hexdigest()
@@ -47,20 +55,53 @@ def manifest(dist, version, code):
     return {"version": version, "versionCode": code, "notes": "", "apks": apks}
 
 
+def verify_release_badging(text, version, code, abi):
+    compat.verify_badging(text, "release")
+    lines = text.splitlines()
+    package = next(line for line in lines if line.startswith("package:"))
+    for field, expected in (("versionCode", str(code)), ("versionName", version)):
+        values = re.findall(r"(?:^|\s)" + field + r"='([^']*)'", package)
+        if values != [expected]:
+            raise ValueError("APK version identity mismatch: " + abi)
+    native = [line for line in lines if line.startswith("native-code:")]
+    if len(native) != 1 or native[0] != f"native-code: '{abi}'":
+        raise ValueError("APK ABI identity mismatch: " + abi)
+
+
+def signer_digest(text):
+    digests = re.findall(r"^Signer #\d+ certificate SHA-256 digest: ([0-9a-fA-F]{64})\s*$", text, re.M)
+    if len(digests) != 1:
+        raise ValueError("Expected exactly one APK signer certificate")
+    return digests[0].lower()
+
+
 def verify(dist, version, code):
     result = manifest(dist, version, code)
+    root = Path.cwd()
+    compat.verify_source(root)
+    bridge = compat.verify_aar(root / "app/libs/igcore.aar")
+    provenance = (root / compat.PROVENANCE).read_bytes()
+    expected_signer = os.environ.get("INSTADMX_EXPECTED_SIGNER_SHA256", "").lower()
+    if not re.fullmatch(r"[0-9a-f]{64}", expected_signer):
+        raise ValueError("Missing independently derived signing certificate fingerprint")
     tools = Path(os.environ["ANDROID_HOME"]) / "build-tools" / os.environ["BUILD_TOOLS"]
     for abi in ABIS:
-        path = str(dist / f"instadmx-{version}-{abi}.apk")
-        command(str(tools / "apksigner"), "verify", "--min-sdk-version", "24", path)
+        apk = dist / f"instadmx-{version}-{abi}.apk"
+        digest = compat.verify_apk_archive(apk, provenance, {abi: bridge[abi]}, abis={abi})
+        if digest != result["apks"][abi]["sha256"]:
+            raise ValueError("APK changed during qualification: " + abi)
+        path = str(apk)
+        signer = command(str(tools / "apksigner"), "verify", "--print-certs", "--min-sdk-version", "24", path)
+        if signer_digest(signer) != expected_signer:
+            raise ValueError("APK signer differs from configured fork signing certificate: " + abi)
         command(str(tools / "zipalign"), "-c", "-P", "16", "-v", "4", path)
-        badging = command(str(tools / "aapt2"), "dump", "badging", path)
-        for expected in (f"package: name='{PACKAGE}'", f"versionCode='{code}'", f"versionName='{version}'", f"native-code: '{abi}'"):
-            if expected not in badging:
-                raise ValueError("APK identity mismatch: " + abi)
+        verify_release_badging(command(str(tools / "aapt2"), "dump", "badging", path), version, code, abi)
     expected_sums = {f"./instadmx-{version}-{abi}.apk": result["apks"][abi]["sha256"] for abi in ABIS}
     actual_sums = {}
-    for line in (dist / "SHA256SUMS").read_text().splitlines():
+    sums = dist / "SHA256SUMS"
+    if not sums.is_file() or sums.is_symlink():
+        raise ValueError("Missing or unsafe APK checksum manifest")
+    for line in sums.read_text().splitlines():
         digest, path = line.split(maxsplit=1)
         if path in actual_sums:
             raise ValueError("Duplicate checksum entry")
@@ -68,6 +109,69 @@ def verify(dist, version, code):
     if actual_sums != expected_sums:
         raise ValueError("APK checksum manifest mismatch")
     return result
+
+
+def list_releases():
+    pages = json.loads(command("gh", "api", "--paginate", "--slurp", f"repos/{REPOSITORY}/releases?per_page=100"))
+    if not isinstance(pages, list) or not all(isinstance(page, list) for page in pages):
+        raise ValueError("Invalid release inventory response")
+    releases = [row for page in pages for row in page]
+    ids = [row["id"] for row in releases]
+    if len(ids) != len(set(ids)):
+        raise ValueError("Release inventory changed during pagination")
+    return releases
+
+
+def check_release_order(releases, tag, code, *, existing_id=None):
+    same = [r for r in releases if r["tag_name"] == tag]
+    if existing_id is None and same:
+        raise ValueError("Release already exists; reconcile without replacing assets")
+    if existing_id is not None and (len(same) != 1 or same[0]["id"] != existing_id):
+        raise ValueError("Release identity changed")
+    for release in releases:
+        name = release["tag_name"]
+        if name == tag or not name.startswith("instadmx-v") or release["draft"]:
+            continue
+        old = name.removeprefix("instadmx-v")
+        if VERSION.fullmatch(old) and version_code(old) >= code:
+            raise ValueError("Non-monotonic release version")
+    return same[0] if same else None
+
+
+def verify_tag(tag, head, *, required=False):
+    refs = command("git", "ls-remote", "origin", f"refs/tags/{tag}", f"refs/tags/{tag}^{{}}")
+    if not refs and not required:
+        return False
+    ref_map = {}
+    allowed = {f"refs/tags/{tag}", f"refs/tags/{tag}^{{}}"}
+    for line in refs.splitlines():
+        sha, ref = line.split()
+        if ref not in allowed or ref in ref_map or not re.fullmatch(r"[0-9a-f]{40}", sha):
+            raise ValueError("Invalid release tag readback")
+        ref_map[ref] = sha
+    if ref_map.get(f"refs/tags/{tag}^{{}}", ref_map.get(f"refs/tags/{tag}")) != head:
+        raise ValueError("Release tag identifies different or missing source")
+    return True
+
+
+def asset_identity(path):
+    if not path.is_file() or path.is_symlink():
+        raise ValueError("Missing or unsafe release asset")
+    with path.open("rb") as stream:
+        return (path.stat().st_size, "sha256:" + hashlib.file_digest(stream, "sha256").hexdigest())
+
+
+def verify_release_assets(row, expected, *, draft):
+    if row["draft"] is not draft or row["prerelease"]:
+        raise ValueError("Unexpected release visibility")
+    remote = {}
+    for asset in row["assets"]:
+        name = asset["name"]
+        if name in remote or asset["state"] != "uploaded":
+            raise ValueError("Duplicate or incomplete release asset")
+        remote[name] = (asset["size"], asset.get("digest"))
+    if remote != expected:
+        raise ValueError("Release asset size/digest inventory mismatch")
 
 
 def publish(dist, version, code):
@@ -79,41 +183,57 @@ def publish(dist, version, code):
     head = command("git", "rev-parse", "HEAD")
     if os.environ.get("GITHUB_SHA") != head:
         raise ValueError("Release source identity changed")
-    # No clobber, force-push, overwrite or deletion. A failed draft remains for review.
-    releases = json.loads(command("gh", "release", "list", "--repo", REPOSITORY, "--limit", "100", "--json", "tagName,isDraft"))
-    if any(r["tagName"] == tag for r in releases):
-        raise ValueError("Release already exists; reconcile without replacing assets")
-    for release in releases:
-        old = release["tagName"].removeprefix("instadmx-v")
-        if VERSION.fullmatch(old) and not release["isDraft"] and version_code(old) >= code:
-            raise ValueError("Non-monotonic release version")
+    allowed_origins = {f"https://github.com/{REPOSITORY}", f"https://github.com/{REPOSITORY}.git"}
+    if command("git", "remote", "get-url", "--all", "origin") not in allowed_origins:
+        raise ValueError("Unexpected release origin")
+    # No clobber, force-push, overwrite or deletion. Failed drafts stay for review.
+    check_release_order(list_releases(), tag, code)
+    tag_exists = verify_tag(tag, head, required=os.environ.get("GITHUB_REF_TYPE") == "tag")
     result = verify(dist, version, code)
-    provenance = json.loads(Path("config/instadmx-assets/instadmx-upstream.json").read_text())
+    provenance = json.loads(Path(compat.PROVENANCE).read_text())
     result["notes"] = f"Upstream {provenance['tag']} · InstaDMX source {head}"
-    (dist / "latest.json").write_text(json.dumps(result, indent=2) + "\n")
-    # A tag that already exists must resolve to this exact source, including annotated tags.
-    refs = command("git", "ls-remote", "origin", f"refs/tags/{tag}", f"refs/tags/{tag}^{{}}")
-    if refs:
-        ref_map = {line.split()[1]: line.split()[0] for line in refs.splitlines()}
-        if ref_map.get(f"refs/tags/{tag}^{{}}", ref_map.get(f"refs/tags/{tag}")) != head:
-            raise ValueError("Existing release tag identifies different source")
-    command("gh", "release", "create", tag, "--repo", REPOSITORY, "--target", head, "--title", "InstaDMX " + version, "--draft", "--notes", result["notes"])
-    names = [str(dist / f"instadmx-{version}-{abi}.apk") for abi in ABIS] + [str(dist / "SHA256SUMS"), str(dist / "latest.json")]
-    command("gh", "release", "upload", tag, "--repo", REPOSITORY, *names)
-    # Query the actual draft inventory before making it visible to the updater.
-    draft = json.loads(command("gh", "release", "view", tag, "--repo", REPOSITORY, "--json", "isDraft,assets"))
-    local = {Path(name).name: Path(name).stat().st_size for name in names}
-    remote = {a["name"]: a["size"] for a in draft["assets"]}
-    if not draft["isDraft"] or remote != local:
-        raise ValueError("Draft asset inventory mismatch")
+    manifest_path = dist / "latest.json"
+    with manifest_path.open("x", encoding="utf-8") as stream:
+        stream.write(json.dumps(result, indent=2) + "\n")
+    names = [dist / f"instadmx-{version}-{abi}.apk" for abi in ABIS] + [dist / "SHA256SUMS", manifest_path]
+    expected = {path.name: asset_identity(path) for path in names}
+    for abi in ABIS:
+        asset = result["apks"][abi]
+        if expected[f"instadmx-{version}-{abi}.apk"] != (asset["size"], "sha256:" + asset["sha256"]):
+            raise ValueError("APK changed after verification")
+    command("gh", "release", "create", tag, "--repo", REPOSITORY, "--target", head, "--title", "InstaDMX " + version, "--draft", "--notes", result["notes"], *(("--verify-tag",) if tag_exists else ()))
+    # GitHub may not materialize a newly created draft tag until publication;
+    # an existing tag must never resolve to a different commit.
+    verify_tag(tag, head)
+    matching = [row for row in list_releases() if row["tag_name"] == tag]
+    draft = matching[0] if len(matching) == 1 else None
+    if draft is None or not draft["draft"] or draft["prerelease"] or draft["assets"]:
+        raise ValueError("New empty draft could not be reconciled")
+    if not verify_tag(tag, head) and draft["target_commitish"] != head:
+        raise ValueError("Draft target identity mismatch")
+    release_id = draft["id"]
+    command("gh", "release", "upload", tag, "--repo", REPOSITORY, *map(str, names))
+    draft = check_release_order(list_releases(), tag, code, existing_id=release_id)
+    verify_release_assets(draft, expected, draft=True)
+    if not verify_tag(tag, head) and draft["target_commitish"] != head:
+        raise ValueError("Draft target identity changed")
     command("gh", "release", "edit", tag, "--repo", REPOSITORY, "--draft=false", "--latest")
+    published = check_release_order(list_releases(), tag, code, existing_id=release_id)
+    verify_release_assets(published, expected, draft=False)
+    verify_tag(tag, head, required=True)
 
 
 def main():
     try:
         action = sys.argv[1]
         if action == "version":
-            version = os.environ.get("GITHUB_REF_NAME", "").removeprefix("instadmx-v") if os.environ.get("GITHUB_REF_TYPE") == "tag" else os.environ.get("INPUT_VERSION", "")
+            if os.environ.get("GITHUB_REF_TYPE") == "tag":
+                ref = os.environ.get("GITHUB_REF_NAME", "")
+                if not ref.startswith("instadmx-v"):
+                    raise ValueError("Wrong release tag prefix")
+                version = ref.removeprefix("instadmx-v")
+            else:
+                version = os.environ.get("INPUT_VERSION", "")
             code = version_code(version)
             with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
                 out.write(f"version={version}\nversion_code={code}\ntag=instadmx-v{version}\n")
@@ -127,7 +247,7 @@ def main():
                 publish(dist, version, code)
             else:
                 raise ValueError("Unknown release action")
-    except (OSError, ValueError, KeyError, IndexError, subprocess.SubprocessError) as exc:
+    except (OSError, ValueError, KeyError, IndexError, subprocess.SubprocessError, compat.CompatibilityError) as exc:
         # subprocess errors can contain command arguments; never print them.
         print(f"Release refused: {type(exc).__name__}", file=sys.stderr)
         return 1

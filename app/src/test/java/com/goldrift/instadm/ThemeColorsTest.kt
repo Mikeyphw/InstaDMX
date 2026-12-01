@@ -156,4 +156,56 @@ class ThemeColorsTest {
             }
         }
     }
+    @Test
+    fun customizedAccentMeetsContrastAcrossNeutralAndInverseRoles() {
+        for ((scheme, dark) in listOf(LightColorScheme to false, DarkColorScheme to true)) {
+            for (amoled in listOf(false, true)) {
+                for (rgb in listOf(0, 0xffffff, 0x919191, 0x606060, 0xff0066, 0x123456, 0x0056d2)) {
+                    val result = applyAppearance(scheme, dark, ChatAppearance(amoled = amoled, accentRgb = rgb))
+                    val surfaces = listOf(result.background, result.surface, result.surfaceDim,
+                        result.surfaceBright, result.surfaceVariant, result.surfaceContainerLowest,
+                        result.surfaceContainerLow, result.surfaceContainer, result.surfaceContainerHigh,
+                        result.surfaceContainerHighest)
+                    surfaces.forEach { assertPairContrast(it, result.primary, "primary on neutral surface") }
+                    assertPairContrast(result.inverseSurface, result.inversePrimary, "inverse accent")
+                    assertPairContrast(result.primary, result.onPrimary, "primary fill")
+                    assertEquals(Color(0xff000000L or rgb.toLong()), result.primaryContainer)
+                    assertPairContrast(result.primaryContainer, result.onPrimaryContainer, "exact accent fill")
+                    assertEquals(scheme.error, result.error)
+                    assertEquals(scheme.onError, result.onError)
+                    assertEquals(scheme.secondary, result.secondary)
+                    assertEquals(scheme.tertiary, result.tertiary)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun amoledSurfacesAreNeutralIncludingBrightAndVariant() {
+        val base = DarkColorScheme.copy(surfaceBright = Color(0xff884466),
+            surfaceVariant = Color(0xff315567), onSurface = Color(0xff333333),
+            onSurfaceVariant = Color(0xff555555), primary = Color(0xff171717))
+        val result = applyAppearance(base, true, ChatAppearance(amoled = true))
+        assertEquals(Color.Black, result.surface)
+        assertEquals(Color.Black, result.background)
+        assertEquals(Color.Black, result.surfaceDim)
+        assertEquals(Color.Black, result.surfaceTint)
+        assertEquals(Color.Black, result.surfaceContainerLowest)
+        assertEquals(Color(0xff303030), result.surfaceBright)
+        assertEquals(Color(0xff262626), result.surfaceVariant)
+        assertOrdered(result, listOf(result.surfaceContainerLowest, result.surfaceContainerLow,
+            result.surfaceContainer, result.surfaceContainerHigh, result.surfaceContainerHighest,
+            result.surfaceBright), ascending = true)
+        for (surface in listOf(result.surface, result.surfaceVariant, result.surfaceBright, result.surfaceContainerHighest)) {
+            assertPairContrast(surface, result.onSurface, "AMOLED foreground")
+            assertPairContrast(surface, result.onSurfaceVariant, "AMOLED supporting foreground")
+            assertPairContrast(surface, result.primary, "AMOLED primary")
+        }
+        assertPairContrast(result.primary, result.onPrimary, "AMOLED primary fill")
+        assertEquals(base.inverseSurface, result.inverseSurface)
+        assertEquals(base.inversePrimary, result.inversePrimary)
+        assertEquals(base, applyAppearance(base, false, ChatAppearance(amoled = true)))
+        org.junit.Assert.assertSame(base, applyAppearance(base, true, ChatAppearance()))
+    }
+
 }
