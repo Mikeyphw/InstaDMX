@@ -30,7 +30,7 @@ env:
 
 jobs:
   release:
-    if: github.repository == 'Mikeyphw/InstaDMX'
+    if: github.repository == 'Mikeyphw/InstaDMX' && (github.ref == 'refs/heads/main' || github.ref_type == 'tag')
     runs-on: ubuntu-latest
     environment: instadmx-release
     timeout-minutes: 60
@@ -45,7 +45,7 @@ jobs:
         run: |
           git fetch origin refs/heads/main:refs/remotes/origin/main &&
           git merge-base --is-ancestor HEAD refs/remotes/origin/main &&
-          python3 -B scripts/instadmx_compat.py source &&
+          python3 -B scripts/instadmx_compat.py source --ci &&
           python3 -B -m unittest discover -s tests -v
 
       - name: Resolve version
@@ -111,10 +111,17 @@ jobs:
           go vet ./...
           go test ./...
 
+      - name: Generate and seal release bridge
+        run: |
+          ABIS=armeabi-v7a,arm64-v8a,x86,x86_64 ./scripts/build-android-aar.sh &&
+          python3 -B scripts/instadmx_compat.py bridge --receipt "$RUNNER_TEMP/instadmx-release-bridge.json"
+
       - name: Build signed release APKs
         id: signed_build
         env:
+          INSTADMX_RELEASE_BRIDGE_RECEIPT: ${{ runner.temp }}/instadmx-release-bridge.json
           VERSION: ${{ steps.version.outputs.version }}
+          VERSION_CODE: ${{ steps.version.outputs.version_code }}
           KEYSTORE_BASE64: ${{ secrets.INSTADMX_KEYSTORE_BASE64 }}
           SIGNER_PIN: ${{ vars.INSTADMX_SIGNER_SHA256 }}
           INSTADM_KEYSTORE_PASSWORD: ${{ secrets.INSTADMX_KEYSTORE_PASSWORD }}
@@ -145,28 +152,34 @@ jobs:
             exit 1
           }
           printf 'signer_sha256=%s\n' "$signer" >> "$GITHUB_OUTPUT" || exit 1
-          # Keep the historical build-script executable mode under the hosted build.
           umask 022
-          ./scripts/build-release.sh --no-daemon --no-configuration-cache \
-            -PversionCode="${{ steps.version.outputs.version_code }}" \
-            -PversionName="${{ steps.version.outputs.version }}" || exit 1
+          python3 -B scripts/instadmx_release.py build || exit 1
 
-      - name: JVM unit tests
-        run: ./gradlew :app:testDebugUnitTest
+      - name: JVM unit tests and instrumentation compilation
+        run: ./gradlew :app:testDebugUnitTest :app:assembleDebugAndroidTest
 
       - name: Verify APKs
         env:
+          INSTADMX_RELEASE_BRIDGE_RECEIPT: ${{ runner.temp }}/instadmx-release-bridge.json
           VERSION: ${{ steps.version.outputs.version }}
           VERSION_CODE: ${{ steps.version.outputs.version_code }}
           INSTADMX_EXPECTED_SIGNER_SHA256: ${{ steps.signed_build.outputs.signer_sha256 }}
         run: python3 -B scripts/instadmx_release.py verify
 
-      - name: Upload dry-run artifacts
-        if: github.ref_type != 'tag' && inputs.publish != true
+      - name: Upload signed qualification artifacts
         uses: actions/upload-artifact@v4
         with:
           name: instadmx-${{ steps.version.outputs.version }}
           path: build/dist/*
+          if-no-files-found: error
+
+      - name: Upload release source and test evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: instadmx-release-evidence-${{ steps.version.outputs.version }}
+          path: |
+            ${{ runner.temp }}/instadmx-release-bridge.json
+            app/build/test-results/testDebugUnitTest/TEST-*.xml
           if-no-files-found: error
 
       - name: Publish complete immutable release
@@ -174,6 +187,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.version.outputs.tag }}
+          INSTADMX_RELEASE_BRIDGE_RECEIPT: ${{ runner.temp }}/instadmx-release-bridge.json
           VERSION: ${{ steps.version.outputs.version }}
           VERSION_CODE: ${{ steps.version.outputs.version_code }}
           INSTADMX_EXPECTED_SIGNER_SHA256: ${{ steps.signed_build.outputs.signer_sha256 }}
