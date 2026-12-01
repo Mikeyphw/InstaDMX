@@ -4,7 +4,7 @@ InstaDMX adds a conversation media gallery and file export for ordinary attachme
 
 Settings also provides compact, standard and spacious inbox layouts, optional avatars, previews and timestamps, and an unread-only filter for loaded conversations. Older conversations can be loaded without clearing the filter.
 
-InstaDMX is an independent AGPL-3.0 fork of [GoldRift/InstaDM](https://github.com/GoldRift/InstaDM). It retains upstream attribution and protocol behavior. Install the fork from [its own releases](https://github.com/Mikeyphw/InstaDMX/releases), not upstream APKs. The following original documentation and screenshots describe upstream; see [the fork roadmap](docs/roadmaps/instadmx.md) for differences.
+InstaDMX is an independent AGPL-3.0 fork of [GoldRift/InstaDM](https://github.com/GoldRift/InstaDM). It retains upstream attribution and protocol behavior. Install the fork from [its own releases](https://github.com/Mikeyphw/InstaDMX/releases), not upstream APKs. The following original documentation and screenshots describe upstream; see [the fork roadmap](docs/roadmaps/instadmx.md) for differences. For signing, release evidence and device acceptance, see the [M09 release procedure](docs/roadmaps/instadmx.md#m09-signed-release-and-device-acceptance).
 
 An Android Instagram Direct client with a Go protocol core.
 

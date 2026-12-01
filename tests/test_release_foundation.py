@@ -5,6 +5,7 @@ import importlib.util
 import io
 import json
 import os
+import subprocess
 from pathlib import Path
 import tempfile
 import unittest
@@ -54,6 +55,22 @@ class ReleaseFoundationTests(unittest.TestCase):
         self.env = {"ANDROID_HOME": str(self.root / "sdk"), "BUILD_TOOLS": "36.0.0",
                     "INSTADMX_EXPECTED_SIGNER_SHA256": SIGNER, "GITHUB_REPOSITORY": release.REPOSITORY,
                     "TAG": TAG, "GITHUB_SHA": HEAD}
+
+    def bind_release(self):
+        subprocess.run(["git", "init", "-q", str(self.root)], check=True)
+        self.git("add", release.compat.PROVENANCE)
+        self.git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-qm", "source")
+        self.env["GITHUB_SHA"] = self.git("rev-parse", "HEAD")
+        self.receipt = self.root / "bridge.json"
+        with patch.object(release.compat, "verify_source", return_value=json.loads(self.provenance)):
+            release.compat.write_json_exclusive(self.receipt, release.compat.capture_ci_bridge(self.root, self.env["GITHUB_SHA"]))
+        reports = self.root / release.compat.JVM_REPORTS
+        reports.mkdir(parents=True)
+        for name in release.compat.REQUIRED_JVM_SUITES:
+            (reports / f"TEST-{name}.xml").write_text(f'<testsuite name="{name}" tests="1" skipped="0" failures="0" errors="0"><testcase name="works" classname="{name}"/></testsuite>')
+
+    def git(self, *args):
+        return subprocess.run(["git", "-C", str(self.root), *args], check=True, text=True, capture_output=True).stdout.strip()
 
     def apk(self, abi):
         return self.dist / f"instadmx-{VERSION}-{abi}.apk"
@@ -133,26 +150,31 @@ class ReleaseFoundationTests(unittest.TestCase):
             release.verify_release_assets({**row, "assets": row["assets"] * 2}, expected, draft=True)
 
     def test_draft_first_publication_and_same_size_tamper_refusal(self):
+        self.bind_release()
+        head = self.env["GITHUB_SHA"]
         for tamper in (False, True):
-            manifest = self.dist / "latest.json"
-            if manifest.exists():
-                manifest.unlink()
+            for name in ("latest.json", "release-evidence.json"):
+                path = self.dist / name
+                if path.exists():
+                    path.unlink()
+            with contextlib.chdir(self.root), patch.dict(os.environ, self.env), patch.object(release.compat, "verify_source", return_value=json.loads(self.provenance)), patch.object(release, "command", side_effect=self.fake_tools):
+                release.qualify(self.dist, VERSION, CODE, self.receipt)
             row = None
             calls = []
             def gh(*args):
                 nonlocal row
                 calls.append(args)
                 if args[:3] == ("git", "rev-parse", "HEAD"):
-                    return HEAD
+                    return head
                 if args[:3] == ("git", "remote", "get-url"):
                     return f"https://github.com/{release.REPOSITORY}"
                 if args[:2] == ("git", "ls-remote"):
-                    return f"{HEAD}\trefs/tags/{TAG}" if row and not row["draft"] else ""
+                    return f"{head}\trefs/tags/{TAG}" if row and not row["draft"] else ""
                 if args[:2] == ("gh", "api"):
                     return json.dumps([[row] if row else []])
                 if args[:3] == ("gh", "release", "create"):
                     self.assertIsNone(row)
-                    row = {"id": 5, "tag_name": TAG, "draft": True, "prerelease": False, "assets": [], "target_commitish": HEAD}
+                    row = {"id": 5, "tag_name": TAG, "draft": True, "prerelease": False, "assets": [], "target_commitish": head}
                 elif args[:3] == ("gh", "release", "upload"):
                     for name in args[6:]:
                         p = Path(name)
@@ -163,17 +185,19 @@ class ReleaseFoundationTests(unittest.TestCase):
                 elif args[:3] == ("gh", "release", "edit"):
                     row["draft"] = False
                 else:
-                    self.fail(str(args))
+                    return self.fake_tools(*args)
                 return ""
-            with contextlib.chdir(self.root), patch.dict(os.environ, self.env), patch.object(release, "command", side_effect=gh), patch.object(release, "verify", side_effect=release.manifest):
+            with contextlib.chdir(self.root), patch.dict(os.environ, self.env), patch.object(release.compat, "verify_source", return_value=json.loads(self.provenance)), patch.object(release, "command", side_effect=gh):
                 if tamper:
                     with self.assertRaisesRegex(ValueError, "size/digest"):
-                        release.publish(self.dist, VERSION, CODE)
+                        release.publish(self.dist, VERSION, CODE, self.receipt)
                     self.assertTrue(row["draft"])
                 else:
-                    release.publish(self.dist, VERSION, CODE)
+                    release.publish(self.dist, VERSION, CODE, self.receipt)
                     self.assertFalse(row["draft"])
                 self.assertEqual(sum(x[:3] == ("gh", "release", "edit") for x in calls), 0 if tamper else 1)
+                self.assertEqual({a["name"] for a in row["assets"]},
+                                 {p.name for p in self.dist.iterdir()})
 
     def test_signing_step_and_early_gates(self):
         workflow = (ROOT / ".github/workflows/release.yml").read_text()
@@ -185,5 +209,7 @@ class ReleaseFoundationTests(unittest.TestCase):
         self.assertIn("-storepass:env INSTADM_KEYSTORE_PASSWORD", workflow)
         self.assertIn("SIGNER_PIN: ${{ vars.INSTADMX_SIGNER_SHA256 }}", workflow)
         self.assertIn('"$SIGNER_PIN" == "$signer"', workflow)
-        self.assertIn("--no-daemon --no-configuration-cache", workflow)
+        self.assertIn("scripts/instadmx_release.py build", workflow)
+        builder = (ROOT / "scripts/instadmx_release.py").read_text()
+        self.assertIn('"--no-daemon", "--no-configuration-cache"', builder)
         self.assertEqual(workflow.count("INSTADMX_EXPECTED_SIGNER_SHA256:"), 2)
