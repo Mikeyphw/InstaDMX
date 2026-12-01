@@ -22,6 +22,11 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify upstream ancestry and provenance
+        run: python3 -B scripts/instadmx_compat.py source
       - name: Fork regressions
         run: python3 -B -m unittest discover -s tests -v
       - name: Set up JDK 25
@@ -82,10 +87,24 @@ jobs:
 
       - name: Generate Android bridge
         run: ./scripts/build-android-aar.sh
-      - name: Android unit tests and debug APK
-        run: ./gradlew :app:testDebugUnitTest :app:assembleDebug
+      - name: Verify generated bridge before Android compilation
+        run: python3 -B scripts/instadmx_compat.py bridge
+      - name: Android unit tests and isolated build variants
+        run: ./gradlew :app:testDebugUnitTest :app:assembleDebug :app:assembleDev :app:assembleDemo
+      - name: Verify built APK identities, ABIs, signatures and demo isolation
+        run: python3 -B scripts/instadmx_compat.py build --build-tools "$ANDROID_HOME/build-tools/$BUILD_TOOLS"
       - uses: actions/upload-artifact@v4
         with:
           name: instadmx-debug
           path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: instadmx-dev
+          path: app/build/outputs/apk/dev/*.apk
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: instadmx-demo
+          path: app/build/outputs/apk/demo/*.apk
           if-no-files-found: error

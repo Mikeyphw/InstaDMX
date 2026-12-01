@@ -1,4 +1,4 @@
-# InstaDMX roadmap 1.3
+# InstaDMX roadmap 1.4
 
 Baseline: GoldRift/InstaDM v1.15.0; exact upstream commit/tree are in `config/instadmx-assets/instadmx-upstream.json` and updated by the sync merge. This fork keeps the Kotlin and gomobile namespaces to minimize merge conflicts, but owns its application ID, update channel, signing key and data sandbox. AGPL attribution and original screenshots are retained.
 
@@ -40,3 +40,16 @@ Device-local appearance now adds a dark-mode AMOLED option, custom opaque RGB ac
 ## Batch D: inbox layout and visual appearance editor
 
 Device-local inbox layout supports compact, standard and spacious rows, optional avatars, message previews, timestamps and a filter bar. Unread badges and typing indicators remain visible; the filter applies only to loaded conversations without altering their order or marking them read. Older pages can be requested explicitly while filtering. The visual editor stages a bounded appearance-only draft, offers chat/inbox previews under the draft theme, four presets and RGB swatches plus exact hex entry. Apply commits once; discard and external import/reset do not leak draft changes to saved settings. V3 exports include inbox settings while V1/V2 imports retain default inbox behavior. Android UI and physical device acceptance remain external.
+
+
+## M08: compatibility and regression gates
+
+Required CI checks the recorded upstream Git commit/tree and ancestry before installing SDKs. It retains the full Go build/vet/test and Android unit test gates, verifies the generated AAR before Gradle, and builds universal debug, release-like dev and offline demo APKs. The artifact gate checks exact four-ABI Go bridge inventories and ELF architecture, generated Mobile bindings, APK bridge bytes against the generated AAR, APK provenance, package IDs, SDK levels, signatures and the demo's missing INTERNET permission. Artifacts upload only after all checks pass; the debug artifact name and required CI context are unchanged. These are hosted builds, not local Gradle tasks or signed release acceptance.
+
+Manual upstream synchronization dispatch defaults to a read-only compatibility rehearsal. It resolves the latest stable tag, creates the actual merge in a disposable worktree and reports its source/tree or refuses a conflict. It never publishes a branch, requests a merge or executes merged candidate code in the token-bearing workflow. Scheduled synchronization still uses the dedicated token and exact candidate recovery. A newly created synchronization PR is reconciled to its verified head before protected auto-merge can be requested. Read-only rehearsal success means mergeability only, not Android or Go compatibility.
+
+Qualification covers original fork, export, appearance and inbox regressions plus malformed provenance, archive identity, ABI and offline demo controls. The current stable upstream v1.16.0 includes overlapping settings and background synchronization changes; the fork remains on recorded v1.15.0 until a real synchronization merge and fresh CI pass. Device testing, M02 restricted-media retrieval and M09 release qualification remain separate.
+
+### M08-HF01: AAPT2 minimum-SDK badging compatibility
+
+PR #5 run 46547811166 compiled and tested all three Android variants but refused the final APK gate at the minimum-SDK parser. Android AAPT2 renamed its badging field from `sdkVersion` to `minSdkVersion` (AOSP d228691c8c4e). Accept either exact field spelling, requiring a single numeric API 24 declaration; reject malformed, repeated, conflicting and incorrect fields. API 37 target, variant package identity, bridge bytes, signing, provenance and demo network isolation remain mandatory. Variant-specific SDK diagnostics include bounded observed field text. Regressions exercise both dialects before SDK setup, including the full three-variant verification route. The actual failed-run badging text was not retained; fresh hosted verification is required. No Android runtime or release acceptance is implied.

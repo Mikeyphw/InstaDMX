@@ -98,9 +98,9 @@ def maybe_enable_auto_merge(cwd, number, head):
     print(f"Protected auto-merge requested for PR {number}")
 
 
-def synchronize(cwd):
+def synchronize(cwd, *, check_only=False):
     if os.environ.get("GITHUB_REPOSITORY") != REPO or not os.environ.get("GH_TOKEN"):
-        raise SyncError("The exact fork and dedicated synchronization token are required")
+        raise SyncError("The exact fork and an authorized API token are required")
     identity = json.loads(gh(cwd, "api", f"repos/{REPO}"))
     if identity.get("id") != 1478219820 or identity.get("parent", {}).get("id") != 1436202900 or identity.get("default_branch") != "main":
         raise SyncError("Fork identity mismatch")
@@ -120,6 +120,21 @@ def synchronize(cwd):
     upstream = git(cwd, "rev-parse", "FETCH_HEAD^{commit}")
     if not ancestor(cwd, upstream, mirror):
         raise SyncError("Stable release not reachable from upstream main")
+    if check_only:
+        # A read-only rehearsal may fetch objects and create a temporary local
+        # merge, but never publishes the mirror, candidate or pull request.
+        with tempfile.TemporaryDirectory(prefix="instadmx-check-") as directory:
+            checkout = Path(directory) / "candidate"
+            git(cwd, "worktree", "add", "--detach", str(checkout), base)
+            try:
+                head = prepare_merge(checkout, base, upstream, tag)
+                print(json.dumps({"mode": "check-only", "tag": tag, "base": base,
+                                  "upstream": upstream, "mirror": mirror,
+                                  "status": "MERGE_CLEAN" if head else "ALREADY_SYNCHRONIZED",
+                                  "tree": git(cwd, "rev-parse", (head or base) + "^{tree}")}, sort_keys=True))
+            finally:
+                git(cwd, "worktree", "remove", "--force", str(checkout))
+        return
     # Push is non-force, so rewritten upstream history cannot overwrite the mirror.
     git(cwd, "push", "origin", f"{mirror}:refs/heads/upstream-mirror")
     if ancestor(cwd, upstream, base):
@@ -156,6 +171,10 @@ def synchronize(cwd):
                 return
             print(gh(cwd, "pr", "create", "--repo", REPO, "--base", "main", "--head", branch,
                      "--title", f"Synchronize InstaDM {tag}", "--body", f"Upstream commit `{upstream}`; base `{base}`. Required hosted CI and independent acceptance apply."))
+            created = json.loads(gh(cwd, "pr", "list", "--repo", REPO, "--head", branch, "--base", "main", "--state", "open", "--json", "number,headRefOid"))
+            if len(created) != 1 or created[0].get("headRefOid") != head:
+                raise SyncError("Created PR has not been reconciled with the verified candidate")
+            maybe_enable_auto_merge(cwd, created[0]["number"], head)
         finally:
             git(cwd, "worktree", "remove", "--force", str(checkout))
 
@@ -163,9 +182,10 @@ def synchronize(cwd):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo", type=Path, default=Path.cwd())
+    parser.add_argument("--check-only", action="store_true", help="Rehearse the stable upstream merge without publishing anything")
     args = parser.parse_args()
     try:
-        synchronize(args.repo.resolve())
+        synchronize(args.repo.resolve(), check_only=args.check_only)
     except (SyncError, OSError, ValueError, subprocess.TimeoutExpired) as exc:
         print(f"Synchronization stopped: {exc}", file=sys.stderr)
         return 1
