@@ -58,6 +58,9 @@ class SettingsStore(
     fun setShowNotificationPreviews(value: Boolean) =
         update { it.copy(showNotificationPreviews = value) }
 
+    fun setBackgroundSyncMode(value: BackgroundSyncMode) =
+        update { it.copy(backgroundSyncMode = value) }
+
     fun setVoiceBackgroundPlayback(value: Boolean) =
         update { it.copy(voiceBackgroundPlayback = value) }
 
@@ -94,6 +97,7 @@ class SettingsStore(
         private const val KEY_SEND_TYPING = "send_typing"
         private const val KEY_SEND_READ_RECEIPTS = "send_read_receipts"
         private const val KEY_NOTIFICATION_PREVIEWS = "notification_previews"
+        private const val KEY_BACKGROUND_SYNC_MODE = "background_sync_mode"
         private const val KEY_VOICE_BACKGROUND = "voice_background_playback"
         private const val KEY_AUTO_CHECK_UPDATES = "auto_check_updates"
         private const val KEY_MEDIA_CACHE_LIMIT = "media_cache_limit_mib"
@@ -127,6 +131,9 @@ class SettingsStore(
                     KEY_NOTIFICATION_PREVIEWS,
                     defaults.showNotificationPreviews,
                 ),
+                backgroundSyncMode = BackgroundSyncMode.fromStored(
+                    prefs.stringOr(KEY_BACKGROUND_SYNC_MODE, null),
+                ),
                 voiceBackgroundPlayback = prefs.booleanOr(
                     KEY_VOICE_BACKGROUND,
                     defaults.voiceBackgroundPlayback,
@@ -155,6 +162,7 @@ class SettingsStore(
                 putBoolean(KEY_SEND_TYPING, settings.sendTypingIndicators)
                 putBoolean(KEY_SEND_READ_RECEIPTS, settings.sendReadReceipts)
                 putBoolean(KEY_NOTIFICATION_PREVIEWS, settings.showNotificationPreviews)
+                putString(KEY_BACKGROUND_SYNC_MODE, settings.backgroundSyncMode.storedValue)
                 putBoolean(KEY_VOICE_BACKGROUND, settings.voiceBackgroundPlayback)
                 putBoolean(KEY_AUTO_CHECK_UPDATES, settings.autoCheckUpdates)
                 putInt(KEY_MEDIA_CACHE_LIMIT, settings.mediaCacheLimit.mebibytes)

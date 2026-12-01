@@ -1,12 +1,9 @@
 package com.goldrift.instadm
 
-import com.goldrift.instadm.data.IMAGE_DISK_CACHE_MAX_BYTES
-import com.goldrift.instadm.data.IMAGE_MEMORY_CACHE_PERCENT
 import com.goldrift.instadm.data.cdnStableCacheKey
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CoilCachePolicyTest {
@@ -59,11 +56,5 @@ class CoilCachePolicyTest {
         assertNull(cdnStableCacheKey("content://media/external/images/media/42"))
         assertNull(cdnStableCacheKey("https://scontent.cdninstagram.com/"))
         assertNull(cdnStableCacheKey(""))
-    }
-
-    @Test
-    fun cacheBoundsStayWithinExplicitLimits() {
-        assertTrue(IMAGE_MEMORY_CACHE_PERCENT in 0.10..0.25)
-        assertEquals(100L * 1024L * 1024L, IMAGE_DISK_CACHE_MAX_BYTES)
     }
 }

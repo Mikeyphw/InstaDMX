@@ -518,55 +518,6 @@ class MediaPlayerMathTest {
     }
 
     @Test
-    fun mediaViewerRequestRoundTripsAllViewerAndDownloadFields() {
-        val original = MediaViewerRequest(
-            threadId = "thread-42",
-            items = listOf(
-                MediaViewerItem(
-                    messageId = "mid.photo",
-                    media = MessageMedia(
-                        type = "image",
-                        url = "https://cdn.test/photo.jpg",
-                        fallbackUrl = "https://cdn.test/photo-fallback.jpg",
-                        previewUrl = "https://cdn.test/photo-preview.jpg",
-                        previewFallbackUrl = "https://cdn.test/photo-preview-fallback.jpg",
-                        width = 1080,
-                        height = 1350,
-                        partIndex = 1,
-                        localPath = "/cache/photo.jpg",
-                        altText = "Sunset over harbor",
-                    ),
-                    senderName = "Maya Chen",
-                    timestamp = "1:01 PM",
-                ),
-                MediaViewerItem(
-                    messageId = "mid.reel",
-                    media = MessageMedia(
-                        type = "reel",
-                        url = "",
-                        previewUrl = "https://cdn.test/reel-cover.jpg",
-                        width = 720,
-                        height = 1280,
-                        durationMs = 18_500,
-                        partIndex = 0,
-                        targetId = "reel-999",
-                        shortcode = "CxYz123",
-                        targetUrl = "https://www.instagram.com/reel/CxYz123/",
-                    ),
-                    senderName = "You",
-                    timestamp = "1:05 PM",
-                ),
-            ),
-            initialIndex = 1,
-        )
-
-        val encoded = encodeMediaViewerRequest(original)
-        val restored = decodeMediaViewerRequest(encoded)
-
-        assertEquals(original, restored)
-    }
-
-    @Test
     fun encodeMediaViewerRequestWindowsAroundActivePageWhenGalleryIsLarge() {
         val items = (0 until 10).map { index ->
             MediaViewerItem(

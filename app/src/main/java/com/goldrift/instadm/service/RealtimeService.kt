@@ -75,7 +75,7 @@ class RealtimeService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
             keepStatusOnDestroy = false
-            RealtimeBus.setStatus(RealtimeStatus.Stopped)
+            if (!foregroundWatchOwnsStatus()) RealtimeBus.setStatus(RealtimeStatus.Stopped)
             stopSelf()
             return START_NOT_STICKY
         }
@@ -103,7 +103,7 @@ class RealtimeService : Service() {
         if (active === this) {
             active = null
         }
-        if (!keepStatusOnDestroy) {
+        if (!keepStatusOnDestroy && !foregroundWatchOwnsStatus()) {
             RealtimeBus.setStatus(RealtimeStatus.Stopped)
         }
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
@@ -161,6 +161,16 @@ class RealtimeService : Service() {
                 reloading = false
             }
         }
+    }
+
+    private fun foregroundWatchOwnsStatus(): Boolean {
+        val app = application as? InstaDmApplication ?: return false
+        return resolveBackgroundSyncPlan(
+            mode = app.settings.current.backgroundSyncMode,
+            hasSession = app.sessionStore.hasStoredSession(),
+            supportsBackgroundSync = app.supportsBackgroundSync,
+            isForeground = AppVisibility.isForeground,
+        ).runForegroundWatch
     }
 
     private fun sharedSessionStore(): SessionStore =
@@ -378,5 +388,8 @@ class RealtimeService : Service() {
 
         @Volatile
         private var active: RealtimeService? = null
+
+        val isRunning: Boolean
+            get() = active != null
     }
 }

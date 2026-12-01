@@ -24,6 +24,7 @@ import com.goldrift.instadm.data.RealtimeRecorder
 import com.goldrift.instadm.data.SessionStore
 import com.goldrift.instadm.data.SettingsStore
 import com.goldrift.instadm.data.db.InstaDmDatabase
+import com.goldrift.instadm.service.BackgroundSyncController
 import com.goldrift.instadm.service.MessageNotifier
 import com.goldrift.instadm.ui.chat.InboxState
 import com.goldrift.instadm.ui.chat.VoicePlayer
@@ -51,6 +52,9 @@ open class InstaDmApplication : Application(), ImageLoaderFactory {
     /** The demo build has no notification permission prompt. */
     open val requestsNotificationPermission: Boolean = true
 
+    /** The demo build never starts realtime watches or WorkManager jobs. */
+    open val supportsBackgroundSync: Boolean = true
+
     /**
      * Fast synchronous session check for the first NavHost destination so cold
      * start does not stall on a blank spinner frame while Keystore decrypts.
@@ -63,6 +67,7 @@ open class InstaDmApplication : Application(), ImageLoaderFactory {
     val messageNotifier by lazy {
         MessageNotifier(this, chatStore, settings = { settings.current })
     }
+    val backgroundSync by lazy { BackgroundSyncController(this) }
     val realtimeRecorder by lazy {
         RealtimeRecorder(
             chatStore = chatStore,
@@ -102,6 +107,7 @@ open class InstaDmApplication : Application(), ImageLoaderFactory {
             messageNotifier.start()
             outbox.start()
         }
+        backgroundSync.onProcessStart()
     }
 
     override fun newImageLoader(): ImageLoader = ImageLoader.Builder(this)

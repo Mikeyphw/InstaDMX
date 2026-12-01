@@ -1,6 +1,6 @@
 # InstaDMX roadmap 1.9
 
-Baseline: GoldRift/InstaDM v1.15.0; exact upstream commit/tree are in `config/instadmx-assets/instadmx-upstream.json` and updated by the sync merge. This fork keeps the Kotlin and gomobile namespaces to minimize merge conflicts, but owns its application ID, update channel, signing key and data sandbox. AGPL attribution and original screenshots are retained.
+Baseline: GoldRift/InstaDM v1.16.0; exact upstream commit/tree are in `config/instadmx-assets/instadmx-upstream.json` and updated by the sync merge. This fork keeps the Kotlin and gomobile namespaces to minimize merge conflicts, but owns its application ID, update channel, signing key and data sandbox. AGPL attribution and original screenshots are retained.
 
 | Batch | Milestones | Planned work |
 | --- | --- | --- |
@@ -131,3 +131,7 @@ Every signed release build produces four ABI-specific APKs, `SHA256SUMS`, `lates
 7. Owner-approved publication uses a valid fork tag or explicit release dispatch with `publish=true`, only after the release environment is configured. The publishing run repeats the checks and publishes its own exact signed artifacts; compare the published APK digests and source with the tested candidate. If the bytes differ, repeat affected device acceptance on the published APK. Retain the published release URL, asset digests, source and test evidence. No signing, publication or device acceptance is implied by source qualification alone.
 
 M09 remains pending real upstream rehearsal, fresh hosted CI, signed candidate verification, device acceptance and owner-approved publication. CI24 is not defined for this repository.
+
+## M10: upstream v1.16.0 integration
+
+The integration retains the exact upstream release commit and both Git parents. Live and Periodic background sync, the emoji scroll fix, upstream tests and the fork settings/media/inbox/appearance routes are integrated. Background sync mode is independent of appearance profiles and their revision counter. The fork release workflow remains unchanged: its provenance-bound release notes do not consume tag signatures, its independent signing pin and immutable publication checks remain mandatory. The fork package identity instrumentation test has its own name. Upstream screenshots describe upstream, not a signed fork device acceptance. Hosted CI, a fresh synchronization rehearsal and physical-device verification remain separate.

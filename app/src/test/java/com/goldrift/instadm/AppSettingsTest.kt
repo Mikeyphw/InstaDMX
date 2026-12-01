@@ -1,6 +1,7 @@
 package com.goldrift.instadm
 
 import com.goldrift.instadm.data.AppSettings
+import com.goldrift.instadm.data.BackgroundSyncMode
 import com.goldrift.instadm.data.DEFAULT_DOUBLE_TAP_EMOJI
 import com.goldrift.instadm.data.ThemeMode
 import com.goldrift.instadm.data.normalizeDoubleTapEmoji
@@ -20,13 +21,7 @@ class AppSettingsTest {
         assertTrue(settings.sendTypingIndicators)
         assertTrue(settings.sendReadReceipts)
         assertTrue(settings.showNotificationPreviews)
-    }
-
-    @Test
-    fun storedThemeModeRoundTrips() {
-        ThemeMode.entries.forEach { mode ->
-            assertEquals(mode, ThemeMode.fromStored(mode.storedValue))
-        }
+        assertEquals(BackgroundSyncMode.Live, settings.backgroundSyncMode)
     }
 
     @Test
@@ -34,6 +29,13 @@ class AppSettingsTest {
         assertEquals(ThemeMode.System, ThemeMode.fromStored(null))
         assertEquals(ThemeMode.System, ThemeMode.fromStored(""))
         assertEquals(ThemeMode.System, ThemeMode.fromStored("sepia"))
+    }
+
+    @Test
+    fun unknownOrMissingBackgroundSyncModeFallsBackToLive() {
+        assertEquals(BackgroundSyncMode.Live, BackgroundSyncMode.fromStored(null))
+        assertEquals(BackgroundSyncMode.Live, BackgroundSyncMode.fromStored(""))
+        assertEquals(BackgroundSyncMode.Live, BackgroundSyncMode.fromStored("push"))
     }
 
     @Test

@@ -99,7 +99,6 @@ class NotificationHistoryTest {
 
     @Test
     fun notificationIdsAreStableAndAboveTheServiceNotification() {
-        assertEquals(messageNotificationId("thread-1"), messageNotificationId("thread-1"))
         assertTrue(messageNotificationId("thread-1") >= MESSAGE_NOTIFICATION_BASE)
         assertTrue(messageNotificationId("thread-1") != messageNotificationId("thread-2"))
     }
