@@ -173,3 +173,18 @@ class AppearanceWiringTests(unittest.TestCase):
         store = (source / 'data/SettingsStore.kt').read_text()
         self.assertIn('settings.appearanceProfile().encode()', store)
         self.assertIn('AppearanceProfile.decode(it)', store)
+
+
+class InboxEditorWiringTests(unittest.TestCase):
+    def test_inbox_editor_routes_and_resources(self):
+        import re
+        source = ROOT / 'app/src/main/java/com/goldrift/instadm'
+        editor = (source / 'ui/settings/ChatAppearanceSettings.kt').read_text()
+        inbox = (source / 'ui/inbox/InboxScreen.kt').read_text()
+        resources = ET.parse(ROOT / 'app/src/main/res/values/strings.xml').getroot()
+        names = {node.attrib['name'] for node in resources if node.tag == 'string'}
+        self.assertEqual(set(re.findall(r'R\.string\.(idmx_[a-z_]+)', editor + inbox)) - names, set())
+        for route in ('AppearanceDraft.restore(encodedDraft, profile)', 'InstaDMTheme(darkTheme = draft.themeMode.isDark', 'onChange(draft)', 'interactive = false', 'InboxAppearanceSettings(appearance.inbox)'):
+            self.assertIn(route, editor)
+        for route in ('visibleInboxRows(conversations, appearance.filterBar, unreadOnly)', 'if (filtering || !hasMoreConversations', 'onLoadMore = if (filtering) onLoadMore else null', 'appearance.density.minHeightDp', 'appearance.avatars', 'appearance.showPreview(typing)', 'appearance.timestamps', 'if (unread)'):
+            self.assertIn(route, inbox)

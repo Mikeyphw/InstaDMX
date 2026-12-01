@@ -2,6 +2,19 @@ package com.goldrift.instadm.ui.settings
 
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.FilterChip
+import androidx.compose.runtime.saveable.rememberSaveable
+import com.goldrift.instadm.data.AppearancePreset
+import com.goldrift.instadm.data.AppearanceDraft
+import com.goldrift.instadm.data.InboxAppearance
+import com.goldrift.instadm.data.InboxDensity
+import com.goldrift.instadm.data.ThemeMode
+import com.goldrift.instadm.ui.chat.sampleConversations
+import com.goldrift.instadm.ui.inbox.ConversationRow
+import com.goldrift.instadm.ui.theme.InstaDMTheme
+import com.goldrift.instadm.ui.theme.rgbColor
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -32,17 +45,53 @@ import com.goldrift.instadm.data.MessageDensity
 import com.goldrift.instadm.data.appearanceRgbText
 import com.goldrift.instadm.data.parseAppearanceRgb
 import com.goldrift.instadm.ui.theme.LocalMessageBubbleColors
+import com.goldrift.instadm.ui.theme.LocalChatAppearance
 import com.goldrift.instadm.ui.theme.chatWallpaper
 import com.goldrift.instadm.ui.theme.withChatFont
 import kotlin.math.roundToInt
 
 @Composable
 internal fun ChatAppearanceSettings(profile: AppearanceProfile, onChange: (AppearanceProfile) -> Unit) {
-    val appearance = profile.chat
-    fun update(value: ChatAppearance) = onChange(profile.copy(chat = value))
+    // Only Apply writes to the real settings store. The encoded draft is small,
+    // survives rotation, and is reset if an import/reset changes the live profile.
+    var encodedDraft by rememberSaveable(profile.encode()) { mutableStateOf(AppearanceDraft(profile).encode()) }
+    val draft = AppearanceDraft.restore(encodedDraft, profile).value
+    val appearance = draft.chat
+    fun updateProfile(value: AppearanceProfile) { encodedDraft = AppearanceDraft(profile, value).encode() }
+    fun update(value: ChatAppearance) = updateProfile(draft.copy(chat = value))
+    var inboxPreview by rememberSaveable { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(stringResource(R.string.idmx_appearance_preview), style = MaterialTheme.typography.titleMedium)
-        AppearancePreview(appearance)
+        Text(stringResource(R.string.idmx_visual_editor), style = MaterialTheme.typography.titleMedium)
+        Text(stringResource(R.string.idmx_editor_hint), style = MaterialTheme.typography.bodySmall)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(selected = !inboxPreview, onClick = { inboxPreview = false }, label = { Text(stringResource(R.string.idmx_preview_chat)) })
+            FilterChip(selected = inboxPreview, onClick = { inboxPreview = true }, label = { Text(stringResource(R.string.idmx_preview_inbox)) })
+        }
+        InstaDMTheme(darkTheme = draft.themeMode.isDark(isSystemInDarkTheme()), dynamicColor = draft.dynamicColor, chatAppearance = appearance) {
+            if (inboxPreview) InboxAppearancePreview() else AppearancePreview(appearance)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = { onChange(draft) }, enabled = draft != profile) { Text(stringResource(R.string.idmx_apply_draft)) }
+            TextButton(onClick = { encodedDraft = AppearanceDraft(profile).encode() }, enabled = draft != profile) { Text(stringResource(R.string.idmx_discard_draft)) }
+        }
+        Text(stringResource(R.string.idmx_presets), style = MaterialTheme.typography.titleSmall)
+        for (preset in AppearancePreset.entries) {
+            TextButton(onClick = { updateProfile(preset.applyTo(draft)) }) { Text(stringResource(when (preset) {
+                AppearancePreset.Default -> R.string.idmx_preset_default
+                AppearancePreset.Compact -> R.string.idmx_preset_compact
+                AppearancePreset.Midnight -> R.string.idmx_preset_midnight
+                AppearancePreset.Ocean -> R.string.idmx_preset_ocean
+            })) }
+        }
+        Text(stringResource(R.string.idmx_editor_theme), style = MaterialTheme.typography.titleSmall)
+        for (mode in ThemeMode.entries) {
+            FilterChip(selected = draft.themeMode == mode, onClick = { updateProfile(draft.copy(themeMode = mode)) }, label = { Text(stringResource(when (mode) {
+                ThemeMode.System -> R.string.idmx_theme_system
+                ThemeMode.Light -> R.string.idmx_theme_light
+                ThemeMode.Dark -> R.string.idmx_theme_dark
+            })) })
+        }
+        AppearanceSwitch(R.string.idmx_editor_dynamic, draft.dynamicColor) { updateProfile(draft.copy(dynamicColor = it)) }
         AppearanceSwitch(R.string.idmx_amoled, appearance.amoled) { update(appearance.copy(amoled = it)) }
         ColorEditor(R.string.idmx_accent_color, appearance.accentRgb) { update(appearance.copy(accentRgb = it)) }
         ColorEditor(R.string.idmx_outgoing_color, appearance.outgoingRgb) { update(appearance.copy(outgoingRgb = it)) }
@@ -72,6 +121,42 @@ internal fun ChatAppearanceSettings(profile: AppearanceProfile, onChange: (Appea
         })) }
         AppearanceSwitch(R.string.idmx_swipe_reply, appearance.swipeReply) { update(appearance.copy(swipeReply = it)) }
         AppearanceSwitch(R.string.idmx_double_tap, appearance.doubleTapReaction) { update(appearance.copy(doubleTapReaction = it)) }
+        InboxAppearanceSettings(appearance.inbox) { update(appearance.copy(inbox = it)) }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = { onChange(draft) }, enabled = draft != profile) { Text(stringResource(R.string.idmx_apply_draft)) }
+            TextButton(onClick = { encodedDraft = AppearanceDraft(profile).encode() }, enabled = draft != profile) { Text(stringResource(R.string.idmx_discard_draft)) }
+        }
+    }
+}
+
+@Composable
+private fun InboxAppearanceSettings(appearance: InboxAppearance, onChange: (InboxAppearance) -> Unit) {
+    Text(stringResource(R.string.idmx_inbox_appearance), style = MaterialTheme.typography.titleMedium)
+    for (density in InboxDensity.entries) {
+        FilterChip(selected = appearance.density == density, onClick = { onChange(appearance.copy(density = density)) }, label = { Text(stringResource(when (density) {
+            InboxDensity.Compact -> R.string.idmx_inbox_compact
+            InboxDensity.Standard -> R.string.idmx_inbox_standard
+            InboxDensity.Spacious -> R.string.idmx_inbox_spacious
+        })) })
+    }
+    AppearanceSwitch(R.string.idmx_inbox_avatars, appearance.avatars) { onChange(appearance.copy(avatars = it)) }
+    AppearanceSwitch(R.string.idmx_inbox_previews, appearance.previews) { onChange(appearance.copy(previews = it)) }
+    AppearanceSwitch(R.string.idmx_inbox_timestamps, appearance.timestamps) { onChange(appearance.copy(timestamps = it)) }
+    AppearanceSwitch(R.string.idmx_inbox_filter, appearance.filterBar) { onChange(appearance.copy(filterBar = it)) }
+}
+
+@Composable
+private fun InboxAppearancePreview() {
+    val samples = remember { sampleConversations().take(2) }
+    Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surface) {
+        Column {
+            if (LocalChatAppearance.current.inbox.filterBar) {
+                Text(stringResource(R.string.idmx_inbox_filter_preview), modifier = Modifier.padding(12.dp))
+            }
+            samples.forEach { conversation ->
+                ConversationRow(conversation, selected = false, typing = false, typingSenders = emptyList(), onClick = {}, interactive = false)
+            }
+        }
     }
 }
 
@@ -116,6 +201,15 @@ private fun ColorEditor(@StringRes label: Int, rgb: Int?, onChange: (Int?) -> Un
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
         )
+        for (paletteRow in listOf(listOf(0x426ed1, 0x8055c7), listOf(0x25845e, 0xc04569))) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (swatch in paletteRow) {
+                    FilterChip(selected = rgb == swatch, onClick = { onChange(swatch) }, label = { Text(appearanceRgbText(swatch)) }, leadingIcon = {
+                        Surface(modifier = Modifier.size(16.dp), color = rgbColor(swatch), shape = RoundedCornerShape(4.dp)) {}
+                    })
+                }
+            }
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = { parsed?.let { onChange(it) } }, enabled = parsed != null && parsed != rgb) {
                 Text(stringResource(R.string.idmx_color_apply))
