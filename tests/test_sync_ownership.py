@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from test_compatibility import sync, ROOT
+from tests.test_compatibility import sync, ROOT
 
 U = 'app/src/main/java/com/goldrift/instadm/'
 F = 'app/src/main/java/io/github/mikeyphw/instadmx/'

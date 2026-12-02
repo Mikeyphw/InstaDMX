@@ -173,6 +173,11 @@ def plan_ownership(cwd, base, upstream, tag):
     graph_check(cwd)
     verify_upstream_continuity(cwd, base, upstream, upstream, tag)
     prior = json.loads(git(cwd, "show", f"{base}:{PROVENANCE}"))["commit"]
+    return ownership_delta(cwd, base, upstream, prior, tag)
+
+
+def ownership_delta(cwd, base, upstream, prior, tag):
+    """Classify exact changes after the caller has validated provenance."""
     policy, digest = ownership_policy(cwd, base)
     fork = delta(cwd, prior, base)
     incoming = delta(cwd, prior, upstream)
@@ -434,7 +439,7 @@ def release_version(tag):
     return tuple(int(part) for part in tag[1:].split("."))
 
 
-def verify_upstream_continuity(cwd, base, upstream, mirror, tag):
+def recorded_provenance(cwd, base):
     try:
         prior = json.loads(git(cwd, "show", f"{base}:{PROVENANCE}"))
     except (ValueError, SyncError) as exc:
@@ -448,6 +453,12 @@ def verify_upstream_continuity(cwd, base, upstream, mirror, tag):
     if (git(cwd, "cat-file", "-t", previous) != "commit"
             or git(cwd, "rev-parse", previous + "^{tree}") != prior["tree"] or not ancestor(cwd, previous, base)):
         raise SyncError("Committed upstream provenance does not match fork ancestry")
+    return prior
+
+
+def verify_upstream_continuity(cwd, base, upstream, mirror, tag):
+    prior = recorded_provenance(cwd, base)
+    previous = prior["commit"]
     if release_version(tag) < release_version(prior["tag"]):
         raise SyncError("Upstream advertises an older stable release")
     if release_version(tag) == release_version(prior["tag"]) and previous != upstream:
