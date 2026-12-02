@@ -165,3 +165,8 @@ The separate upstream-main workflow reports exact source and conflict evidence; 
 ## M14-HF02: synchronization correctness and security
 
 The shared execution preflight, provenance reconciliation, protected auto-merge readback and ownership audit close G01–G04, G06–G07, G09 and G14 locally. G05 now refuses missing or unverified credentials with structured evidence; the actual secret and hosted synchronization remain owner/host gates. Tests cover custom driver and filter refusal, stale provenance, mismatched merge method, missing credentials, immutable report reservation, interrupted remote operations and experimental build outcome classification. The reviewed experimental build route, deeper Android integration and historical replay remain separate HF03/HF04/M15 work.
+
+
+### M14-HF03 — Reviewed compatibility builds
+
+Exact source-bound, owner-dispatched experimental compatibility route for clean review-required upstream-main candidates. Review fingerprints bind the complete pre-execution review and result tree; stale/partial approvals, conflicts, unsafe modes and protected control changes are refused. No stable provenance or publication authority changes. The same hosted build roster is used; actual reviewed workflow dispatch and device/release acceptance remain separate. Next: M14-HF04 integration refinement, then M15 historical replay and rollback.
