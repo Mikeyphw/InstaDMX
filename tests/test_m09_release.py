@@ -7,8 +7,8 @@ from pathlib import Path
 import unittest
 from unittest.mock import patch
 
-import test_release_foundation as foundation
-from test_release_foundation import VERSION, CODE, SIGNER, release
+from tests import test_release_foundation as foundation
+from tests.test_release_foundation import VERSION, CODE, SIGNER, release
 
 
 class ReleaseEvidenceTests(unittest.TestCase):

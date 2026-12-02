@@ -12,7 +12,7 @@ import unittest
 from unittest.mock import patch
 import zipfile
 
-from test_compatibility import archive, elf
+from tests.test_compatibility import archive, elf
 
 ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location("release_foundation", ROOT / "scripts/instadmx_release.py")

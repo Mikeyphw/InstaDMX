@@ -1,0 +1,152 @@
+name: InstaDMX upstream-main compatibility
+on:
+  schedule:
+    - cron: '43 */6 * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: instadmx-upstream-main-compatibility
+  cancel-in-progress: true
+env:
+  ANDROID_API: "37.0"
+  BUILD_TOOLS: "36.0.0"
+  NDK_VERSION: "30.0.16248370"
+jobs:
+  rehearse:
+    if: github.repository == 'Mikeyphw/InstaDMX' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 70
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Pin and rehearse upstream main
+        id: rehearsal
+        working-directory: ${{ github.workspace }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # Ignore runner-wide filters (e.g. LFS); repository drivers remain refused.
+          GIT_CONFIG_NOSYSTEM: "1"
+          GIT_CONFIG_GLOBAL: /dev/null
+        run: >-
+          python3 -B scripts/instadmx_main_compat.py --hosted
+          --report "$RUNNER_TEMP/instadmx-main-review.json"
+          --candidate "$RUNNER_TEMP/instadmx-main-candidate"
+      - name: Retain exact review before executing candidate code
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: instadmx-main-review
+          path: ${{ runner.temp }}/instadmx-main-review.json
+          if-no-files-found: error
+      - name: Verify upstream ancestry and provenance
+        if: steps.rehearsal.outputs.build == 'true'
+        env:
+          CANDIDATE_SHA: ${{ steps.rehearsal.outputs.candidate }}
+        working-directory: ${{ runner.temp }}/instadmx-main-candidate
+        run: GITHUB_SHA="$CANDIDATE_SHA" python3 -B scripts/instadmx_compat.py source --ci
+      - name: Fork regressions
+        if: steps.rehearsal.outputs.build == 'true'
+        working-directory: ${{ runner.temp }}/instadmx-main-candidate
+        run: python3 -B -m unittest discover -s tests -v
+      - name: Set up JDK 25
+        if: steps.rehearsal.outputs.build == 'true'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+      - name: Set up Go
+        if: steps.rehearsal.outputs.build == 'true'
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: ${{ runner.temp }}/instadmx-main-candidate/go-core/go.mod
+          cache: false
+
+      - name: Go checks
+        if: steps.rehearsal.outputs.build == 'true'
+        working-directory: ${{ runner.temp }}/instadmx-main-candidate/go-core
+        run: |
+          go build ./...
+          go vet ./...
+          go test ./...
+
+      - name: Set up Android SDK
+        if: steps.rehearsal.outputs.build == 'true'
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+
+      - name: Install Android packages
+        if: steps.rehearsal.outputs.build == 'true'
+        working-directory: ${{ runner.temp }}/instadmx-main-candidate
+        run: |
+          sdk_root="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          if [[ -z "$sdk_root" ]]; then
+            echo "::error::ANDROID_HOME is not set"
+            exit 1
+          fi
+          export ANDROID_HOME="$sdk_root" ANDROID_SDK_ROOT="$sdk_root"
+          echo "ANDROID_HOME=$sdk_root" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$sdk_root" >> "$GITHUB_ENV"
+          yes | sdkmanager --licenses >/dev/null
+          sdkmanager \
+            "platform-tools" \
+            "platforms;android-${ANDROID_API}" \
+            "build-tools;${BUILD_TOOLS}" \
+            "ndk;${NDK_VERSION}"
+          echo "ANDROID_NDK_HOME=${sdk_root}/ndk/${NDK_VERSION}" >> "$GITHUB_ENV"
+          echo "${sdk_root}/build-tools/${BUILD_TOOLS}" >> "$GITHUB_PATH"
+          test -x "${sdk_root}/ndk/${NDK_VERSION}/toolchains/llvm/prebuilt/linux-x86_64/bin/clang"
+
+      - name: Set up Gradle
+        if: steps.rehearsal.outputs.build == 'true'
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-disabled: true
+
+      - name: Install gomobile
+        if: steps.rehearsal.outputs.build == 'true'
+        working-directory: ${{ runner.temp }}/instadmx-main-candidate/go-core
+        run: |
+          go mod download
+          xmobile="$(go list -m -f '{{.Version}}' golang.org/x/mobile)"
+          go install "golang.org/x/mobile/cmd/gomobile@${xmobile}"
+          go install "golang.org/x/mobile/cmd/gobind@${xmobile}"
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
+      - name: Generate Android bridge
+        if: steps.rehearsal.outputs.build == 'true'
+        working-directory: ${{ runner.temp }}/instadmx-main-candidate
+        run: ./scripts/build-android-aar.sh
+      - name: Verify generated bridge before Android compilation
+        if: steps.rehearsal.outputs.build == 'true'
+        env:
+          CANDIDATE_SHA: ${{ steps.rehearsal.outputs.candidate }}
+        working-directory: ${{ runner.temp }}/instadmx-main-candidate
+        run: GITHUB_SHA="$CANDIDATE_SHA" python3 -B scripts/instadmx_compat.py bridge --receipt "$RUNNER_TEMP/instadmx-bridge.json"
+      - name: Android unit tests and isolated build variants
+        if: steps.rehearsal.outputs.build == 'true'
+        working-directory: ${{ runner.temp }}/instadmx-main-candidate
+        run: ./gradlew :app:testDebugUnitTest :app:assembleDebug :app:assembleDev :app:assembleDemo :app:assembleDebugAndroidTest
+      - name: Verify built APK identities, ABIs, signatures and demo isolation
+        if: steps.rehearsal.outputs.build == 'true'
+        env:
+          CANDIDATE_SHA: ${{ steps.rehearsal.outputs.candidate }}
+        working-directory: ${{ runner.temp }}/instadmx-main-candidate
+        run: >-
+          GITHUB_SHA="$CANDIDATE_SHA" python3 -B scripts/instadmx_compat.py build --build-tools "$ANDROID_HOME/build-tools/$BUILD_TOOLS"
+          --receipt "$RUNNER_TEMP/instadmx-bridge.json" --report "$RUNNER_TEMP/instadmx-ci-report.json"
+      - name: Retain experimental build evidence only
+        if: always() && steps.rehearsal.outputs.build == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: instadmx-main-experimental-ci
+          path: |
+            ${{ runner.temp }}/instadmx-bridge.json
+            ${{ runner.temp }}/instadmx-ci-report.json
+            ${{ runner.temp }}/instadmx-main-candidate/app/build/test-results/testDebugUnitTest/TEST-*.xml
+          if-no-files-found: warn

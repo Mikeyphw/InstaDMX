@@ -1,0 +1,151 @@
+"""M14 exercises real Git histories and the hosted no-publication boundary."""
+import json
+import os
+import subprocess
+import sys
+import unittest
+from unittest.mock import patch
+
+from tests import test_sync_ownership as ownership
+from tests.test_sync_ownership import SAFE, SHARED
+from tests.test_compatibility import ROOT
+sys.path.insert(0, str(ROOT / 'scripts'))
+import instadmx_main_compat as main
+
+
+class MainCompatibilityTests(unittest.TestCase):
+    def setUp(self):
+        self.fixture = ownership.OwnershipTests()
+        self.fixture.setUp()
+        self.addCleanup(self.fixture.doCleanups)
+        self.repo = self.fixture.repo
+        self.base = self.fixture.base
+        self.prior = self.fixture.prior
+        self.git = self.fixture.git
+        self.incoming = self.fixture.incoming
+        self.write = self.fixture.write
+        self.commit = self.fixture.commit
+
+    def snapshot(self):
+        return (self.git('show-ref'), self.git('rev-parse', 'HEAD'),
+                self.git('status', '--porcelain'),
+                (self.repo / main.sync.PROVENANCE).read_bytes(),
+                self.git('ls-files', '--stage'))
+
+    def rehearsal(self, head):
+        before = self.snapshot()
+        report = main.rehearse(self.repo, self.base, head)
+        self.assertEqual(before, self.snapshot())
+        self.assertFalse(report['publication_authorized'])
+        return report
+
+    def test_clean_main_candidate_preserves_stable_provenance(self):
+        head = self.incoming({SAFE: 'upstream improvement\n'})
+        report = self.rehearsal(head)
+        self.assertEqual(report['status'], 'BUILD_ELIGIBLE')
+        self.assertEqual(report['stable_tag'], 'v1.16.0')
+        self.assertNotIn('tag', report)
+        self.assertEqual(report['stable_provenance']['commit'], self.prior)
+        self.assertEqual(self.git('show', report['tree']+':'+SAFE), 'upstream improvement')
+        before = self.snapshot()
+        dest = self.fixture.root / 'candidate'
+        main.prepare_candidate(self.repo, report, dest)
+        self.assertEqual(before, self.snapshot())
+        self.assertEqual(self.git('show', '-s', '--format=%P', report['candidate']).split(), [self.base, head])
+        self.assertEqual((dest/main.sync.PROVENANCE).read_bytes(), (self.repo/main.sync.PROVENANCE).read_bytes())
+        self.assertTrue(report['build_eligible'])
+        self.git('worktree', 'remove', str(dest))
+
+    def test_clean_sensitive_change_is_not_built(self):
+        report = self.rehearsal(self.incoming({SHARED:'modified shared\n'}))
+        self.assertEqual(report['status'], 'CLEAN_REVIEW_REQUIRED')
+        self.assertFalse(report['build_eligible'])
+        with self.assertRaises(main.sync.SyncError):
+            main.prepare_candidate(self.repo, report, self.fixture.root/'blocked')
+
+    def test_conflict_stage_objects_retained_without_checkout(self):
+        self.write(SAFE, 'fork change\n')
+        self.base = self.commit('fork modification')
+        head = self.incoming({SAFE:'different upstream\n'})
+        r = self.rehearsal(head)
+        self.assertEqual(r['status'], 'CONFLICT_REVIEW_REQUIRED')
+        self.assertIsNone(r['tree'])
+        self.assertEqual(r['conflicts'][0]['path'], SAFE)
+        self.assertEqual(set(r['conflicts'][0]['stages']), {'1','2','3'})
+        for stage, commit in (('1',self.prior),('2',self.base),('3',head)):
+            self.assertEqual(r['conflicts'][0]['stages'][stage]['blob'],self.git('rev-parse',commit+':'+SAFE))
+
+    def test_unsafe_git_metadata_never_reaches_merge_tree(self):
+        head = self.incoming({'.gitattributes':'* merge=evil\n'})
+        with patch.object(main,'merge_tree',side_effect=AssertionError('must not execute')):
+            self.assertEqual(self.rehearsal(head)['status'],'UNSAFE_REVIEW_REQUIRED')
+
+    def test_already_integrated_and_dirty_or_rewritten_refusals(self):
+        self.assertEqual(self.rehearsal(self.prior)['status'],'ALREADY_INTEGRATED')
+        self.write('dirty.txt','not committed')
+        with self.assertRaisesRegex(main.sync.SyncError,'clean base'):
+            main.rehearse(self.repo,self.base,self.prior)
+        (self.repo/'dirty.txt').unlink()
+        self.git('checkout','--orphan','rewritten')
+        self.git('rm','-rf','.')
+        self.write('new','no ancestry')
+        head=self.commit('unrelated')
+        self.git('checkout','main')
+        with self.assertRaisesRegex(main.sync.SyncError,'rewrote stable'):
+            main.rehearse(self.repo,self.base,head)
+
+    def test_custom_driver_refused(self):
+        head=self.incoming({SAFE:'new\n'})
+        self.git('config','merge.evil.driver','false')
+        with self.assertRaisesRegex(main.sync.SyncError,'drivers refused'):
+            main.rehearse(self.repo,self.base,head)
+
+    def test_local_cli_reports_review_nonzero_and_refuses_overwrite(self):
+        head=self.incoming({SHARED:'new\n'})
+        report=self.fixture.root/'report.json'
+        args=[sys.executable,'-B',str(ROOT/'scripts/instadmx_main_compat.py'),'--repo',str(self.repo),'--base',self.base,'--upstream',head,'--report',str(report)]
+        p=subprocess.run(args,capture_output=True,text=True)
+        self.assertEqual(p.returncode,3,p.stderr)
+        raw=report.read_bytes()
+        self.assertEqual(json.loads(raw)['status'],'CLEAN_REVIEW_REQUIRED')
+        self.assertEqual(subprocess.run(args,capture_output=True).returncode,2)
+        self.assertEqual(raw,report.read_bytes())
+
+    def test_hosted_credentials_and_ref_moves_refused(self):
+        head=self.incoming({SAFE:'new\n'})
+        env={'GITHUB_REPOSITORY':main.sync.REPO,'GITHUB_REF':main.sync.MAIN_REF,'GITHUB_SHA':self.base,'GH_TOKEN':'read-fixture'}
+        ids=[json.dumps({'id':main.sync.FORK_ID,'parent':{'id':main.sync.UPSTREAM_ID},'default_branch':'main'}),json.dumps({'id':main.sync.UPSTREAM_ID,'default_branch':'main'})]
+        with patch.dict(os.environ,env,clear=True),patch.object(main.sync,'gh',side_effect=ids),patch.object(main.sync,'verify_origin'),patch.object(main,'remote_commit',side_effect=[self.base,head,'f'*40]),patch.object(main.sync,'git',wraps=main.sync.git) as g:
+            # Substitute only remote transport; all local Git reads are real.
+            def run(cwd,*args):
+                if args[:2]==('ls-remote','--get-url'):return main.UPSTREAM_URL
+                if args[0]=='fetch':return ''
+                return self.git(*args)
+            g.side_effect=run
+            with self.assertRaisesRegex(main.sync.SyncError,'moved during fetch'):
+                main.hosted_pins(self.repo)
+            self.assertTrue(any('--no-write-fetch-head' in c.args for c in g.call_args_list))
+        with patch.dict(os.environ,dict(env,INSTADMX_MIRROR_TOKEN='write'),clear=True):
+            with self.assertRaisesRegex(main.sync.SyncError,'Mirror credential'):
+                main.hosted_pins(self.repo)
+
+    def test_altered_eligible_report_refused(self):
+        report=self.rehearsal(self.incoming({SAFE:'new\n'}))
+        report['tree']=self.git('rev-parse',self.base+'^{tree}')
+        with self.assertRaisesRegex(main.sync.SyncError,'report changed'):
+            main.prepare_candidate(self.repo,report,self.fixture.root/'forged')
+        self.assertFalse((self.fixture.root/'forged').exists())
+
+    def test_workflow_read_only_and_full_candidate_roster(self):
+        workflow=(ROOT/'.github/workflows/instadmx-main-compat.yml').read_text()
+        self.assertIn('contents: read',workflow)
+        for prohibited in ('contents: write','pull-requests: write','secrets.','gh pr','git push','actions/cache','upload-artifact@v4\n        with:\n          name: instadmx-debug'):
+            self.assertNotIn(prohibited,workflow)
+        self.assertIn('persist-credentials: false',workflow)
+        self.assertIn('GIT_CONFIG_NOSYSTEM: "1"',workflow)
+        self.assertIn('GIT_CONFIG_GLOBAL: /dev/null',workflow)
+        self.assertIn('workflow_dispatch:',workflow)
+        self.assertIn('schedule:',workflow)
+        for required in ('go build ./...','go vet ./...','go test ./...','unittest discover -s tests','testDebugUnitTest','assembleDebugAndroidTest','instadmx_compat.py build'):
+            self.assertIn(required,workflow)
+        self.assertIn("steps.rehearsal.outputs.build == 'true'",workflow)
