@@ -148,6 +148,10 @@ The fork settings screen boundary is now a typed, revision-bound `ForkSettingsPo
 
 | Next | Scope |
 | --- | --- |
-| M13 | Ownership-aware synchronization and reviewed conflict handling |
+| M13 | Implemented: ownership-aware synchronization and reviewed conflict handling |
 | M14 | Continuous compatibility against upstream main |
 | M15 | Historical replay and rollback qualification |
+
+## M13: intelligent synchronization
+
+A base-bound ownership manifest and Git delta planner now distinguish fork, integration, protected, upstream and unknown paths. Clean overlaps and unsafe candidate changes fail closed; conflicts produce stage-blob evidence and the worktree is restored. Automatic publication admits only exact upstream-only postimages plus provenance, with strict protected CI and merge commits. Both synchronization workflows retain review evidence; the local read-only reviewed-merge inspection route preserves explicit owner approval and native delivery boundaries. See [M13 policy](../instadmx-fork.md#m13-ownership-aware-upstream-synchronization). Hosted synchronization rehearsal and M14 upstream-main compatibility remain separate gates.

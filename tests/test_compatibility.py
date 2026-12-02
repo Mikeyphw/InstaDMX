@@ -358,6 +358,9 @@ class SyncRehearsalTests(unittest.TestCase):
         provenance = self.fork / sync.PROVENANCE
         provenance.parent.mkdir(parents=True)
         self.commit(self.fork, sync.PROVENANCE, json.dumps({"repository": sync.UPSTREAM, "tag": "v1.15.0", "commit": baseline, "tree": baseline_tree}))
+        fixture_policy = json.loads((ROOT / sync.OWNERSHIP).read_text())
+        fixture_policy["upstream_paths"] = ["shared.txt", "upstream.txt"]
+        self.commit(self.fork, sync.OWNERSHIP, json.dumps(fixture_policy, sort_keys=True))
         self.base = self.commit(self.fork, "fork.txt", "fork")
         self.real_git(self.fork, "push", "origin", "main")
         self.upstream_commit = self.commit(self.upstream, "upstream.txt", "upstream")
@@ -399,11 +402,13 @@ class SyncRehearsalTests(unittest.TestCase):
     def gh(self, cwd, *args):
         self.calls.append(args)
         if args == ("api", f"repos/{sync.REPO}"):
-            return json.dumps({"id": 1478219820, "parent": {"id": 1436202900}, "default_branch": "main", "allow_auto_merge": True})
+            return json.dumps({"id": 1478219820, "parent": {"id": 1436202900}, "default_branch": "main", "allow_auto_merge": True, "allow_merge_commit": True})
         if args == ("api", f"repos/{sync.UPSTREAM}/releases/latest"):
             return json.dumps({"tag_name": "v1.16.0", "draft": False, "prerelease": False})
         if args[0] == "api" and args[1].endswith("required_status_checks"):
             return json.dumps({"strict": True, "contexts": ["InstaDMX required CI"]})
+        if args[0] == "api" and args[1].endswith("enforce_admins"):
+            return json.dumps({"enabled": True})
         if args == ("api", f"repos/{sync.REPO}/pulls/17"):
             head = self.prs[0]["headRefOid"]
             branch = self.pr_branch
@@ -455,6 +460,51 @@ class SyncRehearsalTests(unittest.TestCase):
         self.assertEqual(self.refs(), before)
         self.assertFalse(any(args[0] == "push" for args in self.git_calls))
         self.assertFalse(any(args[0] == "pr" for args in self.calls))
+        self.assert_pristine()
+
+    def test_readonly_noop_writes_identity_bound_report(self):
+        # Move the local stable release back to the exact recorded provenance.
+        prior = json.loads((self.fork / sync.PROVENANCE).read_text())["commit"]
+        self.real_git(self.upstream, "tag", "-f", "v1.16.0", prior)
+        path = self.root / "review.json"
+        before = self.refs()
+        with contextlib.redirect_stdout(io.StringIO()) as output:
+            sync.synchronize(self.fork, check_only=True, report_path=path)
+        row = json.loads(path.read_text())
+        self.assertEqual(json.loads(output.getvalue()), row)
+        self.assertEqual(row["status"], "ALREADY_SYNCHRONIZED")
+        self.assertEqual(row["tree"], row["base_tree"])
+        self.assertEqual(self.refs(), before)
+        self.assert_pristine()
+
+    def test_clean_unknown_path_never_publishes_candidate(self):
+        self.upstream_commit = self.commit(self.upstream, "unknown-new-file.txt", "unknown")
+        self.real_git(self.upstream, "tag", "-f", "v1.16.0")
+        path = self.root / "review.json"
+        with contextlib.redirect_stdout(io.StringIO()):
+            with self.assertRaisesRegex(sync.SyncError, "owner review"):
+                sync.synchronize(self.fork, report_path=path)
+        row = json.loads(path.read_text())
+        self.assertEqual(row["status"], "REVIEW_REQUIRED")
+        self.assertTrue(row["tree"])
+        self.assertFalse(row["conflicts"])
+        self.assertEqual([(ref, mirror) for _, ref, mirror in self.pushes], [(sync.MIRROR_REF, True)])
+        self.assertFalse(any(args[0] == "pr" for args in self.calls))
+        self.assert_pristine()
+
+    def test_unsafe_git_metadata_is_classified_without_candidate_worktree(self):
+        self.upstream_commit = self.commit(self.upstream, ".gitattributes", "*.txt merge=ours")
+        self.real_git(self.upstream, "tag", "-f", "v1.16.0")
+        path = self.root / "review.json"
+        before = self.refs()
+        with contextlib.redirect_stdout(io.StringIO()):
+            sync.synchronize(self.fork, check_only=True, report_path=path)
+        row = json.loads(path.read_text())
+        self.assertEqual(row["status"], "REVIEW_REQUIRED")
+        self.assertTrue(row["unsafe_checkout"])
+        self.assertIsNone(row["tree"])
+        self.assertFalse(any(args[:2] == ("worktree", "add") for args in self.git_calls))
+        self.assertEqual(self.refs(), before)
         self.assert_pristine()
 
     def test_unsafe_push_destination_refused_before_any_write(self):
