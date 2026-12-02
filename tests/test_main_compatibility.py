@@ -1,6 +1,8 @@
 """M14 exercises real Git histories and the hosted no-publication boundary."""
 import json
 import os
+from pathlib import Path
+import tempfile
 import subprocess
 import sys
 import unittest
@@ -15,6 +17,17 @@ import instadmx_main_compat as main
 
 class MainCompatibilityTests(unittest.TestCase):
     def setUp(self):
+        # These synthetic histories must not inherit Git filters, aliases,
+        # config includes or repository redirections from the host/CI runner.
+        # Keep this isolation test-local: production still refuses custom
+        # drivers and filters, including those configured in the fixture repo.
+        env = {key: value for key, value in os.environ.items()
+               if not key.startswith('GIT_')}
+        env.update(GIT_CONFIG_NOSYSTEM='1', GIT_CONFIG_GLOBAL=os.devnull,
+                   GIT_NO_REPLACE_OBJECTS='1', GIT_TERMINAL_PROMPT='0')
+        isolation = patch.dict(os.environ, env, clear=True)
+        isolation.start()
+        self.addCleanup(isolation.stop)
         self.fixture = ownership.OwnershipTests()
         self.fixture.setUp()
         self.addCleanup(self.fixture.doCleanups)
@@ -99,6 +112,51 @@ class MainCompatibilityTests(unittest.TestCase):
         self.git('config','merge.evil.driver','false')
         with self.assertRaisesRegex(main.sync.SyncError,'drivers refused'):
             main.rehearse(self.repo,self.base,head)
+
+    def test_local_checkout_filters_refused(self):
+        head = self.incoming({SAFE: 'new\n'})
+        for setting in ('clean', 'smudge', 'process'):
+            with self.subTest(setting=setting):
+                key = 'filter.fixture.' + setting
+                self.git('config', key, 'false')
+                try:
+                    with patch.object(main, 'merge_tree', side_effect=AssertionError('must not execute')):
+                        with self.assertRaisesRegex(main.sync.SyncError, 'drivers refused'):
+                            main.rehearse(self.repo, self.base, head)
+                finally:
+                    self.git('config', '--unset', key)
+
+    def test_hosted_inherited_git_config_isolated_in_fixture(self):
+        # Reproduce the actual hosted failure with Git LFS-style config, plus
+        # command-scope config inherited through GIT_CONFIG_COUNT. Run a real
+        # child test, so fixture isolation must reach subprocess Git and CLI.
+        with tempfile.TemporaryDirectory() as directory:
+            config = Path(directory) / 'gitconfig'
+            config.write_text('[filter "lfs"]\n'
+                              '\tclean = git-lfs clean -- %f\n'
+                              '\tsmudge = git-lfs smudge -- %f\n'
+                              '\tprocess = git-lfs filter-process\n'
+                              '\trequired = true\n')
+            env = dict(os.environ, GIT_CONFIG_GLOBAL=str(config),
+                       GIT_CONFIG_COUNT='1', GIT_CONFIG_KEY_0='merge.fixture.driver',
+                       GIT_CONFIG_VALUE_0='false')
+            observed = subprocess.run(['git', 'config', '--get-regexp',
+                                       r'^(merge\..*\.driver|filter\..*\.(smudge|clean|process))$'],
+                                      cwd=self.repo, env=env, capture_output=True,
+                                      text=True, check=True)
+            self.assertIn('filter.lfs.process', observed.stdout)
+            self.assertIn('merge.fixture.driver', observed.stdout)
+            before = config.read_bytes()
+            cases = ('test_clean_main_candidate_preserves_stable_provenance',
+                     'test_local_cli_reports_review_nonzero_and_refuses_overwrite',
+                     'test_custom_driver_refused', 'test_local_checkout_filters_refused')
+            child = subprocess.run([sys.executable, '-B', '-m', 'unittest',
+                                    *('tests.test_main_compatibility.MainCompatibilityTests.' + case
+                                      for case in cases)], cwd=ROOT, env=env,
+                                   capture_output=True, text=True, timeout=60)
+            self.assertEqual(child.returncode, 0, child.stdout + child.stderr)
+            self.assertIn('Ran 4 tests', child.stderr)
+            self.assertEqual(config.read_bytes(), before)
 
     def test_local_cli_reports_review_nonzero_and_refuses_overwrite(self):
         head=self.incoming({SHARED:'new\n'})
