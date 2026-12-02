@@ -6,6 +6,7 @@ read-only hosted runner. Local rehearsal writes Git objects, never refs,
 index, checkout contents, or upstream provenance.
 """
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -16,6 +17,65 @@ import instadmx_sync as sync
 
 UPSTREAM_URL = f"https://github.com/{sync.UPSTREAM}.git"
 SCHEMA = "instadmx.main-compatibility.v1"
+REVIEW_FIELDS = ("base", "upstream", "tree", "fingerprint")
+REVIEW_OWNER = "Mikeyphw"
+# Never execute a reviewed replacement for the evidence/control plane itself.
+REVIEW_CONTROL_PATHS = {sync.PROVENANCE, sync.OWNERSHIP,
+                        "scripts/instadmx_main_compat.py", "scripts/instadmx_sync.py",
+                        "scripts/instadmx_compat.py", "scripts/instadmx_release.py"}
+
+
+def digest_report(report):
+    return hashlib.sha256(json.dumps(report, sort_keys=True, separators=(",", ":"),
+                                     ensure_ascii=True).encode("ascii")).hexdigest()
+
+
+def review_binding(report):
+    blockers = []
+    if report["stable_provenance_changed"]:
+        blockers.append("STABLE_PROVENANCE_CHANGED")
+    if report["missing_expected_paths"]:
+        blockers.append("MISSING_EXPECTED_POSTIMAGE")
+    for change in report["result_changes"]:
+        path = change["path"]
+        if (path in REVIEW_CONTROL_PATHS or path.startswith((".github/", "config/instadmx-assets/"))):
+            blockers.append("CONTROL_PATH:" + path)
+        if (change["old_mode"] not in ("000000", "100644") or
+                change["new_mode"] not in ("000000", "100644") or
+                change["status"] == "T" or path.rsplit("/", 1)[-1] in (".gitattributes", ".gitmodules")):
+            blockers.append("UNSAFE_POSTIMAGE:" + path)
+    binding = {"base": report["base"], "upstream": report["upstream"], "tree": report["tree"],
+               "eligible": not blockers, "blockers": sorted(set(blockers))}
+    # Hash the entire deterministic review, including policy and exact path deltas.
+    binding["fingerprint"] = digest_report(dict(report, review_binding=binding))
+    return binding
+
+
+def review_request(env):
+    fields = {key: env.get("REVIEW_" + key.upper(), "") for key in REVIEW_FIELDS}
+    if not any(fields.values()):
+        return None
+    if (env.get("GITHUB_EVENT_NAME") != "workflow_dispatch" or
+            env.get("GITHUB_ACTOR") != REVIEW_OWNER or env.get("GITHUB_TRIGGERING_ACTOR") != REVIEW_OWNER or
+            env.get("GITHUB_REPOSITORY") != sync.REPO or env.get("GITHUB_REF") != sync.MAIN_REF):
+        raise sync.SyncError("Reviewed builds require owner manual dispatch on fork main", status="REVIEW_APPROVAL_REFUSED")
+    if (not all(sync.SHA.fullmatch(fields[key]) for key in REVIEW_FIELDS[:-1]) or
+            not re.fullmatch(r"[0-9a-f]{64}", fields["fingerprint"])):
+        raise sync.SyncError("Incomplete or invalid review binding", status="REVIEW_APPROVAL_REFUSED")
+    return dict(fields, actor=REVIEW_OWNER, scope="experimental-build-only")
+
+
+def approve_review(report, approval):
+    binding = report.get("review_binding", {})
+    if (report.get("status") != "CLEAN_REVIEW_REQUIRED" or report.get("unsafe_checkout") is not False or
+            report.get("conflicts") != [] or report.get("stable_provenance_changed") is not False or
+            binding.get("eligible") is not True or binding.get("blockers") != [] or
+            approval != dict({key: binding.get(key) for key in REVIEW_FIELDS},
+                             actor=REVIEW_OWNER, scope="experimental-build-only")):
+        raise sync.SyncError("Review binding differs or candidate is ineligible", status="REVIEW_APPROVAL_REFUSED")
+    return dict(report, status="BUILD_ELIGIBLE", build_eligible=True, review_required=False,
+                review_approval=dict(approval), review_required_before_approval=True)
+
 
 
 def require(ok, reason):
@@ -101,6 +161,8 @@ def rehearse(cwd, base, upstream):
         report["stable_provenance_changed"] = False
     report["build_eligible"] = not report["review_required"]
     report["status"] = "BUILD_ELIGIBLE" if report["build_eligible"] else "CLEAN_REVIEW_REQUIRED"
+    if report["review_required"]:
+        report["review_binding"] = review_binding(report)
     return report
 
 
@@ -136,6 +198,8 @@ def prepare_candidate(cwd, report, destination):
     require(report["build_eligible"] and report["status"] == "BUILD_ELIGIBLE" and not report["publication_authorized"], "Candidate build not eligible")
     base, upstream, tree = (report[k] for k in ("base", "upstream", "tree"))
     observed = rehearse(cwd, base, upstream)
+    if "review_approval" in report:
+        observed = approve_review(observed, report["review_approval"])
     require(observed == report, "Candidate report changed before checkout")
     destination = destination.absolute()
     require(not destination.exists() and not destination.is_symlink() and destination.parent.is_dir() and not any(p.is_symlink() for p in destination.parents) and not destination.is_relative_to(cwd.resolve()), "Unsafe candidate destination")
@@ -196,6 +260,15 @@ def build_outcome(report, candidate, rehearsal, steps):
     if (rehearsal != "success" or not isinstance(candidate, str) or not sync.SHA.fullmatch(candidate)
             or candidate != report.get("candidate") or not all(name in result for name in ("base", "upstream", "tree"))):
         return result
+    if "review_binding" in report or "review_approval" in report:
+        binding, approval = report.get("review_binding", {}), report.get("review_approval")
+        if (not isinstance(binding, dict) or binding.get("eligible") is not True or binding.get("blockers") != [] or
+                report.get("review_required_before_approval") is not True or
+                approval != dict({key: binding.get(key) for key in REVIEW_FIELDS}, actor=REVIEW_OWNER, scope="experimental-build-only") or
+                not isinstance(binding.get("fingerprint"), str) or not re.fullmatch(r"[0-9a-f]{64}", binding["fingerprint"]) or
+                any(binding.get(key) != report[key] for key in REVIEW_FIELDS[:-1])):
+            return result
+        result["review_approval"] = approval
     result["candidate"] = candidate
     for name, kind in BUILD_STEPS:
         outcome = result["steps"][name]
@@ -211,7 +284,13 @@ def build_outcome(report, candidate, rehearsal, steps):
 
 def record_build_outcome(report_path, destination):
     try:
-        report = json.loads(report_path.read_text(encoding="utf-8"))
+        raw = report_path.read_bytes()
+        report = json.loads(raw)
+        expected = os.environ.get("REHEARSAL_REPORT_SHA256", "")
+        # Candidate execution may alter the local receipt. Bind the final
+        # outcome to the exact pre-execution receipt, not candidate-written data.
+        if (expected or (isinstance(report, dict) and report.get("build_eligible") is True)) and hashlib.sha256(raw).hexdigest() != expected:
+            report = None
     except (OSError, ValueError):
         report = None
     observed = build_outcome(report, os.environ.get("CANDIDATE_SHA", ""),
@@ -252,18 +331,30 @@ def main():
             observed = rehearse(root, base, upstream)
             report.update(observed)
             if args.hosted:
+                receipt.stage("review_approval")
+                approval = review_request(os.environ)
+                if approval is not None:
+                    observed = approve_review(observed, approval)
+                    report.update(observed)
+            if args.hosted:
                 require(remote_commit(root, sync.UPSTREAM) == upstream and remote_commit(root, sync.REPO) == base, "Source moved during rehearsal")
             if args.candidate is not None and report["build_eligible"]:
                 receipt.stage("candidate_checkout")
                 # Rehearsal equality binds only the immutable source report, not receipt lifecycle fields.
                 prepare_candidate(root, observed, args.candidate)
                 report.update(observed)
-            if args.hosted and os.environ.get("GITHUB_OUTPUT"):
+            if args.hosted:
                 receipt.stage("build_dispatch")
-                with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as stream:
-                    stream.write("build=" + ("true" if report["candidate"] else "false") + "\n")
-                    stream.write("candidate=" + (report["candidate"] or "") + "\n")
-            return 0 if report["status"] in ("BUILD_ELIGIBLE", "ALREADY_INTEGRATED") else 3
+        # The final complete receipt is committed before dispatching candidate
+        # execution; its digest is carried as a workflow step output.
+        if args.hosted and os.environ.get("GITHUB_OUTPUT"):
+            raw = args.report.read_bytes()
+            require(raw == receipt.payload(), "Final rehearsal receipt differs")
+            with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as stream:
+                stream.write("build=" + ("true" if report["candidate"] else "false") + "\n")
+                stream.write("candidate=" + (report["candidate"] or "") + "\n")
+                stream.write("report_sha256=" + hashlib.sha256(raw).hexdigest() + "\n")
+        return 0 if report["status"] in ("BUILD_ELIGIBLE", "ALREADY_INTEGRATED") else 3
     except sync.FAILURES as exc:
         print("Main compatibility refused: " + type(exc).__name__, file=sys.stderr)
         return 2

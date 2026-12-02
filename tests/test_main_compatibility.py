@@ -1,5 +1,6 @@
 """M14 exercises real Git histories and the hosted no-publication boundary."""
 import json
+import hashlib
 import os
 from pathlib import Path
 import tempfile
@@ -75,6 +76,131 @@ class MainCompatibilityTests(unittest.TestCase):
         self.assertFalse(report['build_eligible'])
         with self.assertRaises(main.sync.SyncError):
             main.prepare_candidate(self.repo, report, self.fixture.root/'blocked')
+
+    def owner_env(self, report):
+        return dict(GITHUB_EVENT_NAME='workflow_dispatch', GITHUB_ACTOR=main.REVIEW_OWNER,
+                    GITHUB_TRIGGERING_ACTOR=main.REVIEW_OWNER, GITHUB_REPOSITORY=main.sync.REPO,
+                    GITHUB_REF=main.sync.MAIN_REF,
+                    **{'REVIEW_'+key.upper(): report['review_binding'][key] for key in main.REVIEW_FIELDS})
+
+    def test_reviewed_clean_candidate_binds_exact_tree_and_preserves_checkout(self):
+        head = self.incoming({SHARED:'reviewed shared change\n', SAFE:'upstream change\n'})
+        original = self.rehearsal(head)
+        self.assertEqual(original['status'], 'CLEAN_REVIEW_REQUIRED')
+        binding = original['review_binding']
+        self.assertTrue(binding['eligible'])
+        self.assertEqual(binding['fingerprint'], main.rehearse(self.repo,self.base,head)['review_binding']['fingerprint'])
+        expected = dict(binding); fingerprint = expected.pop('fingerprint')
+        self.assertEqual(main.digest_report(dict(original, review_binding=expected)), fingerprint)
+        approval = main.review_request(self.owner_env(original))
+        reviewed = main.approve_review(original, approval)
+        self.assertFalse(original['build_eligible'])
+        self.assertTrue(reviewed['build_eligible'])
+        self.assertEqual(reviewed['review_approval']['scope'], 'experimental-build-only')
+        before = self.snapshot()
+        dest = self.fixture.root/'approved'
+        main.prepare_candidate(self.repo, reviewed, dest)
+        self.assertEqual(before,self.snapshot())
+        self.assertEqual(self.git('show','-s','--format=%P',reviewed['candidate']).split(),[self.base,head])
+        self.assertEqual(self.git('rev-parse',reviewed['candidate']+'^{tree}'),binding['tree'])
+        self.assertEqual((dest/SHARED).read_text(),'reviewed shared change\n')
+        self.assertEqual((dest/main.sync.PROVENANCE).read_bytes(),(self.repo/main.sync.PROVENANCE).read_bytes())
+        self.assertFalse(reviewed['publication_authorized'])
+        self.git('worktree','remove',str(dest))
+
+    def test_review_requires_owner_manual_dispatch_and_complete_inputs(self):
+        report = self.rehearsal(self.incoming({SHARED:'review me\n'}))
+        good = self.owner_env(report)
+        self.assertIsNone(main.review_request({}))
+        for changes in ({'GITHUB_EVENT_NAME':'schedule'}, {'GITHUB_EVENT_NAME':'push'},
+                        {'GITHUB_ACTOR':'someone-else'}, {'GITHUB_TRIGGERING_ACTOR':'someone-else'},
+                        {'GITHUB_REPOSITORY':'elsewhere/fork'}, {'GITHUB_REF':'refs/heads/feature'},
+                        {'REVIEW_TREE':''}, {'REVIEW_BASE':'main'}, {'REVIEW_FINGERPRINT':'$(false)'}):
+            with self.subTest(changes=changes), self.assertRaises(main.sync.SyncError) as exc:
+                main.review_request(dict(good, **changes))
+            self.assertEqual(exc.exception.status,'REVIEW_APPROVAL_REFUSED')
+
+    def test_stale_or_forged_approval_cannot_prepare_candidate(self):
+        report = self.rehearsal(self.incoming({SHARED:'new\n'}))
+        approval = main.review_request(self.owner_env(report))
+        for key in main.REVIEW_FIELDS:
+            with self.subTest(key=key), self.assertRaises(main.sync.SyncError):
+                main.approve_review(report,dict(approval,**{key:'f'*(64 if key=='fingerprint' else 40)}))
+        altered = main.approve_review(report,approval)
+        altered['policy_sha256'] = 'e'*64
+        dest = self.fixture.root/'forged-approved'
+        with self.assertRaises(main.sync.SyncError):
+            main.prepare_candidate(self.repo,altered,dest)
+        self.assertFalse(dest.exists())
+        newer = self.incoming({SHARED:'changed after approval\n'})
+        before = self.snapshot()
+        with self.assertRaises(main.sync.SyncError):
+            main.approve_review(main.rehearse(self.repo,self.base,newer),approval)
+        self.assertEqual(before,self.snapshot())
+
+    def test_review_cannot_override_provenance_or_control_changes(self):
+        for path, value in ((main.sync.PROVENANCE,'{}\n'),
+                            (main.sync.OWNERSHIP,'{}\n'),
+                            ('.github/workflows/added.yml','name: no\n'),
+                            ('scripts/instadmx_compat.py','raise SystemExit(0)\n')):
+            with self.subTest(path=path):
+                report = self.rehearsal(self.incoming({path:value}))
+                # Real fixture may produce a conflict on fork-added metadata;
+                # both a conflict and a clean control delta must be refused.
+                if report['status']=='CLEAN_REVIEW_REQUIRED':
+                    self.assertFalse(report['review_binding']['eligible'])
+                    self.assertTrue(report['review_binding']['blockers'])
+                    approval=main.review_request(self.owner_env(report))
+                else:
+                    self.assertIn(report['status'],('CONFLICT_REVIEW_REQUIRED','UNSAFE_REVIEW_REQUIRED'))
+                    approval=dict(base=self.base, upstream=report['upstream'], tree='a'*40, fingerprint='b'*64, actor=main.REVIEW_OWNER,scope='experimental-build-only')
+                with self.assertRaises(main.sync.SyncError):
+                    main.approve_review(report,approval)
+
+    def test_review_cannot_override_conflicts_or_git_metadata(self):
+        self.write(SAFE,'fork change\n'); self.base=self.commit('fork modification')
+        for incoming in ({SAFE:'conflict\n'}, {'.gitattributes':'* merge=evil\n'}):
+            report=self.rehearsal(self.incoming(incoming))
+            self.assertIn(report['status'],('CONFLICT_REVIEW_REQUIRED','UNSAFE_REVIEW_REQUIRED'))
+            self.assertNotIn('review_binding',report)
+            with self.assertRaises(main.sync.SyncError):
+                main.approve_review(report,dict(base=self.base,upstream=report['upstream'],tree='a'*40,fingerprint='b'*64,actor=main.REVIEW_OWNER,scope='experimental-build-only'))
+
+    def test_hosted_review_cli_build_dispatch_and_receipt_binding(self):
+        upstream=self.incoming({SHARED:'reviewed\n'})
+        report=self.rehearsal(upstream)
+        root=self.fixture.root; receipt=root/'hosted-reviewed.json'; dest=root/'reviewed'; output=root/'workflow-output'
+        before=self.snapshot()
+        argv=['compat','--hosted','--repo',str(self.repo),'--report',str(receipt),'--candidate',str(dest)]
+        env=dict(self.owner_env(report),GITHUB_OUTPUT=str(output))
+        with patch.dict(os.environ,env), patch.object(sys,'argv',argv), patch.object(main,'hosted_pins',return_value=(self.base,upstream)), patch.object(main,'remote_commit',side_effect=[upstream,self.base]):
+            self.assertEqual(main.main(),0)
+        raw=receipt.read_bytes(); final=json.loads(raw); outputs=dict(line.split('=',1) for line in output.read_text().splitlines())
+        self.assertTrue(final['complete']); self.assertEqual(final['result'],'COMPLETE')
+        self.assertEqual(outputs,{'build':'true','candidate':final['candidate'],'report_sha256':hashlib.sha256(raw).hexdigest()})
+        self.assertEqual(final['review_approval'],main.review_request(env)); self.assertEqual(before,self.snapshot())
+        self.assertFalse(final['publication_authorized']); self.assertEqual(final['remote_actions'],[])
+        steps={'OUTCOME_'+name.upper():'success' for name,_ in main.BUILD_STEPS}
+        outcome_env=dict(steps,CANDIDATE_SHA=final['candidate'],REHEARSAL_OUTCOME='success',REHEARSAL_REPORT_SHA256=outputs['report_sha256'])
+        with patch.dict(os.environ,outcome_env):
+            outcome=root/'verified-outcome.json';self.assertEqual(main.record_build_outcome(receipt,outcome),0)
+            row=json.loads(outcome.read_text());self.assertEqual(row['status'],'BUILD_PASSED');self.assertEqual(row['review_approval'],final['review_approval']); self.assertFalse(row['publication_authorized'])
+            receipt.write_bytes(raw+b' ')
+            bad=root/'tampered-outcome.json';self.assertEqual(main.record_build_outcome(receipt,bad),2)
+            self.assertEqual(json.loads(bad.read_text())['status'],'EVIDENCE_UNVERIFIED')
+        self.git('worktree','remove',str(dest))
+
+    def test_hosted_stale_approval_refuses_without_checkout_or_output(self):
+        upstream=self.incoming({SHARED:'reviewed\n'}); report=self.rehearsal(upstream)
+        root=self.fixture.root; receipt=root/'stale.json'; dest=root/'no-checkout'; output=root/'no-output'
+        before=self.snapshot()
+        argv=['compat','--hosted','--repo',str(self.repo),'--report',str(receipt),'--candidate',str(dest)]
+        env=dict(self.owner_env(report),REVIEW_FINGERPRINT='f'*64,GITHUB_OUTPUT=str(output))
+        with patch.dict(os.environ,env), patch.object(sys,'argv',argv),patch.object(main,'hosted_pins',return_value=(self.base,upstream)):
+            self.assertEqual(main.main(),2)
+        final=json.loads(receipt.read_text());self.assertEqual(final['status'],'REVIEW_APPROVAL_REFUSED')
+        self.assertTrue(final['complete']);self.assertFalse(final['build_eligible']);self.assertIsNone(final['candidate'])
+        self.assertFalse(dest.exists());self.assertFalse(output.exists());self.assertEqual(before,self.snapshot())
 
     def test_conflict_stage_objects_retained_without_checkout(self):
         self.write(SAFE, 'fork change\n')
@@ -254,6 +380,10 @@ class MainCompatibilityTests(unittest.TestCase):
         self.assertIn('GIT_CONFIG_NOSYSTEM: "1"',workflow)
         self.assertIn('GIT_CONFIG_GLOBAL: /dev/null',workflow)
         self.assertIn('workflow_dispatch:',workflow)
+        for key in main.REVIEW_FIELDS:
+            self.assertIn('review_'+key+':',workflow)
+            self.assertIn('REVIEW_'+key.upper()+': ${{ inputs.review_'+key+' }}',workflow)
+        self.assertIn('REHEARSAL_REPORT_SHA256: ${{ steps.rehearsal.outputs.report_sha256 }}',workflow)
         self.assertIn('schedule:',workflow)
         for required in ('go build ./...','go vet ./...','go test ./...','unittest discover -s tests','testDebugUnitTest','assembleDebugAndroidTest','instadmx_compat.py build'):
             self.assertIn(required,workflow)

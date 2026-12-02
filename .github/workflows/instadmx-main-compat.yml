@@ -3,6 +3,23 @@ on:
   schedule:
     - cron: '43 */6 * * *'
   workflow_dispatch:
+    inputs:
+      review_base:
+        description: Reviewed fork base commit (40 hex; leave all fields empty for discovery)
+        type: string
+        required: false
+      review_upstream:
+        description: Reviewed upstream commit (40 hex)
+        type: string
+        required: false
+      review_tree:
+        description: Reviewed merged tree (40 hex)
+        type: string
+        required: false
+      review_fingerprint:
+        description: Review binding fingerprint (64 hex)
+        type: string
+        required: false
   push:
     branches: [main]
 permissions:
@@ -29,6 +46,10 @@ jobs:
         working-directory: ${{ github.workspace }}
         env:
           GH_TOKEN: ${{ github.token }}
+          REVIEW_BASE: ${{ inputs.review_base }}
+          REVIEW_UPSTREAM: ${{ inputs.review_upstream }}
+          REVIEW_TREE: ${{ inputs.review_tree }}
+          REVIEW_FINGERPRINT: ${{ inputs.review_fingerprint }}
           # Ignore runner-wide filters (e.g. LFS); repository drivers remain refused.
           GIT_CONFIG_NOSYSTEM: "1"
           GIT_CONFIG_GLOBAL: /dev/null
@@ -183,6 +204,7 @@ jobs:
         env:
           CANDIDATE_SHA: ${{ steps.rehearsal.outputs.candidate }}
           REHEARSAL_OUTCOME: ${{ steps.rehearsal.outcome }}
+          REHEARSAL_REPORT_SHA256: ${{ steps.rehearsal.outputs.report_sha256 }}
           OUTCOME_SOURCE_CHECK: ${{ steps.source_check.outcome }}
           OUTCOME_FORK_REGRESSIONS: ${{ steps.fork_regressions.outcome }}
           OUTCOME_SETUP_JDK: ${{ steps.setup_jdk.outcome }}
