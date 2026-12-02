@@ -149,13 +149,14 @@ class MainCompatibilityTests(unittest.TestCase):
             before = config.read_bytes()
             cases = ('test_clean_main_candidate_preserves_stable_provenance',
                      'test_local_cli_reports_review_nonzero_and_refuses_overwrite',
-                     'test_custom_driver_refused', 'test_local_checkout_filters_refused')
+                     'test_custom_driver_refused', 'test_local_checkout_filters_refused',
+                     'test_hosted_credentials_and_ref_moves_refused')
             child = subprocess.run([sys.executable, '-B', '-m', 'unittest',
                                     *('tests.test_main_compatibility.MainCompatibilityTests.' + case
                                       for case in cases)], cwd=ROOT, env=env,
                                    capture_output=True, text=True, timeout=60)
             self.assertEqual(child.returncode, 0, child.stdout + child.stderr)
-            self.assertIn('Ran 4 tests', child.stderr)
+            self.assertIn('Ran 5 tests', child.stderr)
             self.assertEqual(config.read_bytes(), before)
 
     def test_early_cli_failure_retains_structured_evidence(self):
@@ -184,7 +185,12 @@ class MainCompatibilityTests(unittest.TestCase):
 
     def test_hosted_credentials_and_ref_moves_refused(self):
         head=self.incoming({SAFE:'new\n'})
-        env={'GITHUB_REPOSITORY':main.sync.REPO,'GITHUB_REF':main.sync.MAIN_REF,'GITHUB_SHA':self.base,'GH_TOKEN':'read-fixture'}
+        # Keep the synthetic hosted environment credential-minimal, but do not
+        # discard the outer fixture's Git isolation when clear=True is used.
+        env = {key: os.environ[key] for key in ('GIT_CONFIG_NOSYSTEM',
+               'GIT_CONFIG_GLOBAL', 'GIT_NO_REPLACE_OBJECTS', 'GIT_TERMINAL_PROMPT')}
+        env.update(GITHUB_REPOSITORY=main.sync.REPO, GITHUB_REF=main.sync.MAIN_REF,
+                   GITHUB_SHA=self.base, GH_TOKEN='read-fixture')
         ids=[json.dumps({'id':main.sync.FORK_ID,'parent':{'id':main.sync.UPSTREAM_ID},'default_branch':'main'}),json.dumps({'id':main.sync.UPSTREAM_ID,'default_branch':'main'})]
         with patch.dict(os.environ,env,clear=True),patch.object(main.sync,'gh',side_effect=ids),patch.object(main.sync,'verify_origin'),patch.object(main,'remote_commit',side_effect=[self.base,head,'f'*40]),patch.object(main.sync,'git',wraps=main.sync.git) as g:
             # Substitute only remote transport; all local Git reads are real.
