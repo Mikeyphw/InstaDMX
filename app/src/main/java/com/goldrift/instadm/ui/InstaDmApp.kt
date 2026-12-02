@@ -410,9 +410,7 @@ fun InstaDmApp(
                 SettingsScreen(
                     settings = settings,
                     onThemeModeChange = settingsState::setThemeMode,
-                    onAppearanceProfileChange = settingsState::setAppearanceProfile,
-                    appearanceRevision = settingsState.appearanceRevision,
-                    onApplyAppearanceDraft = settingsState::applyAppearanceDraft,
+                    forkSettings = settingsState,
                     onDynamicColorChange = settingsState::setDynamicColor,
                     onDoubleTapEmojiChange = settingsState::setDoubleTapEmoji,
                     onSendTypingChange = { enabled ->
@@ -436,7 +434,6 @@ fun InstaDmApp(
                         if (!enabled) voicePlayer.stop()
                     },
                     onAutoCheckUpdatesChange = settingsState::setAutoCheckUpdates,
-                    onMediaCacheLimitChange = settingsState::setMediaCacheLimit,
                     updateState = updateState,
                     installedVersion = updates.installedVersionName,
                     onCheckUpdates = updates::checkNow,

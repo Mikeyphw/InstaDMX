@@ -10,6 +10,8 @@ import com.goldrift.instadm.data.BackgroundSyncMode
 import com.goldrift.instadm.data.SettingsStore
 import com.goldrift.instadm.data.ThemeMode
 import com.goldrift.instadm.data.MediaCacheLimit
+import io.github.mikeyphw.instadmx.integration.ForkSettingsPort
+import io.github.mikeyphw.instadmx.integration.ForkPreferenceCodec
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -152,4 +154,31 @@ class SettingsStoreTest {
         assertEquals(base, store.current.appearanceProfile())
         assertFalse(store.applyAppearanceDraft(draft))
     }
+    @Test fun forkPortKeepsRevisionAndCacheIndependentlyBound() {
+        val writes = mutableListOf<Pair<AppSettings, Long>>()
+        val store = SettingsStore(AppSettings(sendReadReceipts = false), 11,
+            persistWithRevision = { settings, revision -> writes += settings to revision })
+        val port: ForkSettingsPort = store
+        val initial = port.forkSnapshot
+        val draft = AppearanceDraft(initial.appearance, revision = initial.appearanceRevision)
+            .editColor(AppearanceColorSlot.Accent, "#112233")
+        port.setMediaCacheLimit(MediaCacheLimit.ExtraLarge)
+        store.setBackgroundSyncMode(BackgroundSyncMode.Periodic)
+        assertEquals(11L, port.forkSnapshot.appearanceRevision)
+        assertTrue(port.applyAppearanceDraft(draft))
+        assertFalse(port.applyAppearanceDraft(draft))
+        assertEquals(12L, port.forkSnapshot.appearanceRevision)
+        assertEquals(MediaCacheLimit.ExtraLarge, port.forkSnapshot.mediaCacheLimit)
+        assertFalse(store.current.sendReadReceipts)
+        assertEquals(BackgroundSyncMode.Periodic, store.current.backgroundSyncMode)
+        assertEquals(3, writes.size)
+        val encoded = ForkPreferenceCodec.encode(port.forkSnapshot)
+        val decoded = ForkPreferenceCodec.decode(encoded.profile, encoded.revision, encoded.cacheMiB)
+        assertEquals(draft.value.chat, decoded.chat)
+        assertEquals(12L, decoded.revision)
+        assertEquals(MediaCacheLimit.ExtraLarge, decoded.cacheLimit)
+        assertEquals(MediaCacheLimit.Large, ForkPreferenceCodec.decode("invalid", 8, 500).cacheLimit)
+        assertEquals(ChatAppearance(), ForkPreferenceCodec.decode("invalid", 8, 500).chat)
+    }
+
 }

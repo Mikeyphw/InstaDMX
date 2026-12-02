@@ -142,9 +142,12 @@ Fork-only appearance, gallery/export, media policy, cache, settings and updater 
 
 M11 does not change the application ID, Android manifest, Room schema, stored preference keys, profile formats, Go protocol or signing environment. Existing source and hosted test gates remain mandatory.
 
+## M12: integration contracts
+
+The fork settings screen boundary is now a typed, revision-bound `ForkSettingsPort` rather than independent appearance and cache callbacks. Fork preference keys and serialization live in a fork-owned codec and Android adapter; the existing preference file, profile formats, shared theme authority and one-editor persistence transaction are unchanged. Stale editor writes are refused; independent cache, sync and privacy updates remain intact. New JVM, portable Kotlin, Python boundary and isolated Android persistence regressions cover the production path. See [integration contract v1](../instadmx-fork.md#m12-integration-contract-v1). Hosted Android/Go CI and actual device execution are separate gates.
+
 | Next | Scope |
 | --- | --- |
-| M12 | Stable integration contracts and independent settings boundaries |
 | M13 | Ownership-aware synchronization and reviewed conflict handling |
 | M14 | Continuous compatibility against upstream main |
 | M15 | Historical replay and rollback qualification |

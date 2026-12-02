@@ -181,8 +181,10 @@ class AppearanceWiringTests(unittest.TestCase):
                       'message.canReply() && appearance.swipeReply', 'message.canReact() && appearance.doubleTapReaction'):
             self.assertIn(route, renderer)
         store = (source / 'data/SettingsStore.kt').read_text()
-        self.assertIn('settings.appearanceProfile().encode()', store)
-        self.assertIn('AppearanceProfile.decode(it)', store)
+        self.assertIn('ForkPreferences.save(this, ForkSettingsSnapshot.from(settings, revision))', store)
+        codec = (FORK_SOURCE / 'integration/ForkPreferenceCodec.kt').read_text()
+        self.assertIn('snapshot.appearance.encode()', codec)
+        self.assertIn('AppearanceProfile.decode(it)', codec)
 
 
     def test_m05_preview_and_transcript_share_geometry_and_font(self):
@@ -229,9 +231,11 @@ class VisualEditorAuditTests(unittest.TestCase):
         store = (source / 'data/SettingsStore.kt').read_text()
         screen = (source / 'ui/settings/SettingsScreen.kt').read_text()
         editor = (FORK_SOURCE / 'appearance/ChatAppearanceSettings.kt').read_text()
-        self.assertIn('draft.canApplyTo(current.appearanceProfile(), appearanceRevision)', store)
+        self.assertIn('forkSnapshot.canApply(draft)', store)
+        self.assertIn('draft.canApplyTo(appearance, appearanceRevision)', (FORK_SOURCE / 'integration/ForkSettingsPort.kt').read_text())
         self.assertIn('replaceAppearance(profile)', store)
-        self.assertIn('onApplyAppearanceDraft', screen)
+        self.assertIn('rememberForkSettingsPresentation(forkSettings)', screen)
+        self.assertIn('port::applyAppearanceDraft', (FORK_SOURCE / 'settings/ForkSettings.kt').read_text())
         self.assertIn('AppearanceDraft.restore(encodedDraft, profile, revision)', editor)
         self.assertIn('enabled = session.canApply', editor)
 
