@@ -12,7 +12,8 @@ OWNED = {
     'appearance': ['AppearanceProfile', 'InboxPresentation', 'ChatAppearance', 'ChatAppearanceSettings'],
     'media': ['AttachmentPolicy', 'LimitedMediaPolicy', 'MediaCache', 'MediaExportPolicy',
               'ConversationMedia', 'ConversationMediaSheet', 'MediaExport'],
-    'settings': ['BoundedDocument', 'ForkSettings'],
+    'settings': ['BoundedDocument', 'ForkSettings', 'ForkPreferences'],
+    'integration': ['ForkSettingsPort', 'ForkPreferenceCodec'],
     'updater': ['UpdateHttp', 'UpdateSecurity'],
 }
 

@@ -42,6 +42,8 @@ import com.goldrift.instadm.ui.settings.SettingsTrailingPill
 import io.github.mikeyphw.instadmx.appearance.AppearanceDraft
 import io.github.mikeyphw.instadmx.appearance.AppearanceProfile
 import io.github.mikeyphw.instadmx.appearance.ChatAppearanceSettings
+import io.github.mikeyphw.instadmx.integration.ForkSettingsPort
+import io.github.mikeyphw.instadmx.integration.ForkSettingsSnapshot
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -92,14 +94,31 @@ internal fun rememberForkAppearanceActions(
     )
 }
 
+/** Compose binding created once at the host screen, never in a lazy row. */
+internal class ForkSettingsPresentation(
+    val snapshot: ForkSettingsSnapshot,
+    val applyDraft: (AppearanceDraft) -> Boolean,
+    val appearanceActions: ForkAppearanceActions,
+    val openCacheLimit: () -> Unit,
+)
+
+@Composable
+internal fun rememberForkSettingsPresentation(port: ForkSettingsPort): ForkSettingsPresentation {
+    val snapshot = port.forkSnapshot
+    val actions = rememberForkAppearanceActions(snapshot.appearance, port::setAppearanceProfile)
+    val cacheAction = rememberForkCacheLimitAction(snapshot.mediaCacheLimit, port::setMediaCacheLimit)
+    return ForkSettingsPresentation(snapshot, port::applyAppearanceDraft, actions, cacheAction)
+}
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 internal fun LazyListScope.forkAppearanceItems(
-    profile: AppearanceProfile,
-    appearanceRevision: Long,
-    onApplyAppearanceDraft: (AppearanceDraft) -> Boolean,
+    presentation: ForkSettingsPresentation,
     installedVersion: String,
-    actions: ForkAppearanceActions,
 ) {
+    val profile = presentation.snapshot.appearance
+    val appearanceRevision = presentation.snapshot.appearanceRevision
+    val onApplyAppearanceDraft = presentation.applyDraft
+    val actions = presentation.appearanceActions
     item(key = "instadmx") {
         SettingsSectionHeader(R.string.idmx_section)
     }
@@ -159,9 +178,10 @@ internal fun LazyListScope.forkAppearanceItems(
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-internal fun ForkCacheLimitSetting(limit: MediaCacheLimit, onClick: () -> Unit, shapes: ListItemShapes) {
+internal fun ForkCacheLimitSetting(presentation: ForkSettingsPresentation, shapes: ListItemShapes) {
+    val limit = presentation.snapshot.mediaCacheLimit
     SettingActionRow(
-        onClick = onClick,
+        onClick = presentation.openCacheLimit,
         icon = Icons.Rounded.DeleteSweep,
         label = stringResource(R.string.instadmx_cache_limit),
         supporting = stringResource(R.string.instadmx_cache_limit_hint),

@@ -4,6 +4,10 @@ import io.github.mikeyphw.instadmx.appearance.AppearanceDraft
 import io.github.mikeyphw.instadmx.appearance.AppearanceProfile
 import io.github.mikeyphw.instadmx.appearance.appearanceProfile
 import io.github.mikeyphw.instadmx.appearance.withAppearanceProfile
+import io.github.mikeyphw.instadmx.integration.ForkPreferenceCodec
+import io.github.mikeyphw.instadmx.integration.ForkSettingsPort
+import io.github.mikeyphw.instadmx.integration.ForkSettingsSnapshot
+import io.github.mikeyphw.instadmx.settings.ForkPreferences
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.compose.runtime.Stable
@@ -23,21 +27,24 @@ class SettingsStore(
     initialAppearanceRevision: Long = 0,
     private val persistWithRevision: ((AppSettings, Long) -> Unit)? = null,
     private val persist: (AppSettings) -> Unit = {},
-) {
+) : ForkSettingsPort {
     var current by mutableStateOf(initial)
         private set
 
     var appearanceRevision by mutableStateOf(initialAppearanceRevision)
         private set
 
+    override val forkSnapshot: ForkSettingsSnapshot
+        get() = ForkSettingsSnapshot.from(current, appearanceRevision)
+
     fun setThemeMode(value: ThemeMode) = update { it.copy(themeMode = value) }
 
     fun setDynamicColor(value: Boolean) = update { it.copy(dynamicColor = value) }
 
-    fun setAppearanceProfile(profile: AppearanceProfile) = replaceAppearance(profile)
+    override fun setAppearanceProfile(profile: AppearanceProfile) = replaceAppearance(profile)
 
-    fun applyAppearanceDraft(draft: AppearanceDraft): Boolean {
-        if (!draft.canApplyTo(current.appearanceProfile(), appearanceRevision)) return false
+    override fun applyAppearanceDraft(draft: AppearanceDraft): Boolean {
+        if (!forkSnapshot.canApply(draft)) return false
         replaceAppearance(draft.value)
         return true
     }
@@ -68,7 +75,7 @@ class SettingsStore(
     fun setVoiceBackgroundPlayback(value: Boolean) =
         update { it.copy(voiceBackgroundPlayback = value) }
 
-    fun setMediaCacheLimit(value: MediaCacheLimit) = update { it.copy(mediaCacheLimit = value) }
+    override fun setMediaCacheLimit(value: MediaCacheLimit) = update { it.copy(mediaCacheLimit = value) }
 
     fun setAutoCheckUpdates(value: Boolean) =
         update { it.copy(autoCheckUpdates = value) }
@@ -93,8 +100,6 @@ class SettingsStore(
 
     companion object {
         private const val PREFS = "instadm.settings"
-        private const val KEY_APPEARANCE_REVISION = "appearance_revision"
-        private const val KEY_CHAT_APPEARANCE = "chat_appearance"
         private const val KEY_THEME_MODE = "theme_mode"
         private const val KEY_DYNAMIC_COLOR = "dynamic_color"
         private const val KEY_DOUBLE_TAP_EMOJI = "double_tap_emoji"
@@ -104,20 +109,19 @@ class SettingsStore(
         private const val KEY_BACKGROUND_SYNC_MODE = "background_sync_mode"
         private const val KEY_VOICE_BACKGROUND = "voice_background_playback"
         private const val KEY_AUTO_CHECK_UPDATES = "auto_check_updates"
-        private const val KEY_MEDIA_CACHE_LIMIT = "media_cache_limit_mib"
 
         fun create(context: Context): SettingsStore {
             val prefs = context.applicationContext
                 .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            val initial = runCatching { load(prefs) }.getOrDefault(AppSettings())
-            val revision = runCatching { prefs.getLong(KEY_APPEARANCE_REVISION, 0) }.getOrDefault(0)
-            return SettingsStore(initial, revision, persistWithRevision = { settings, epoch -> save(prefs, settings, epoch) })
+            val fork = ForkPreferences.load(prefs)
+            val initial = runCatching { load(prefs, fork) }.getOrDefault(AppSettings(chatAppearance = fork.chat, mediaCacheLimit = fork.cacheLimit))
+            return SettingsStore(initial, fork.revision, persistWithRevision = { settings, epoch -> save(prefs, settings, epoch) })
         }
 
-        private fun load(prefs: SharedPreferences): AppSettings {
+        private fun load(prefs: SharedPreferences, fork: ForkPreferenceCodec.Stored): AppSettings {
             val defaults = AppSettings()
             return AppSettings(
-                chatAppearance = prefs.stringOr(KEY_CHAT_APPEARANCE, null)?.let { AppearanceProfile.decode(it) }?.chat ?: defaults.chatAppearance,
+                chatAppearance = fork.chat,
                 themeMode = ThemeMode.fromStored(prefs.stringOr(KEY_THEME_MODE, null)),
                 dynamicColor = prefs.booleanOr(KEY_DYNAMIC_COLOR, defaults.dynamicColor),
                 doubleTapEmoji = normalizeDoubleTapEmoji(
@@ -142,7 +146,7 @@ class SettingsStore(
                     KEY_VOICE_BACKGROUND,
                     defaults.voiceBackgroundPlayback,
                 ),
-                mediaCacheLimit = MediaCacheLimit.fromStored(runCatching { prefs.getInt(KEY_MEDIA_CACHE_LIMIT, defaults.mediaCacheLimit.mebibytes) }.getOrDefault(defaults.mediaCacheLimit.mebibytes)),
+                mediaCacheLimit = fork.cacheLimit,
                 autoCheckUpdates = prefs.booleanOr(
                     KEY_AUTO_CHECK_UPDATES,
                     defaults.autoCheckUpdates,
@@ -158,8 +162,7 @@ class SettingsStore(
 
         private fun save(prefs: SharedPreferences, settings: AppSettings, revision: Long) {
             prefs.edit {
-                putLong(KEY_APPEARANCE_REVISION, revision)
-                putString(KEY_CHAT_APPEARANCE, settings.appearanceProfile().encode())
+                ForkPreferences.save(this, ForkSettingsSnapshot.from(settings, revision))
                 putString(KEY_THEME_MODE, settings.themeMode.storedValue)
                 putBoolean(KEY_DYNAMIC_COLOR, settings.dynamicColor)
                 putString(KEY_DOUBLE_TAP_EMOJI, settings.doubleTapEmoji)
@@ -169,7 +172,6 @@ class SettingsStore(
                 putString(KEY_BACKGROUND_SYNC_MODE, settings.backgroundSyncMode.storedValue)
                 putBoolean(KEY_VOICE_BACKGROUND, settings.voiceBackgroundPlayback)
                 putBoolean(KEY_AUTO_CHECK_UPDATES, settings.autoCheckUpdates)
-                putInt(KEY_MEDIA_CACHE_LIMIT, settings.mediaCacheLimit.mebibytes)
             }
         }
     }

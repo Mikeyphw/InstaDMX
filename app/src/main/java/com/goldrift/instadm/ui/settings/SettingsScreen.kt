@@ -1,13 +1,11 @@
 package com.goldrift.instadm.ui.settings
 
 import android.os.Build
+import io.github.mikeyphw.instadmx.integration.ForkSettingsPort
+import com.goldrift.instadm.data.SettingsStore
 import io.github.mikeyphw.instadmx.settings.ForkCacheLimitSetting
 import io.github.mikeyphw.instadmx.settings.forkAppearanceItems
-import io.github.mikeyphw.instadmx.settings.rememberForkAppearanceActions
-import io.github.mikeyphw.instadmx.settings.rememberForkCacheLimitAction
-import io.github.mikeyphw.instadmx.appearance.AppearanceDraft
-import io.github.mikeyphw.instadmx.appearance.AppearanceProfile
-import io.github.mikeyphw.instadmx.appearance.appearanceProfile
+import io.github.mikeyphw.instadmx.settings.rememberForkSettingsPresentation
 import android.widget.Toast
 import androidx.annotation.StringRes
 import androidx.compose.animation.core.animateFloatAsState
@@ -109,7 +107,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.goldrift.instadm.R
 import com.goldrift.instadm.data.AppSettings
-import com.goldrift.instadm.data.MediaCacheLimit
 import com.goldrift.instadm.data.BackgroundSyncMode
 import com.goldrift.instadm.data.ThemeMode
 import com.goldrift.instadm.ui.components.EmojiPickerDialog
@@ -134,9 +131,7 @@ import kotlinx.coroutines.launch
 fun SettingsScreen(
     settings: AppSettings,
     onThemeModeChange: (ThemeMode) -> Unit,
-    onAppearanceProfileChange: (AppearanceProfile) -> Unit,
-    appearanceRevision: Long,
-    onApplyAppearanceDraft: (AppearanceDraft) -> Boolean,
+    forkSettings: ForkSettingsPort,
     onDynamicColorChange: (Boolean) -> Unit,
     onDoubleTapEmojiChange: (String) -> Unit,
     onSendTypingChange: (Boolean) -> Unit,
@@ -145,7 +140,6 @@ fun SettingsScreen(
     onBackgroundSyncModeChange: (BackgroundSyncMode) -> Unit,
     onVoiceBackgroundPlaybackChange: (Boolean) -> Unit,
     onAutoCheckUpdatesChange: (Boolean) -> Unit,
-    onMediaCacheLimitChange: (MediaCacheLimit) -> Unit,
     updateState: UpdateState,
     installedVersion: String,
     onCheckUpdates: () -> Unit,
@@ -157,9 +151,7 @@ fun SettingsScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
-    val profile = settings.appearanceProfile()
-    val appearanceActions = rememberForkAppearanceActions(profile, onAppearanceProfileChange)
-    val openCacheLimit = rememberForkCacheLimitAction(settings.mediaCacheLimit, onMediaCacheLimitChange)
+    val fork = rememberForkSettingsPresentation(forkSettings)
     var showEmojiPicker by remember { mutableStateOf(false) }
     var confirmClearCache by remember { mutableStateOf(false) }
     var clearingCache by remember { mutableStateOf(false) }
@@ -289,11 +281,8 @@ fun SettingsScreen(
                 }
 
                 forkAppearanceItems(
-                    profile = profile,
-                    appearanceRevision = appearanceRevision,
-                    onApplyAppearanceDraft = onApplyAppearanceDraft,
+                    presentation = fork,
                     installedVersion = installedVersion,
-                    actions = appearanceActions,
                 )
                 item(key = "chats") {
                     SettingsSectionHeader(R.string.settings_section_chats)
@@ -470,8 +459,7 @@ fun SettingsScreen(
                 item(key = "storage-group") {
                     Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
                         ForkCacheLimitSetting(
-                            limit = settings.mediaCacheLimit,
-                            onClick = openCacheLimit,
+                            presentation = fork,
                             shapes = ListItemDefaults.segmentedShapes(index = 0, count = 2),
                         )
                         SettingActionRow(
@@ -820,9 +808,7 @@ private fun SettingsLightPreview() {
         SettingsScreen(
             settings = AppSettings(),
             onThemeModeChange = {},
-            onAppearanceProfileChange = {},
-            appearanceRevision = 0,
-            onApplyAppearanceDraft = { true },
+            forkSettings = remember { SettingsStore() },
             onDynamicColorChange = {},
             onDoubleTapEmojiChange = {},
             onSendTypingChange = {},
@@ -831,7 +817,6 @@ private fun SettingsLightPreview() {
             onBackgroundSyncModeChange = {},
             onVoiceBackgroundPlaybackChange = {},
             onAutoCheckUpdatesChange = {},
-            onMediaCacheLimitChange = {},
             updateState = UpdateState.Idle,
             installedVersion = "1.0",
             onCheckUpdates = {},
@@ -855,9 +840,7 @@ private fun SettingsDarkPreview() {
         SettingsScreen(
             settings = AppSettings(),
             onThemeModeChange = {},
-            onAppearanceProfileChange = {},
-            appearanceRevision = 0,
-            onApplyAppearanceDraft = { true },
+            forkSettings = remember { SettingsStore() },
             onDynamicColorChange = {},
             onDoubleTapEmojiChange = {},
             onSendTypingChange = {},
@@ -866,7 +849,6 @@ private fun SettingsDarkPreview() {
             onBackgroundSyncModeChange = {},
             onVoiceBackgroundPlaybackChange = {},
             onAutoCheckUpdatesChange = {},
-            onMediaCacheLimitChange = {},
             updateState = UpdateState.Idle,
             installedVersion = "1.0",
             onCheckUpdates = {},
