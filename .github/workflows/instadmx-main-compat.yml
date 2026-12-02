@@ -36,6 +36,20 @@ jobs:
           python3 -B scripts/instadmx_main_compat.py --hosted
           --report "$RUNNER_TEMP/instadmx-main-review.json"
           --candidate "$RUNNER_TEMP/instadmx-main-candidate"
+      - name: Retain precondition refusal if rehearsal could not start
+        if: always()
+        run: |
+          python3 -B - <<'PYTHON'
+          import json, os
+          from pathlib import Path
+          path = Path(os.environ["RUNNER_TEMP"]) / "instadmx-main-review.json"
+          try:
+              with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600), "w") as stream:
+                  json.dump({"schema": "instadmx.main-compatibility.v1", "mode": "upstream-main", "stage": "workflow_precondition", "status": "WORKFLOW_PRECONDITION_FAILED", "result": "FAILED", "complete": True, "publication_authorized": False, "build_eligible": False, "candidate": None, "remote_actions": []}, stream, sort_keys=True)
+                  stream.write("\n")
+          except FileExistsError:
+              pass
+          PYTHON
       - name: Retain exact review before executing candidate code
         if: always()
         uses: actions/upload-artifact@v4
@@ -44,22 +58,26 @@ jobs:
           path: ${{ runner.temp }}/instadmx-main-review.json
           if-no-files-found: error
       - name: Verify upstream ancestry and provenance
+        id: source_check
         if: steps.rehearsal.outputs.build == 'true'
         env:
           CANDIDATE_SHA: ${{ steps.rehearsal.outputs.candidate }}
         working-directory: ${{ runner.temp }}/instadmx-main-candidate
         run: GITHUB_SHA="$CANDIDATE_SHA" python3 -B scripts/instadmx_compat.py source --ci
       - name: Fork regressions
+        id: fork_regressions
         if: steps.rehearsal.outputs.build == 'true'
         working-directory: ${{ runner.temp }}/instadmx-main-candidate
         run: python3 -B -m unittest discover -s tests -v
       - name: Set up JDK 25
+        id: setup_jdk
         if: steps.rehearsal.outputs.build == 'true'
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "25"
       - name: Set up Go
+        id: setup_go
         if: steps.rehearsal.outputs.build == 'true'
         uses: actions/setup-go@v5
         with:
@@ -67,6 +85,7 @@ jobs:
           cache: false
 
       - name: Go checks
+        id: go_checks
         if: steps.rehearsal.outputs.build == 'true'
         working-directory: ${{ runner.temp }}/instadmx-main-candidate/go-core
         run: |
@@ -75,12 +94,14 @@ jobs:
           go test ./...
 
       - name: Set up Android SDK
+        id: setup_android
         if: steps.rehearsal.outputs.build == 'true'
         uses: android-actions/setup-android@v3
         with:
           packages: platform-tools
 
       - name: Install Android packages
+        id: install_android
         if: steps.rehearsal.outputs.build == 'true'
         working-directory: ${{ runner.temp }}/instadmx-main-candidate
         run: |
@@ -103,12 +124,14 @@ jobs:
           test -x "${sdk_root}/ndk/${NDK_VERSION}/toolchains/llvm/prebuilt/linux-x86_64/bin/clang"
 
       - name: Set up Gradle
+        id: setup_gradle
         if: steps.rehearsal.outputs.build == 'true'
         uses: gradle/actions/setup-gradle@v4
         with:
           cache-disabled: true
 
       - name: Install gomobile
+        id: install_gomobile
         if: steps.rehearsal.outputs.build == 'true'
         working-directory: ${{ runner.temp }}/instadmx-main-candidate/go-core
         run: |
@@ -119,20 +142,24 @@ jobs:
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
 
       - name: Generate Android bridge
+        id: build_bridge
         if: steps.rehearsal.outputs.build == 'true'
         working-directory: ${{ runner.temp }}/instadmx-main-candidate
         run: ./scripts/build-android-aar.sh
       - name: Verify generated bridge before Android compilation
+        id: verify_bridge
         if: steps.rehearsal.outputs.build == 'true'
         env:
           CANDIDATE_SHA: ${{ steps.rehearsal.outputs.candidate }}
         working-directory: ${{ runner.temp }}/instadmx-main-candidate
         run: GITHUB_SHA="$CANDIDATE_SHA" python3 -B scripts/instadmx_compat.py bridge --receipt "$RUNNER_TEMP/instadmx-bridge.json"
       - name: Android unit tests and isolated build variants
+        id: android_build
         if: steps.rehearsal.outputs.build == 'true'
         working-directory: ${{ runner.temp }}/instadmx-main-candidate
         run: ./gradlew :app:testDebugUnitTest :app:assembleDebug :app:assembleDev :app:assembleDemo :app:assembleDebugAndroidTest
       - name: Verify built APK identities, ABIs, signatures and demo isolation
+        id: verify_apk
         if: steps.rehearsal.outputs.build == 'true'
         env:
           CANDIDATE_SHA: ${{ steps.rehearsal.outputs.candidate }}
@@ -150,3 +177,42 @@ jobs:
             ${{ runner.temp }}/instadmx-ci-report.json
             ${{ runner.temp }}/instadmx-main-candidate/app/build/test-results/testDebugUnitTest/TEST-*.xml
           if-no-files-found: warn
+      - name: Record final experimental build outcome
+        if: always()
+        working-directory: ${{ github.workspace }}
+        env:
+          CANDIDATE_SHA: ${{ steps.rehearsal.outputs.candidate }}
+          REHEARSAL_OUTCOME: ${{ steps.rehearsal.outcome }}
+          OUTCOME_SOURCE_CHECK: ${{ steps.source_check.outcome }}
+          OUTCOME_FORK_REGRESSIONS: ${{ steps.fork_regressions.outcome }}
+          OUTCOME_SETUP_JDK: ${{ steps.setup_jdk.outcome }}
+          OUTCOME_SETUP_GO: ${{ steps.setup_go.outcome }}
+          OUTCOME_GO_CHECKS: ${{ steps.go_checks.outcome }}
+          OUTCOME_SETUP_ANDROID: ${{ steps.setup_android.outcome }}
+          OUTCOME_INSTALL_ANDROID: ${{ steps.install_android.outcome }}
+          OUTCOME_SETUP_GRADLE: ${{ steps.setup_gradle.outcome }}
+          OUTCOME_INSTALL_GOMOBILE: ${{ steps.install_gomobile.outcome }}
+          OUTCOME_BUILD_BRIDGE: ${{ steps.build_bridge.outcome }}
+          OUTCOME_VERIFY_BRIDGE: ${{ steps.verify_bridge.outcome }}
+          OUTCOME_ANDROID_BUILD: ${{ steps.android_build.outcome }}
+          OUTCOME_VERIFY_APK: ${{ steps.verify_apk.outcome }}
+        run: |
+          if test -f scripts/instadmx_main_compat.py; then
+            python3 -B scripts/instadmx_main_compat.py --report "$RUNNER_TEMP/instadmx-main-review.json" --record-build-outcome "$RUNNER_TEMP/instadmx-main-build-outcome.json"
+          else
+            python3 -B - <<'PYTHON'
+          import json, os
+          from pathlib import Path
+          path = Path(os.environ["RUNNER_TEMP"]) / "instadmx-main-build-outcome.json"
+          with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600), "w") as stream:
+              json.dump({"schema": "instadmx.main-build-outcome.v1", "status": "REHEARSAL_NOT_COMPLETED", "publication_authorized": False, "device_qualified": False, "release_qualified": False, "candidate": None}, stream, sort_keys=True)
+              stream.write("\n")
+          PYTHON
+          fi
+      - name: Retain final experimental build outcome
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: instadmx-main-build-outcome
+          path: ${{ runner.temp }}/instadmx-main-build-outcome.json
+          if-no-files-found: error

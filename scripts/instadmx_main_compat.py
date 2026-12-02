@@ -10,7 +10,6 @@ import json
 import os
 from pathlib import Path
 import re
-import subprocess
 import sys
 
 import instadmx_sync as sync
@@ -26,14 +25,11 @@ def require(ok, reason):
 
 def verify_local(cwd, base, upstream):
     require(all(isinstance(x, str) and sync.SHA.fullmatch(x) for x in (base, upstream)), "Invalid exact commit identity")
+    sync.git_execution_preflight(cwd)
     sync.graph_check(cwd)
     require(sync.git(cwd, "rev-parse", "HEAD") == base and not sync.git(cwd, "status", "--porcelain"), "Rehearsal requires exact clean base")
     for commit in (base, upstream):
         require(sync.git(cwd, "cat-file", "-t", commit) == "commit", "Expected commit object")
-    # merge-tree may execute configured external merge drivers. Refuse them,
-    # and refuse configured checkout filters before any candidate checkout.
-    config = sync.run(cwd, "git", "config", "--get-regexp", r"^(merge\..*\.driver|filter\..*\.(smudge|clean|process))$", allowed=(0, 1))
-    require(config.returncode == 1 and not config.stdout, "Custom merge/checkout drivers refused")
     prior = sync.recorded_provenance(cwd, base)
     require(sync.ancestor(cwd, prior["commit"], upstream), "Upstream main rewrote stable ancestry")
     return prior
@@ -116,8 +112,11 @@ def remote_commit(cwd, repository):
 
 
 def hosted_pins(cwd):
-    require(os.environ.get("GITHUB_REPOSITORY") == sync.REPO and os.environ.get("GITHUB_REF") == sync.MAIN_REF and bool(os.environ.get("GH_TOKEN")), "Exact read-only fork workflow required")
+    require(os.environ.get("GITHUB_REPOSITORY") == sync.REPO and os.environ.get("GITHUB_REF") == sync.MAIN_REF, "Exact read-only fork workflow required")
+    if not os.environ.get("GH_TOKEN", "").strip():
+        raise sync.SyncError("Missing read-only API token", status="CREDENTIAL_REFUSED")
     require(not os.environ.get("INSTADMX_MIRROR_TOKEN"), "Mirror credential refused in rehearsal")
+    sync.git_execution_preflight(cwd)
     identity = json.loads(sync.gh(cwd, "api", f"repos/{sync.REPO}"))
     require(identity.get("id") == sync.FORK_ID and (identity.get("parent") or {}).get("id") == sync.UPSTREAM_ID and identity.get("default_branch") == "main", "Fork identity differs")
     upstream_identity = json.loads(sync.gh(cwd, "api", f"repos/{sync.UPSTREAM}"))
@@ -155,6 +154,73 @@ def prepare_candidate(cwd, report, destination):
     report["candidate"] = head
 
 
+BUILD_STEPS = (
+    ("source_check", "verification"), ("fork_regressions", "verification"),
+    ("setup_jdk", "infrastructure"), ("setup_go", "infrastructure"),
+    ("go_checks", "verification"), ("setup_android", "infrastructure"),
+    ("install_android", "infrastructure"), ("setup_gradle", "infrastructure"),
+    ("install_gomobile", "infrastructure"), ("build_bridge", "verification"),
+    ("verify_bridge", "verification"), ("android_build", "verification"),
+    ("verify_apk", "verification"),
+)
+
+
+def build_outcome(report, candidate, rehearsal, steps):
+    """Classify observed hosted step results without conferring publication authority."""
+    allowed = {"success", "failure", "cancelled", "skipped", ""}
+    result = {"schema": "instadmx.main-build-outcome.v1", "publication_authorized": False,
+              "device_qualified": False, "release_qualified": False, "status": "EVIDENCE_UNVERIFIED",
+              "rehearsal": rehearsal if rehearsal in allowed else "unknown", "candidate": None,
+              "steps": {name: steps.get(name) if steps.get(name) in allowed else "unknown" for name, _ in BUILD_STEPS}}
+    if (not isinstance(report, dict) or report.get("schema") != SCHEMA or report.get("complete") is not True
+            or report.get("publication_authorized") is not False or rehearsal not in allowed):
+        return result
+    status = report.get("status")
+    if not isinstance(status, str):
+        return result
+    result["rehearsal_status"] = status
+    for name in ("base", "upstream", "tree"):
+        value = report.get(name)
+        if isinstance(value, str) and sync.SHA.fullmatch(value):
+            result[name] = value
+    if status != "BUILD_ELIGIBLE" or report.get("build_eligible") is not True:
+        if candidate or any(value == "success" for value in result["steps"].values()):
+            return result
+        if status.endswith("REVIEW_REQUIRED"):
+            result["status"] = "REVIEW_REQUIRED"
+        elif status == "ALREADY_INTEGRATED" and rehearsal == "success":
+            result["status"] = "BUILD_NOT_REQUIRED"
+        elif rehearsal in ("failure", "cancelled", "skipped", ""):
+            result["status"] = "REHEARSAL_REFUSED" if rehearsal == "failure" else "REHEARSAL_NOT_COMPLETED"
+        return result
+    if (rehearsal != "success" or not isinstance(candidate, str) or not sync.SHA.fullmatch(candidate)
+            or candidate != report.get("candidate") or not all(name in result for name in ("base", "upstream", "tree"))):
+        return result
+    result["candidate"] = candidate
+    for name, kind in BUILD_STEPS:
+        outcome = result["steps"][name]
+        if outcome == "failure":
+            result.update(status="BUILD_INFRASTRUCTURE_FAILURE" if kind == "infrastructure" else "BUILD_FAILED", failed_step=name)
+            return result
+        if outcome != "success":
+            result.update(status="BUILD_NOT_COMPLETED", incomplete_step=name)
+            return result
+    result["status"] = "BUILD_PASSED"
+    return result
+
+
+def record_build_outcome(report_path, destination):
+    try:
+        report = json.loads(report_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        report = None
+    observed = build_outcome(report, os.environ.get("CANDIDATE_SHA", ""),
+                             os.environ.get("REHEARSAL_OUTCOME", ""),
+                             {name: os.environ.get("OUTCOME_" + name.upper(), "") for name, _ in BUILD_STEPS})
+    sync.emit_review(observed, destination)
+    return 2 if observed["status"] == "EVIDENCE_UNVERIFIED" else 0
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo", type=Path, default=Path.cwd())
@@ -163,24 +229,42 @@ def main():
     parser.add_argument("--upstream")
     parser.add_argument("--hosted", action="store_true")
     parser.add_argument("--candidate", type=Path)
+    parser.add_argument("--record-build-outcome", type=Path)
     args = parser.parse_args()
+    if args.record_build_outcome is not None:
+        try:
+            require(not any((args.hosted, args.base, args.upstream, args.candidate)), "Select only build outcome recording")
+            return record_build_outcome(args.report, args.record_build_outcome)
+        except sync.FAILURES as exc:
+            print("Build outcome refused: " + type(exc).__name__, file=sys.stderr)
+            return 2
+    report = {"schema": SCHEMA, "mode": "upstream-main", "publication_authorized": False,
+              "build_eligible": False, "candidate": None, "status": "IN_PROGRESS",
+              "stage": "rehearsal", "complete": False, "remote_actions": []}
     try:
-        require((args.hosted and args.base is None and args.upstream is None) or (not args.hosted and args.base and args.upstream and args.candidate is None), "Select hosted discovery or exact local commits")
-        root = args.repo.resolve()
-        base, upstream = hosted_pins(root) if args.hosted else (args.base, args.upstream)
-        report = rehearse(root, base, upstream)
-        if args.hosted:
-            require(remote_commit(root, sync.UPSTREAM) == upstream and remote_commit(root, sync.REPO) == base, "Source moved during rehearsal")
-        if args.candidate is not None and report["build_eligible"]:
-            prepare_candidate(root, report, args.candidate)
-        sync.emit_review(report, args.report)
-        if args.hosted and os.environ.get("GITHUB_OUTPUT"):
-            with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as stream:
-                stream.write("build=" + ("true" if report["candidate"] else "false") + "\n")
-                stream.write("candidate=" + (report["candidate"] or "") + "\n")
-        return 0 if report["status"] in ("BUILD_ELIGIBLE", "ALREADY_INTEGRATED") else 3
-    except (sync.SyncError, OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:
-        # Fixed error type only; subprocess output and credentials stay private.
+        with sync.ReviewReceipt(args.report, report) as receipt:
+            require((args.hosted and args.base is None and args.upstream is None) or (not args.hosted and args.base and args.upstream and args.candidate is None), "Select hosted discovery or exact local commits")
+            root = args.repo.resolve()
+            if args.hosted:
+                receipt.stage("hosted_pins")
+            base, upstream = hosted_pins(root) if args.hosted else (args.base, args.upstream)
+            receipt.stage("rehearsal")
+            observed = rehearse(root, base, upstream)
+            report.update(observed)
+            if args.hosted:
+                require(remote_commit(root, sync.UPSTREAM) == upstream and remote_commit(root, sync.REPO) == base, "Source moved during rehearsal")
+            if args.candidate is not None and report["build_eligible"]:
+                receipt.stage("candidate_checkout")
+                # Rehearsal equality binds only the immutable source report, not receipt lifecycle fields.
+                prepare_candidate(root, observed, args.candidate)
+                report.update(observed)
+            if args.hosted and os.environ.get("GITHUB_OUTPUT"):
+                receipt.stage("build_dispatch")
+                with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as stream:
+                    stream.write("build=" + ("true" if report["candidate"] else "false") + "\n")
+                    stream.write("candidate=" + (report["candidate"] or "") + "\n")
+            return 0 if report["status"] in ("BUILD_ELIGIBLE", "ALREADY_INTEGRATED") else 3
+    except sync.FAILURES as exc:
         print("Main compatibility refused: " + type(exc).__name__, file=sys.stderr)
         return 2
 

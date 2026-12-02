@@ -158,6 +158,19 @@ class MainCompatibilityTests(unittest.TestCase):
             self.assertIn('Ran 4 tests', child.stderr)
             self.assertEqual(config.read_bytes(), before)
 
+    def test_early_cli_failure_retains_structured_evidence(self):
+        report = self.fixture.root / 'refusal.json'
+        p = subprocess.run([sys.executable, '-B', str(ROOT/'scripts/instadmx_main_compat.py'),
+                            '--repo', str(self.repo), '--base', 'invalid-secret-fixture',
+                            '--upstream', self.prior, '--report', str(report)], capture_output=True, text=True)
+        self.assertEqual(p.returncode, 2)
+        row = json.loads(report.read_text())
+        self.assertEqual(row['status'], 'PREFLIGHT_REFUSED')
+        self.assertEqual(row['stage'], 'rehearsal')
+        self.assertFalse(row['publication_authorized'])
+        self.assertFalse(row['build_eligible'])
+        self.assertNotIn('invalid-secret-fixture', report.read_text())
+
     def test_local_cli_reports_review_nonzero_and_refuses_overwrite(self):
         head=self.incoming({SHARED:'new\n'})
         report=self.fixture.root/'report.json'
@@ -193,6 +206,38 @@ class MainCompatibilityTests(unittest.TestCase):
         with self.assertRaisesRegex(main.sync.SyncError,'report changed'):
             main.prepare_candidate(self.repo,report,self.fixture.root/'forged')
         self.assertFalse((self.fixture.root/'forged').exists())
+
+    def test_build_outcome_distinguishes_review_build_and_infrastructure(self):
+        report = {'schema': main.SCHEMA, 'complete': True, 'publication_authorized': False,
+                  'status': 'BUILD_ELIGIBLE', 'build_eligible': True, 'candidate': 'a'*40,
+                  'base': 'b'*40, 'upstream': 'c'*40, 'tree': 'd'*40}
+        steps = {name: 'success' for name, _ in main.BUILD_STEPS}
+        for changed, expected in (({}, 'BUILD_PASSED'), ({'setup_jdk': 'failure'}, 'BUILD_INFRASTRUCTURE_FAILURE'),
+                                  ({'android_build': 'failure'}, 'BUILD_FAILED'), ({'go_checks': 'cancelled'}, 'BUILD_NOT_COMPLETED')):
+            with self.subTest(changed=changed):
+                result = main.build_outcome(report, 'a'*40, 'success', dict(steps, **changed))
+                self.assertEqual(result['status'], expected)
+                self.assertFalse(result['publication_authorized'])
+                self.assertFalse(result['release_qualified'])
+        self.assertEqual(main.build_outcome(report, 'e'*40, 'success', steps)['status'], 'EVIDENCE_UNVERIFIED')
+        refused = dict(report, status='CLEAN_REVIEW_REQUIRED', build_eligible=False, candidate=None)
+        self.assertEqual(main.build_outcome(refused, '', 'failure', {})['status'], 'REVIEW_REQUIRED')
+        self.assertEqual(main.build_outcome(dict(refused, status='CREDENTIAL_REFUSED'), '', 'failure', {})['status'], 'REHEARSAL_REFUSED')
+        self.assertEqual(main.build_outcome(dict(report, complete=False), 'a'*40, 'success', steps)['status'], 'EVIDENCE_UNVERIFIED')
+
+    def test_build_outcome_cli_writes_exclusive_evidence(self):
+        source = self.fixture.root/'review.json'
+        source.write_text(json.dumps({'schema': main.SCHEMA, 'complete': True, 'publication_authorized': False,
+                                      'status': 'CLEAN_REVIEW_REQUIRED', 'build_eligible': False, 'candidate': None}))
+        result = self.fixture.root/'build-outcome.json'
+        argv = [sys.executable, '-B', str(ROOT/'scripts/instadmx_main_compat.py'), '--report', str(source), '--record-build-outcome', str(result)]
+        env = dict(os.environ, REHEARSAL_OUTCOME='failure', CANDIDATE_SHA='')
+        observed = subprocess.run(argv, env=env, capture_output=True, text=True)
+        self.assertEqual(observed.returncode, 0, observed.stderr)
+        self.assertEqual(json.loads(result.read_text())['status'], 'REVIEW_REQUIRED')
+        before = result.read_bytes()
+        self.assertEqual(subprocess.run(argv, env=env, capture_output=True).returncode, 2)
+        self.assertEqual(result.read_bytes(), before)
 
     def test_workflow_read_only_and_full_candidate_roster(self):
         workflow=(ROOT/'.github/workflows/instadmx-main-compat.yml').read_text()

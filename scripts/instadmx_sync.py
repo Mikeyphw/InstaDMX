@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import re
+import stat
 import subprocess
 import sys
 import tempfile
@@ -25,7 +26,109 @@ OWNERSHIP = "config/instadmx-assets/instadmx-sync-ownership.json"
 
 
 class SyncError(RuntimeError):
-    pass
+    def __init__(self, message, *, status=None):
+        super().__init__(message)
+        self.status = status
+
+
+FAILURES = (SyncError, OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError)
+
+
+class ReviewReceipt:
+    """Reserve an exclusive report before work and retain the observed final outcome."""
+    def __init__(self, path, report):
+        self.path = Path(path).absolute() if path is not None else None
+        self.report = report
+        self.identity = None
+
+    def payload(self):
+        return (json.dumps(self.report, sort_keys=True) + "\n").encode("utf-8")
+
+    @staticmethod
+    def file_identity(value):
+        if not stat.S_ISREG(value.st_mode):
+            raise SyncError("Unsafe review report file")
+        return value.st_dev, value.st_ino
+
+    def __enter__(self):
+        if self.path is not None:
+            if any(parent.is_symlink() for parent in self.path.parents):
+                raise SyncError("Unsafe review report directory")
+            fd = os.open(self.path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+            with os.fdopen(fd, "wb") as stream:
+                self.identity = self.file_identity(os.fstat(stream.fileno()))
+                stream.write(self.payload())
+                stream.flush()
+                os.fsync(stream.fileno())
+        return self
+
+    def checkpoint(self):
+        if self.path is None:
+            return
+        if any(parent.is_symlink() for parent in self.path.parents):
+            raise SyncError("Unsafe review report directory")
+        if self.file_identity(self.path.lstat()) != self.identity:
+            raise SyncError("Review report identity changed")
+        # The last complete checkpoint survives an interrupted update. The
+        # private sibling is never a publication candidate or a second report.
+        fd, name = tempfile.mkstemp(prefix=".instadmx-receipt-", dir=self.path.parent)
+        temporary = Path(name)
+        try:
+            with os.fdopen(fd, "wb") as stream:
+                stream.write(self.payload())
+                stream.flush()
+                os.fsync(stream.fileno())
+                next_identity = self.file_identity(os.fstat(stream.fileno()))
+            if self.file_identity(self.path.lstat()) != self.identity:
+                raise SyncError("Review report identity changed")
+            os.replace(temporary, self.path)
+            self.identity = next_identity
+        finally:
+            temporary.unlink(missing_ok=True)
+
+    def stage(self, name):
+        self.report["stage"] = name
+        self.checkpoint()
+
+    def begin_action(self, operation, **identity):
+        row = dict(operation=operation, state="ATTEMPTED", **identity)
+        self.report["remote_actions"].append(row)
+        self.checkpoint()
+        return row
+
+    def verify_action(self, row):
+        row["state"] = "VERIFIED"
+        self.checkpoint()
+
+    def __exit__(self, kind, error, traceback):
+        if error is not None:
+            uncertain = False
+            for action in self.report.get("remote_actions", ()):
+                if action["state"] == "ATTEMPTED":
+                    action["state"] = "UNCERTAIN"
+                    uncertain = True
+            status = getattr(error, "status", None)
+            if uncertain:
+                status = "REMOTE_OUTCOME_UNCERTAIN"
+            elif status is None:
+                if not isinstance(error, SyncError):
+                    status = "INFRASTRUCTURE_FAILURE"
+                elif self.report["stage"] in ("credential_preflight", "git_preflight", "source_preflight", "rehearsal", "hosted_pins", "reviewed_merge"):
+                    status = "PREFLIGHT_REFUSED"
+                else:
+                    status = "OPERATION_REFUSED"
+            if status.endswith("REVIEW_REQUIRED"):
+                self.report["review_required"] = True
+            if "build_eligible" in self.report:
+                self.report["build_eligible"] = False
+            self.report.update(status=status, result="FAILED" if uncertain or status == "INFRASTRUCTURE_FAILURE" else "REFUSED",
+                               error_type=type(error).__name__)
+        else:
+            self.report["result"] = "REVIEW_REQUIRED" if self.report.get("review_required") else "COMPLETE"
+        self.report["complete"] = True
+        self.checkpoint()
+        print(json.dumps(self.report, sort_keys=True), flush=True)
+        return False
 
 
 def run(cwd, *args, allowed=(0,), env=None, binary=False):
@@ -44,10 +147,14 @@ def run(cwd, *args, allowed=(0,), env=None, binary=False):
         env = env.copy()
         env.pop("INSTADMX_MIRROR_TOKEN", None)
         env.pop("GITHUB_TOKEN", None)
+        env.pop("GH_ENTERPRISE_TOKEN", None)
+        env.pop("GH_DEBUG", None)
+        env["GH_HOST"] = "github.com"
+        env["GH_PROMPT_DISABLED"] = "1"
     result = subprocess.run(args, cwd=cwd, text=not binary, capture_output=True, timeout=120, env=env)
     if result.returncode not in allowed:
         # Never print credentials, command arguments or raw subprocess output.
-        raise SyncError(f"{operation} failed ({result.returncode})")
+        raise SyncError(f"{operation} failed ({result.returncode})", status="INFRASTRUCTURE_FAILURE")
     return result
 
 
@@ -116,6 +223,25 @@ def ownership_policy(cwd, base):
     return value, hashlib.sha256(raw).hexdigest()
 
 
+def git_execution_preflight(cwd):
+    forbidden = {"GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE",
+                 "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE",
+                 "GIT_CONFIG", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT", "GIT_EXTERNAL_DIFF",
+                 "GIT_EXEC_PATH", "GIT_SSH", "GIT_SSH_COMMAND", "GIT_PROXY_COMMAND",
+                 "GIT_ATTR_SOURCE", "GIT_CONFIG_SYSTEM", "GIT_SSL_NO_VERIFY"}
+    if any(key in forbidden or key.startswith(("GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_", "GIT_TRACE"))
+           for key in os.environ):
+        raise SyncError("Inherited Git execution overrides refused")
+    config = run(cwd, "git", "config", "--name-only", "--get-regexp",
+                 r"^(merge\..*\.driver|merge\.default|filter\..*\.(smudge|clean|process)|core\.(fsmonitor|attributesfile|worktree)|remote\..*\.(uploadpack|receivepack)|credential(\..*)?\.helper|diff\..*\.(command|textconv)|http(\..*)?\.(extraheader|sslverify))$",
+                 allowed=(0, 1))
+    if config.returncode != 1 or config.stdout:
+        raise SyncError("Custom merge/checkout drivers refused (or unsafe Git execution configuration)")
+    attributes = Path(git(cwd, "rev-parse", "--path-format=absolute", "--git-path", "info/attributes"))
+    if attributes.is_symlink() or (attributes.exists() and (not attributes.is_file() or attributes.stat().st_size)):
+        raise SyncError("External repository Git attributes refused")
+
+
 def graph_check(cwd):
     if git(cwd, "rev-parse", "--is-shallow-repository") != "false":
         raise SyncError("Shallow sync history refused")
@@ -148,6 +274,30 @@ def delta(cwd, older, newer):
     return result
 
 
+OWNERS = ("protected", "fork", "integration", "upstream")
+
+
+def matched_owners(path, policy):
+    return [owner for owner in OWNERS if path in policy.get(owner + "_paths", ())
+            or path.startswith(tuple(policy.get(owner + "_prefixes", ())))]
+
+
+def ownership_inventory(cwd, base, policy):
+    raw = run(cwd, "git", "ls-tree", "-r", "--name-only", "-z", base, binary=True).stdout
+    if raw and not raw.endswith(b"\0"):
+        raise SyncError("Incomplete ownership inventory")
+    paths = set(raw.decode("utf-8").rstrip("\0").split("\0")) if raw else set()
+    if not all(safe_policy_path(path) for path in paths):
+        raise SyncError("Unsafe ownership inventory path")
+    return {"precedence": ["hardcoded_protection", *OWNERS, "unknown"],
+            "absent_explicit_paths": {owner: sorted(set(policy[owner + "_paths"]) - paths) for owner in OWNERS},
+            "empty_prefixes": {owner: [prefix for prefix in policy.get(owner + "_prefixes", ())
+                                      if not any(path.startswith(prefix) for path in paths)] for owner in OWNERS},
+            "shadowed_explicit_paths": {owner: sorted(path for path in policy[owner + "_paths"]
+                                                       if path_owner(path, policy) != owner) for owner in OWNERS},
+            "unclassified_base_paths": sorted(path for path in paths if path_owner(path, policy) == "unknown")}
+
+
 def path_owner(path, policy):
     def matches(name):
         return path in policy.get(name + "_paths", ()) or path.startswith(tuple(policy.get(name + "_prefixes", ())))
@@ -170,15 +320,16 @@ def path_owner(path, policy):
 def plan_ownership(cwd, base, upstream, tag):
     if not SHA.fullmatch(base) or not SHA.fullmatch(upstream) or not TAG.fullmatch(tag):
         raise SyncError("Invalid source identity")
+    git_execution_preflight(cwd)
     graph_check(cwd)
-    verify_upstream_continuity(cwd, base, upstream, upstream, tag)
-    prior = json.loads(git(cwd, "show", f"{base}:{PROVENANCE}"))["commit"]
+    prior = verify_upstream_continuity(cwd, base, upstream, upstream, tag)["commit"]
     return ownership_delta(cwd, base, upstream, prior, tag)
 
 
 def ownership_delta(cwd, base, upstream, prior, tag):
     """Classify exact changes after the caller has validated provenance."""
     policy, digest = ownership_policy(cwd, base)
+    inventory = ownership_inventory(cwd, base, policy)
     fork = delta(cwd, prior, base)
     incoming = delta(cwd, prior, upstream)
     rows = []
@@ -201,13 +352,13 @@ def ownership_delta(cwd, base, upstream, prior, tag):
             # Do not even check out a candidate with changed Git attributes or submodule metadata.
             if path.rsplit("/", 1)[-1] in (".gitattributes", ".gitmodules"):
                 unsafe = True
-        rows.append({"path": path, "owner": owner, "fork": f, "upstream": u,
+        rows.append({"path": path, "owner": owner, "matched_owners": matched_owners(path, policy), "fork": f, "upstream": u,
                      "decision": "REVIEW" if reasons else "UPSTREAM_ONLY" if u else "KEEP_FORK",
                      "reasons": reasons, "unsafe_checkout": unsafe})
     return {"schema": "instadmx.sync-review.v1", "base": base, "base_tree": git(cwd, "rev-parse", base + "^{tree}"),
             "upstream": upstream, "upstream_tree": git(cwd, "rev-parse", upstream + "^{tree}"),
             "previous_upstream": prior, "tag": tag, "policy_sha256": digest,
-            "paths": rows, "conflicts": [], "result_changes": [], "tree": None,
+            "paths": rows, "ownership_audit": inventory, "conflicts": [], "result_changes": [], "tree": None,
             "review_required": any(row["reasons"] for row in rows),
             "unsafe_checkout": any(row["unsafe_checkout"] for row in rows)}
 
@@ -285,11 +436,14 @@ def prepare_merge(cwd, base, upstream, tag, *, report=None):
     """In a disposable checkout, create a merge and provenance commit or refuse."""
     if not SHA.fullmatch(base) or not SHA.fullmatch(upstream) or not TAG.fullmatch(tag):
         raise SyncError("Invalid source identity")
+    git_execution_preflight(cwd)
     graph_check(cwd)
     if git(cwd, "status", "--porcelain") or git(cwd, "rev-parse", "HEAD") != base:
         raise SyncError("Expected a clean checkout at the pinned base")
     if ancestor(cwd, upstream, base):
         return None
+    if report is not None and report["unsafe_checkout"]:
+        raise SyncError("Unsafe candidate checkout refused")
     result = run(cwd, "git", "merge", "--no-ff", "--no-commit", upstream, allowed=(0, 1))
     if result.returncode:
         try:
@@ -325,43 +479,77 @@ def gh(cwd, *args):
 
 
 
-def maybe_enable_auto_merge(cwd, number, head, *, base=None):
+def maybe_enable_auto_merge(cwd, number, head, *, base=None, receipt=None):
     if not SHA.fullmatch(head) or type(number) is not int or number <= 0:
         raise SyncError("Invalid PR identity")
+    def retained(reason):
+        print(reason)
+        return {"status": "PR_RETAINED_PROTECTION_UNVERIFIED", "auto_merge_method": None, "review_required": True}
     identity = json.loads(gh(cwd, "api", f"repos/{REPO}"))
     if not identity.get("allow_auto_merge"):
-        print("Auto-merge disabled by repository configuration; PR retained")
-        return
-    # A missing/denied branch protection read must fail closed rather than infer
-    # protection from a successful check or a repository preference.
+        return retained("Auto-merge disabled by repository configuration; PR retained")
     try:
         protection = json.loads(gh(cwd, "api", f"repos/{REPO}/branches/main/protection/required_status_checks"))
     except SyncError:
-        print("Cannot verify required branch protection; PR retained for manual review")
-        return
+        return retained("Cannot verify required branch protection; PR retained for manual review")
     checks = set(protection.get("contexts", [])) | {item.get("context") for item in protection.get("checks", [])}
     if "InstaDMX required CI" not in checks or protection.get("strict") is not True:
-        print("Strict required CI check 'InstaDMX required CI' not configured; PR retained")
-        return
+        return retained("Strict required CI check 'InstaDMX required CI' not configured; PR retained")
     try:
         admins = json.loads(gh(cwd, "api", f"repos/{REPO}/branches/main/protection/enforce_admins"))
     except SyncError:
-        print("Cannot verify administrator enforcement; PR retained for manual review")
-        return
+        return retained("Cannot verify administrator enforcement; PR retained for manual review")
     if admins.get("enabled") is not True or identity.get("allow_merge_commit") is not True:
-        print("Protected merge commits unavailable; PR retained for manual review")
-        return
-    # GitHub enforces reviews and required checks on the exact candidate head.
-    pr = json.loads(gh(cwd, "pr", "view", str(number), "--repo", REPO, "--json", "headRefOid,baseRefName,state,autoMergeRequest"))
-    if pr.get("headRefOid") != head or pr.get("baseRefName") != "main" or pr.get("state") != "OPEN":
-        raise SyncError("PR identity changed")
-    if pr.get("autoMergeRequest") is not None:
-        print(f"Auto-merge already enabled for PR {number}")
-        return
+        return retained("Protected merge commits unavailable; PR retained for manual review")
+
+    def observe():
+        pr = json.loads(gh(cwd, "pr", "view", str(number), "--repo", REPO, "--json",
+                           "headRefOid,baseRefName,state,autoMergeRequest,mergeCommit"))
+        if pr.get("headRefOid") != head or pr.get("baseRefName") != "main":
+            raise SyncError("PR identity changed")
+        if pr.get("state") == "MERGED":
+            merged = (pr.get("mergeCommit") or {}).get("oid")
+            if not base or not isinstance(merged, str) or not SHA.fullmatch(merged):
+                raise SyncError("Completed merge identity unavailable")
+            git(cwd, "fetch", "--no-tags", "origin", MAIN_REF)
+            observed_main = git(cwd, "rev-parse", "FETCH_HEAD")
+            if (remote_ref(cwd, MAIN_REF) != observed_main or not ancestor(cwd, merged, observed_main)
+                    or git(cwd, "show", "-s", "--format=%P", merged).split() != [base, head]
+                    or git(cwd, "rev-parse", merged + "^{tree}") != git(cwd, "rev-parse", head + "^{tree}")):
+                raise SyncError("Completed merge ancestry or tree differs")
+            return {"status": "MERGED_VERIFIED", "auto_merge_method": "MERGE", "merge_commit": merged, "pr_state": "MERGED"}
+        if pr.get("state") != "OPEN":
+            raise SyncError("PR identity changed")
+        request = pr.get("autoMergeRequest")
+        if request is None:
+            return None
+        if not isinstance(request, dict) or request.get("mergeMethod") != "MERGE":
+            raise SyncError("Existing auto-merge method is not MERGE; owner review required", status="AUTO_MERGE_REVIEW_REQUIRED")
+        if base is not None:
+            ensure_current_base(cwd, base)
+        return {"status": "AUTO_MERGE_REQUEST_VERIFIED", "auto_merge_method": "MERGE"}
+
+    observed = observe()
+    if observed is not None:
+        return observed
     if base is not None:
         ensure_current_base(cwd, base)
-    gh(cwd, "pr", "merge", str(number), "--repo", REPO, "--auto", "--merge", "--match-head-commit", head)
-    print(f"Protected auto-merge requested for PR {number}")
+    action = receipt.begin_action("request_auto_merge", pr_number=number, head=head, method="MERGE") if receipt else None
+    try:
+        gh(cwd, "pr", "merge", str(number), "--repo", REPO, "--auto", "--merge", "--match-head-commit", head)
+    except (SyncError, OSError, subprocess.SubprocessError):
+        # The provider may have accepted the write before the transport failed.
+        # Read back once; never replay an uncertain mutation.
+        observed = observe()
+        if observed is None:
+            raise
+    else:
+        observed = observe()
+        if observed is None:
+            raise SyncError("Auto-merge request not observed after mutation")
+    if receipt:
+        receipt.verify_action(action)
+    return observed
 
 
 def verify_origin(cwd):
@@ -399,7 +587,7 @@ def authenticated_push(cwd, head, ref, *, mirror):
     # The mirror uses GitHub's workflow token; a PAT could trigger upstream workflows.
     env = os.environ.copy()
     for key in list(env):
-        if key.startswith(("GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_")) or key == "GIT_CONFIG_COUNT":
+        if key.startswith(("GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_")) or key in ("GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS"):
             env.pop(key)
     header = base64.b64encode(("x-access-token:" + token).encode()).decode()
     settings = (("http.extraHeader", ""), (f"http.{push_url}.extraHeader", "AUTHORIZATION: basic " + header),
@@ -441,7 +629,9 @@ def release_version(tag):
 
 def recorded_provenance(cwd, base):
     try:
-        prior = json.loads(git(cwd, "show", f"{base}:{PROVENANCE}"))
+        if not git(cwd, "ls-tree", base, "--", PROVENANCE).startswith("100644 blob "):
+            raise SyncError("Unsafe committed upstream provenance mode")
+        prior = json.loads(git(cwd, "show", f"{base}:{PROVENANCE}"), object_pairs_hook=unique_object)
     except (ValueError, SyncError) as exc:
         raise SyncError("Missing or invalid committed upstream provenance") from exc
     if (not isinstance(prior, dict) or set(prior) != {"repository", "tag", "commit", "tree"}
@@ -465,6 +655,7 @@ def verify_upstream_continuity(cwd, base, upstream, mirror, tag):
         raise SyncError("Upstream retagged the recorded stable release")
     if not ancestor(cwd, previous, upstream) or not ancestor(cwd, previous, mirror):
         raise SyncError("Upstream history no longer descends from recorded provenance")
+    return prior
 
 def emit_review(review, report_path=None):
     payload = json.dumps(review, sort_keys=True, indent=None) + "\n"
@@ -479,24 +670,45 @@ def emit_review(review, report_path=None):
 
 
 def synchronize(cwd, *, check_only=False, report_path=None):
-    if os.environ.get("GITHUB_REPOSITORY") != REPO or not os.environ.get("GH_TOKEN"):
-        raise SyncError("The exact fork and an authorized API token are required")
+    report = {"schema": "instadmx.sync-review.v1", "mode": "check-only" if check_only else "synchronize",
+              "status": "IN_PROGRESS", "stage": "credential_preflight", "complete": False,
+              "remote_actions": [], "publication_authorized": False}
+    with ReviewReceipt(report_path, report) as receipt:
+        _synchronize(cwd, check_only, receipt)
+    return report
+
+
+def _synchronize(cwd, check_only, receipt):
+    review = receipt.report
+    if os.environ.get("GITHUB_REPOSITORY") != REPO:
+        raise SyncError("The exact fork is required")
+    if not os.environ.get("GH_TOKEN", "").strip():
+        review["credential_reason"] = "MISSING_API_TOKEN" if check_only else "MISSING_INSTADMX_SYNC_TOKEN"
+        raise SyncError("The exact fork and an authorized API token are required", status="CREDENTIAL_REFUSED")
     if os.environ.get("GITHUB_REF") != MAIN_REF:
         raise SyncError("Synchronization must run from main")
     if not check_only:
         mirror_token = os.environ.get("INSTADMX_MIRROR_TOKEN", "")
-        if not mirror_token or mirror_token == os.environ["GH_TOKEN"]:
-            raise SyncError("A separate GitHub workflow mirror token is required")
+        if not mirror_token.strip() or mirror_token == os.environ["GH_TOKEN"]:
+            review["credential_reason"] = "MISSING_OR_NONINDEPENDENT_MIRROR_TOKEN"
+            raise SyncError("A separate GitHub workflow mirror token is required", status="CREDENTIAL_REFUSED")
+    receipt.stage("git_preflight")
+    git_execution_preflight(cwd)
+    graph_check(cwd)
+    receipt.stage("source_preflight")
     identity = json.loads(gh(cwd, "api", f"repos/{REPO}"))
     if identity.get("id") != FORK_ID or (identity.get("parent") or {}).get("id") != UPSTREAM_ID or identity.get("default_branch") != "main":
         raise SyncError("Fork identity mismatch")
+    if not check_only and (identity.get("permissions") or {}).get("push") is not True:
+        review["credential_reason"] = "FORK_PUSH_PERMISSION_UNVERIFIED"
+        raise SyncError("Cannot verify fork push permission for synchronization token", status="CREDENTIAL_REFUSED")
     verify_origin(cwd)
-    graph_check(cwd)
     git(cwd, "fetch", "--no-tags", "origin", MAIN_REF)
     base = git(cwd, "rev-parse", "FETCH_HEAD")
     ensure_current_base(cwd, base)
     if git(cwd, "rev-parse", "HEAD") != base or git(cwd, "status", "--porcelain"):
         raise SyncError("Synchronization implementation checkout is not the exact clean fork main")
+    review["base"] = base
     release = json.loads(gh(cwd, "api", f"repos/{UPSTREAM}/releases/latest"))
     tag = release.get("tag_name", "")
     if not isinstance(tag, str) or not TAG.fullmatch(tag) or release.get("draft") is not False or release.get("prerelease") is not False:
@@ -510,40 +722,50 @@ def synchronize(cwd, *, check_only=False, report_path=None):
     upstream = git(cwd, "rev-parse", "FETCH_HEAD^{commit}")
     if not ancestor(cwd, upstream, mirror):
         raise SyncError("Stable release not reachable from upstream main")
-    verify_upstream_continuity(cwd, base, upstream, mirror, tag)
-    review = plan_ownership(cwd, base, upstream, tag)
-    # The previously published mirror must be in the new upstream main ancestry.
+    prior = verify_upstream_continuity(cwd, base, upstream, mirror, tag)
+    review.update(plan_ownership(cwd, base, upstream, tag), mirror=mirror,
+                  recorded_provenance=prior, expected_provenance={"repository": UPSTREAM, "tag": tag,
+                  "commit": upstream, "tree": git(cwd, "rev-parse", upstream + "^{tree}")})
+    integrated = ancestor(cwd, upstream, base)
+    if integrated and prior != review["expected_provenance"]:
+        review.update(tree=review["base_tree"], review_required=True, status="PROVENANCE_REVIEW_REQUIRED")
+        if not check_only:
+            raise SyncError("Integrated source has stale stable provenance; owner review required", status="PROVENANCE_REVIEW_REQUIRED")
+        return
+    receipt.stage("mirror_reconciliation")
     previous_mirror = remote_ref(cwd, MIRROR_REF)
+    review["previous_mirror"] = previous_mirror
     if previous_mirror and previous_mirror != mirror:
         git(cwd, "fetch", "--no-tags", "origin", MIRROR_REF)
         if git(cwd, "rev-parse", "FETCH_HEAD") != previous_mirror or not ancestor(cwd, previous_mirror, mirror):
             raise SyncError("Upstream mirror moved or was rewritten; no force push")
     if not check_only and previous_mirror != mirror:
         ensure_current_base(cwd, base)
+        action = receipt.begin_action("publish_mirror", ref=MIRROR_REF, head=mirror)
         authenticated_push(cwd, mirror, MIRROR_REF, mirror=True)
-    def emit(status):
-        review.update(mode="check-only" if check_only else "synchronize", mirror=mirror, status=status)
-        emit_review(review, report_path)
-    if ancestor(cwd, upstream, base):
-        review["tree"] = review["base_tree"]
-        emit("ALREADY_SYNCHRONIZED")
+        receipt.verify_action(action)
+    if integrated:
+        review.update(tree=review["base_tree"], status="ALREADY_SYNCHRONIZED", review_required=False)
         return
     if review["unsafe_checkout"]:
-        emit("REVIEW_REQUIRED")
+        review["status"] = "REVIEW_REQUIRED"
         if not check_only:
-            raise SyncError("Unsafe upstream file type or Git metadata; owner review required before publication")
+            raise SyncError("Unsafe upstream file type or Git metadata; owner review required before publication", status="REVIEW_REQUIRED")
         return
+    receipt.stage("candidate_rehearsal")
     branch = f"sync/{tag}-{upstream[:12]}-{base[:12]}"
     ref = "refs/heads/" + branch
+    review["candidate_ref"] = ref
     with tempfile.TemporaryDirectory(prefix="instadmx-check-" if check_only else "instadmx-sync-") as directory:
         checkout = Path(directory) / "candidate"
+        git_execution_preflight(cwd)
         git(cwd, "worktree", "add", "--detach", str(checkout), base)
         try:
             try:
                 head = prepare_merge(checkout, base, upstream, tag, report=review)
-            except SyncError:
+            except SyncError as exc:
                 if review["conflicts"]:
-                    emit("CONFLICT_REVIEW_REQUIRED")
+                    exc.status = "CONFLICT_REVIEW_REQUIRED"
                 raise
             if not head:
                 raise SyncError("Unexpected no-op after merge preflight")
@@ -552,11 +774,13 @@ def synchronize(cwd, *, check_only=False, report_path=None):
             workflow_changes = candidate_workflow_changes(cwd, base, head)
             review["workflow_changes"] = workflow_changes.splitlines()
             review["review_required"] = review["review_required"] or bool(workflow_changes)
-            emit("REVIEW_REQUIRED" if review["review_required"] else "MERGE_CLEAN")
+            review["status"] = "REVIEW_REQUIRED" if review["review_required"] else "MERGE_CLEAN"
             if check_only or review["review_required"]:
                 if check_only:
                     return
-                raise SyncError("Upstream candidate requires owner review before publication")
+                raise SyncError("Upstream candidate requires owner review before publication", status="REVIEW_REQUIRED")
+            review["publication_authorized"] = True
+            receipt.stage("pr_reconciliation")
             ensure_current_base(cwd, base)
             existing = json.loads(gh(cwd, "pr", "list", "--repo", REPO, "--head", branch, "--base", "main", "--state", "all", "--json", "number,headRefOid,state"))
             if not isinstance(existing, list) or len(existing) > 1:
@@ -566,6 +790,7 @@ def synchronize(cwd, *, check_only=False, report_path=None):
                 if not isinstance(closed_head, str) or not SHA.fullmatch(closed_head):
                     raise SyncError("Invalid closed synchronization PR head")
                 verify_pr(cwd, existing[0]["number"], branch, closed_head, base, expected_state="closed")
+                review.update(status="PR_CLOSED_RETAINED", pr_number=existing[0]["number"], pr_head=closed_head)
                 print("Previous synchronization PR is closed; respecting its disposition")
                 return
             if existing and existing[0].get("state") != "OPEN":
@@ -582,24 +807,42 @@ def synchronize(cwd, *, check_only=False, report_path=None):
                 if existing:
                     raise SyncError("Open PR has no matching branch")
                 ensure_current_base(cwd, base)
+                action = receipt.begin_action("publish_candidate", ref=ref, head=head)
                 authenticated_push(cwd, head, ref, mirror=False)
+                receipt.verify_action(action)
+            review["candidate"] = head
             ensure_current_base(cwd, base)
             if remote_ref(cwd, ref) != head:
                 raise SyncError("Candidate branch changed before PR reconciliation")
+            creation = None
             if not existing:
-                print(gh(cwd, "pr", "create", "--repo", REPO, "--base", "main", "--head", branch,
-                         "--title", f"Synchronize InstaDM {tag}", "--body", f"Upstream commit `{upstream}`; base `{base}`. Required hosted CI and independent acceptance apply."))
+                creation = receipt.begin_action("create_pr", ref=ref, head=head, base=base)
+                gh(cwd, "pr", "create", "--repo", REPO, "--base", "main", "--head", branch,
+                   "--title", f"Synchronize InstaDM {tag}", "--body", f"Upstream commit `{upstream}`; base `{base}`. Required hosted CI and independent acceptance apply.")
                 existing = json.loads(gh(cwd, "pr", "list", "--repo", REPO, "--head", branch, "--base", "main", "--state", "all", "--json", "number,headRefOid,state"))
             if (not isinstance(existing, list) or len(existing) != 1
                     or existing[0].get("headRefOid") != head or existing[0].get("state") != "OPEN"):
                 raise SyncError("PR has not been reconciled with the verified candidate")
             pr = verify_pr(cwd, existing[0]["number"], branch, head, base)
+            review.update(pr_number=existing[0]["number"], pr_head=head, pr_state="OPEN")
+            if creation is not None:
+                creation["pr_number"] = existing[0]["number"]
+                receipt.verify_action(creation)
             if pr.get("draft") is True:
+                review.update(status="PR_DRAFT_RETAINED", review_required=True)
                 print("Synchronization PR is a draft; retained for manual review")
                 return
-            maybe_enable_auto_merge(cwd, existing[0]["number"], head, base=base)
+            receipt.stage("auto_merge")
+            review.update(maybe_enable_auto_merge(cwd, existing[0]["number"], head, base=base, receipt=receipt))
         finally:
-            git(cwd, "worktree", "remove", "--force", str(checkout))
+            # Preserve the failing operation stage if cleanup itself succeeds.
+            try:
+                git(cwd, "worktree", "remove", "--force", str(checkout))
+            except FAILURES:
+                review["cleanup"] = "FAILED"
+                raise
+            else:
+                review["cleanup"] = "VERIFIED"
 
 
 def main():
@@ -612,13 +855,19 @@ def main():
     args = parser.parse_args()
     try:
         if args.inspect_reviewed_merge:
-            if args.check_only:
-                raise SyncError("Select only one read-only mode")
-            emit_review(inspect_reviewed_merge(args.repo.resolve(), *args.inspect_reviewed_merge), args.report)
+            report = {"schema": "instadmx.sync-review.v1", "mode": "inspect-reviewed-merge",
+                      "stage": "reviewed_merge", "status": "IN_PROGRESS", "complete": False,
+                      "remote_actions": [], "publication_authorized": False}
+            with ReviewReceipt(args.report, report):
+                if args.check_only:
+                    raise SyncError("Select only one read-only mode")
+                report.update(inspect_reviewed_merge(args.repo.resolve(), *args.inspect_reviewed_merge))
         else:
             synchronize(args.repo.resolve(), check_only=args.check_only, report_path=args.report)
-    except (SyncError, OSError, ValueError, subprocess.TimeoutExpired) as exc:
-        print(f"Synchronization stopped: {exc}", file=sys.stderr)
+    except FAILURES as exc:
+        # Only controlled SyncError messages may be printed; exceptions from
+        # JSON, subprocesses and files can contain credentials or raw input.
+        print("Synchronization stopped: " + (str(exc) if isinstance(exc, SyncError) else type(exc).__name__), file=sys.stderr)
         return 1
     return 0
 

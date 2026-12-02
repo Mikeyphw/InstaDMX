@@ -72,6 +72,8 @@ spec.loader.exec_module(sync)
 
 class MergeTests(unittest.TestCase):
     def setUp(self):
+        from tests.test_compatibility import isolate_git
+        isolate_git(self)
         self.tmp = tempfile.TemporaryDirectory()
         self.repo = pathlib.Path(self.tmp.name)
         self.git('init', '-q', '-b', 'main')
@@ -135,9 +137,11 @@ class AutoMergeTests(unittest.TestCase):
                 sync.maybe_enable_auto_merge(ROOT, 1, "a"*40)
             self.assertEqual(gh.call_count, 4)
     def test_protected_exact_pr_enables_auto_merge(self):
-        with patch.object(sync, "gh", side_effect=[json.dumps({"allow_auto_merge": True, "allow_merge_commit": True}), json.dumps({"strict": True, "contexts": ["InstaDMX required CI"]}), json.dumps({"enabled": True}), json.dumps({"headRefOid": "a"*40, "baseRefName": "main", "state": "OPEN", "autoMergeRequest": None}), "ok"]) as gh:
-            sync.maybe_enable_auto_merge(ROOT, 1, "a"*40)
-            self.assertEqual(gh.call_args.args[-2:], ("--match-head-commit", "a"*40))
+        with patch.object(sync, "gh", side_effect=[json.dumps({"allow_auto_merge": True, "allow_merge_commit": True}), json.dumps({"strict": True, "contexts": ["InstaDMX required CI"]}), json.dumps({"enabled": True}), json.dumps({"headRefOid": "a"*40, "baseRefName": "main", "state": "OPEN", "autoMergeRequest": None}), "ok", json.dumps({"headRefOid": "a"*40, "baseRefName": "main", "state": "OPEN", "autoMergeRequest": {"mergeMethod": "MERGE"}})]) as gh:
+            result = sync.maybe_enable_auto_merge(ROOT, 1, "a"*40)
+            self.assertEqual(gh.call_args_list[-2].args[-2:], ("--match-head-commit", "a"*40))
+            self.assertEqual(result["status"], "AUTO_MERGE_REQUEST_VERIFIED")
+            self.assertEqual(gh.call_count, 6)
 
 if __name__ == "__main__":
     unittest.main()

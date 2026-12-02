@@ -150,6 +150,7 @@ The fork settings screen boundary is now a typed, revision-bound `ForkSettingsPo
 | --- | --- |
 | M13 | Implemented: ownership-aware synchronization and reviewed conflict handling |
 | M14 | Implemented: read-only upstream-main compatibility and isolated hosted candidate builds |
+| M14-HF02 | Synchronization correctness, security and lifecycle evidence; hosted acceptance pending |
 | M15 | Historical replay and rollback qualification |
 
 ## M13: intelligent synchronization
@@ -159,3 +160,8 @@ A base-bound ownership manifest and Git delta planner now distinguish fork, inte
 ## M14: continuous compatibility
 
 The separate upstream-main workflow reports exact source and conflict evidence; only eligible candidates receive the full experimental hosted build roster. Stable release synchronization, provenance, and signed release qualification are unaffected. Hosted rehearsal remains pending until the workflow is merged and actually runs.
+
+
+## M14-HF02: synchronization correctness and security
+
+The shared execution preflight, provenance reconciliation, protected auto-merge readback and ownership audit close G01–G04, G06–G07, G09 and G14 locally. G05 now refuses missing or unverified credentials with structured evidence; the actual secret and hosted synchronization remain owner/host gates. Tests cover custom driver and filter refusal, stale provenance, mismatched merge method, missing credentials, immutable report reservation, interrupted remote operations and experimental build outcome classification. The reviewed experimental build route, deeper Android integration and historical replay remain separate HF03/HF04/M15 work.

@@ -339,8 +339,20 @@ sync = importlib.util.module_from_spec(sync_spec)
 sync_spec.loader.exec_module(sync)
 
 
+def isolate_git(test):
+    # Real fixture repositories must not inherit runner-wide Git LFS filters,
+    # repository redirections or command-scope configuration.
+    env = {key: value for key, value in os.environ.items() if not key.startswith('GIT_')}
+    env.update(GIT_CONFIG_NOSYSTEM='1', GIT_CONFIG_GLOBAL=os.devnull,
+               GIT_NO_REPLACE_OBJECTS='1', GIT_TERMINAL_PROMPT='0')
+    isolation = patch.dict(os.environ, env, clear=True)
+    isolation.start()
+    test.addCleanup(isolation.stop)
+
+
 class SyncRehearsalTests(unittest.TestCase):
     def setUp(self):
+        isolate_git(self)
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.root = pathlib.Path(self.tmp.name)
@@ -368,12 +380,13 @@ class SyncRehearsalTests(unittest.TestCase):
         self.prs = []
         self.calls = []
         self.git_calls = []
-        self.addCleanup(patch.stopall)
-        patch.dict(os.environ, {"GITHUB_REPOSITORY": sync.REPO, "GITHUB_REF": "refs/heads/main", "GH_TOKEN": "fixture-only", "INSTADMX_MIRROR_TOKEN": "mirror-fixture-only"}).start()
-        patch.object(sync, "git", side_effect=self.git).start()
-        patch.object(sync, "gh", side_effect=self.gh).start()
         self.pushes = []
-        patch.object(sync, "authenticated_push", side_effect=self.push).start()
+        for fixture_patch in (patch.dict(os.environ, {"GITHUB_REPOSITORY": sync.REPO, "GITHUB_REF": "refs/heads/main", "GH_TOKEN": "fixture-only", "INSTADMX_MIRROR_TOKEN": "mirror-fixture-only"}),
+                              patch.object(sync, "git", side_effect=self.git),
+                              patch.object(sync, "gh", side_effect=self.gh),
+                              patch.object(sync, "authenticated_push", side_effect=self.push)):
+            fixture_patch.start()
+            self.addCleanup(fixture_patch.stop)
 
     def author(self, cwd):
         self.real_git(cwd, "config", "user.email", "fixture@example.invalid")
@@ -402,7 +415,7 @@ class SyncRehearsalTests(unittest.TestCase):
     def gh(self, cwd, *args):
         self.calls.append(args)
         if args == ("api", f"repos/{sync.REPO}"):
-            return json.dumps({"id": 1478219820, "parent": {"id": 1436202900}, "default_branch": "main", "allow_auto_merge": True, "allow_merge_commit": True})
+            return json.dumps({"id": 1478219820, "parent": {"id": 1436202900}, "default_branch": "main", "allow_auto_merge": True, "allow_merge_commit": True, "permissions": {"push": True}})
         if args == ("api", f"repos/{sync.UPSTREAM}/releases/latest"):
             return json.dumps({"tag_name": "v1.16.0", "draft": False, "prerelease": False})
         if args[0] == "api" and args[1].endswith("required_status_checks"):
@@ -423,10 +436,11 @@ class SyncRehearsalTests(unittest.TestCase):
             self.prs = [{"number": 17, "headRefOid": head, "state": "OPEN"}]
             return "fixture PR"
         if args[:2] == ("pr", "view"):
-            return json.dumps({"headRefOid": self.prs[0]["headRefOid"], "baseRefName": "main", "state": "OPEN", "autoMergeRequest": None})
+            return json.dumps({"headRefOid": self.prs[0]["headRefOid"], "baseRefName": "main", "state": "OPEN", "autoMergeRequest": getattr(self, "auto_request", None)})
         if args[:2] == ("pr", "merge"):
             if args[-2:] != ("--match-head-commit", self.prs[0]["headRefOid"]):
                 raise AssertionError("Auto-merge must pin the observed head")
+            self.auto_request = {"mergeMethod": "MERGE"}
             return "fixture merge request"
         raise AssertionError(args)
 
@@ -437,6 +451,123 @@ class SyncRehearsalTests(unittest.TestCase):
         self.assertEqual(self.real_git(self.fork, "rev-parse", "HEAD"), self.base)
         self.assertEqual(self.real_git(self.fork, "status", "--porcelain"), "")
         self.assertEqual(self.real_git(self.fork, "worktree", "list", "--porcelain").count("worktree "), 1)
+
+    def test_missing_sync_credential_retains_structured_report(self):
+        path = self.root / 'refusal.json'
+        with patch.dict(os.environ, {'GH_TOKEN': ''}), contextlib.redirect_stdout(io.StringIO()):
+            with self.assertRaises(sync.SyncError):
+                sync.synchronize(self.fork, report_path=path)
+        report = json.loads(path.read_text())
+        self.assertEqual(report['status'], 'CREDENTIAL_REFUSED')
+        self.assertEqual(report['stage'], 'credential_preflight')
+        self.assertEqual(report['remote_actions'], [])
+        self.assertEqual(self.pushes, [])
+
+    def test_integrated_source_with_stale_provenance_requires_review(self):
+        self.real_git(self.fork, 'fetch', str(self.upstream), 'main')
+        self.real_git(self.fork, 'merge', '--no-edit', '--no-ff', 'FETCH_HEAD')
+        self.base = self.real_git(self.fork, 'rev-parse', 'HEAD')
+        self.real_git(self.fork, 'push', 'origin', 'main')
+        path = self.root / 'stale.json'
+        with contextlib.redirect_stdout(io.StringIO()):
+            sync.synchronize(self.fork, check_only=True, report_path=path)
+        report = json.loads(path.read_text())
+        self.assertEqual(report['status'], 'PROVENANCE_REVIEW_REQUIRED')
+        self.assertTrue(report['review_required'])
+        self.assertEqual(report['recorded_provenance']['tag'], 'v1.15.0')
+        self.assertEqual(report['expected_provenance']['tag'], 'v1.16.0')
+        self.assertEqual(self.pushes, [])
+        self.assert_pristine()
+
+    def test_incompatible_existing_auto_merge_refused_and_reported(self):
+        self.auto_request = {'mergeMethod': 'SQUASH'}
+        path = self.root / 'auto-refusal.json'
+        with contextlib.redirect_stdout(io.StringIO()):
+            with self.assertRaisesRegex(sync.SyncError, 'merge method'):
+                sync.synchronize(self.fork, report_path=path)
+        report = json.loads(path.read_text())
+        self.assertEqual(report['stage'], 'auto_merge')
+        self.assertEqual(report['status'], 'AUTO_MERGE_REVIEW_REQUIRED')
+        self.assertEqual(report['pr_number'], 17)
+        self.assertFalse(any(args[:2] == ('pr', 'merge') for args in self.calls))
+        self.assert_pristine()
+
+    def test_success_report_binds_delivery_and_auto_merge_readback(self):
+        path = self.root / 'delivery.json'
+        with contextlib.redirect_stdout(io.StringIO()):
+            sync.synchronize(self.fork, report_path=path)
+        report = json.loads(path.read_text())
+        self.assertEqual(report['status'], 'AUTO_MERGE_REQUEST_VERIFIED')
+        self.assertEqual(report['pr_number'], 17)
+        self.assertEqual(report['candidate'], self.prs[0]['headRefOid'])
+        self.assertEqual(report['auto_merge_method'], 'MERGE')
+        self.assertTrue(all(row['state'] == 'VERIFIED' for row in report['remote_actions']))
+        self.assert_pristine()
+
+    def test_missing_report_reservation_prevents_remote_mutation(self):
+        path = self.root / 'existing.json'
+        path.write_text('prior evidence')
+        with self.assertRaises(FileExistsError):
+            sync.synchronize(self.fork, report_path=path)
+        self.assertEqual(path.read_text(), 'prior evidence')
+        self.assertEqual(self.pushes, [])
+        self.assertEqual(self.calls, [])
+
+    def test_unverified_push_permission_refused_before_mirror(self):
+        def denied(cwd, *args):
+            data = self.gh(cwd, *args)
+            if args == ('api', f'repos/{sync.REPO}'):
+                value = json.loads(data)
+                value['permissions'] = {'push': False}
+                return json.dumps(value)
+            return data
+        path = self.root / 'denied.json'
+        with patch.object(sync, 'gh', side_effect=denied), contextlib.redirect_stdout(io.StringIO()):
+            with self.assertRaisesRegex(sync.SyncError, 'push permission'):
+                sync.synchronize(self.fork, report_path=path)
+        self.assertEqual(json.loads(path.read_text())['credential_reason'], 'FORK_PUSH_PERMISSION_UNVERIFIED')
+        self.assertEqual(self.pushes, [])
+
+    def test_uncertain_remote_action_not_reported_as_success(self):
+        path = self.root / 'uncertain.json'
+        def interrupted(cwd, head, ref, *, mirror):
+            self.push(cwd, head, ref, mirror=mirror)
+            raise subprocess.TimeoutExpired(['fixture-token-not-for-report'], 1)
+        with patch.object(sync, 'authenticated_push', side_effect=interrupted), contextlib.redirect_stdout(io.StringIO()):
+            with self.assertRaises(subprocess.TimeoutExpired):
+                sync.synchronize(self.fork, report_path=path)
+        report = json.loads(path.read_text())
+        self.assertEqual(report['status'], 'REMOTE_OUTCOME_UNCERTAIN')
+        self.assertEqual(report['remote_actions'][0]['state'], 'UNCERTAIN')
+        self.assertEqual(len(self.pushes), 1)
+        self.assertNotIn('fixture-token-not-for-report', path.read_text())
+
+    def test_auto_merge_lost_response_reconciled_without_replay(self):
+        path = self.root / 'reconciled.json'
+        def interrupted(cwd, *args):
+            value = self.gh(cwd, *args)
+            if args[:2] == ('pr', 'merge'):
+                raise subprocess.TimeoutExpired(['fixture'], 1)
+            return value
+        with patch.object(sync, 'gh', side_effect=interrupted), contextlib.redirect_stdout(io.StringIO()):
+            sync.synchronize(self.fork, report_path=path)
+        self.assertEqual(json.loads(path.read_text())['status'], 'AUTO_MERGE_REQUEST_VERIFIED')
+        self.assertEqual(sum(a[:2] == ('pr', 'merge') for a in self.calls), 1)
+
+    def test_auto_merge_request_without_readback_stays_uncertain(self):
+        path = self.root / 'missing-readback.json'
+        def not_accepted(cwd, *args):
+            value = self.gh(cwd, *args)
+            if args[:2] == ('pr', 'merge'):
+                self.auto_request = None
+            return value
+        with patch.object(sync, 'gh', side_effect=not_accepted), contextlib.redirect_stdout(io.StringIO()):
+            with self.assertRaisesRegex(sync.SyncError, 'not observed'):
+                sync.synchronize(self.fork, report_path=path)
+        report = json.loads(path.read_text())
+        self.assertEqual(report['status'], 'REMOTE_OUTCOME_UNCERTAIN')
+        self.assertEqual(report['remote_actions'][-1]['state'], 'UNCERTAIN')
+        self.assertEqual(sum(a[:2] == ('pr', 'merge') for a in self.calls), 1)
 
     def test_readonly_clean_merge_does_not_publish(self):
         before = self.refs()
@@ -464,8 +595,11 @@ class SyncRehearsalTests(unittest.TestCase):
 
     def test_readonly_noop_writes_identity_bound_report(self):
         # Move the local stable release back to the exact recorded provenance.
-        prior = json.loads((self.fork / sync.PROVENANCE).read_text())["commit"]
-        self.real_git(self.upstream, "tag", "-f", "v1.16.0", prior)
+        prior = json.loads((self.fork / sync.PROVENANCE).read_text())
+        self.real_git(self.upstream, "tag", "-f", "v1.16.0", prior["commit"])
+        prior["tag"] = "v1.16.0"
+        self.base = self.commit(self.fork, sync.PROVENANCE, json.dumps(prior))
+        self.real_git(self.fork, "push", "origin", "main")
         path = self.root / "review.json"
         before = self.refs()
         with contextlib.redirect_stdout(io.StringIO()) as output:
@@ -680,7 +814,7 @@ class SyncRehearsalTests(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()):
             sync.synchronize(self.fork)
         route = [args[1] for args in self.calls if args[0] == "pr"]
-        self.assertEqual(route, ["list", "create", "list", "view", "merge"])
+        self.assertEqual(route, ["list", "create", "list", "view", "merge", "view"])
         self.assertEqual([(ref, mirror) for _, ref, mirror in self.pushes], [(sync.MIRROR_REF, True), ("refs/heads/sync/v1.16.0-" + self.upstream_commit[:12] + "-" + self.base[:12], False)])
         head = self.prs[0]["headRefOid"]
         self.assertEqual(self.real_git(self.origin, "show", "-s", "--format=%P", head).split(), [self.base, self.upstream_commit])
@@ -689,7 +823,7 @@ class SyncRehearsalTests(unittest.TestCase):
         self.pushes.clear()
         with contextlib.redirect_stdout(io.StringIO()):
             sync.synchronize(self.fork)
-        self.assertEqual([args[1] for args in self.calls if args[0] == "pr"], ["list", "view", "merge"])
+        self.assertEqual([args[1] for args in self.calls if args[0] == "pr"], ["list", "view"])
         self.assertEqual(self.refs(), before)
         self.assertEqual(self.pushes, [])
         self.assert_pristine()
