@@ -2,6 +2,7 @@
 """Prepare an exact upstream merge without rewriting either repository's history."""
 import argparse
 import base64
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -20,13 +21,14 @@ MIRROR_REF = "refs/heads/upstream-mirror"
 MAIN_REF = "refs/heads/main"
 ORIGIN_URL = f"https://github.com/{REPO}.git"
 PROVENANCE = "config/instadmx-assets/instadmx-upstream.json"
+OWNERSHIP = "config/instadmx-assets/instadmx-sync-ownership.json"
 
 
 class SyncError(RuntimeError):
     pass
 
 
-def run(cwd, *args, allowed=(0,), env=None):
+def run(cwd, *args, allowed=(0,), env=None, binary=False):
     operation = f"{args[0]} {args[1]}"
     if env is None:
         env = os.environ.copy()
@@ -35,13 +37,14 @@ def run(cwd, *args, allowed=(0,), env=None):
         for key in ("GH_TOKEN", "INSTADMX_MIRROR_TOKEN", "GITHUB_TOKEN"):
             env.pop(key, None)
         env["GIT_TERMINAL_PROMPT"] = "0"
+        env["GIT_NO_REPLACE_OBJECTS"] = "1"
         # Repository-controlled operations must not execute local Git hooks.
         args = ("git", "-c", "core.hooksPath=/dev/null", *args[1:])
     elif args[0] == "gh":
         env = env.copy()
         env.pop("INSTADMX_MIRROR_TOKEN", None)
         env.pop("GITHUB_TOKEN", None)
-    result = subprocess.run(args, cwd=cwd, text=True, capture_output=True, timeout=120, env=env)
+    result = subprocess.run(args, cwd=cwd, text=not binary, capture_output=True, timeout=120, env=env)
     if result.returncode not in allowed:
         # Never print credentials, command arguments or raw subprocess output.
         raise SyncError(f"{operation} failed ({result.returncode})")
@@ -69,21 +72,233 @@ def provenance_path(cwd):
     return path
 
 
-def prepare_merge(cwd, base, upstream, tag):
+def unique_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise SyncError("Duplicate ownership policy key")
+        result[key] = value
+    return result
+
+
+def safe_policy_path(value, *, prefix=False):
+    if not isinstance(value, str) or not value or value.endswith("/") != prefix:
+        return False
+    parts = value.rstrip("/").split("/")
+    return all(part and part not in (".", "..") and part.casefold() != ".git"
+               and not any(ord(c) < 32 or ord(c) == 127 or c == "\\" for c in part)
+               for part in parts)
+
+
+def ownership_policy(cwd, base):
+    """Read policy only from the immutable fork base, never the candidate."""
+    fields = {"fork_prefixes", "fork_paths", "integration_paths", "protected_prefixes",
+              "protected_paths", "upstream_prefixes", "upstream_paths", "auto_extensions"}
+    mode = git(cwd, "ls-tree", base, "--", OWNERSHIP)
+    if not mode.startswith("100644 blob "):
+        raise SyncError("Missing or unsafe committed ownership policy")
+    raw = run(cwd, "git", "show", f"{base}:{OWNERSHIP}", binary=True).stdout
+    if len(raw) > 131072:
+        raise SyncError("Oversized ownership policy")
+    value = json.loads(raw.decode("utf-8"), object_pairs_hook=unique_object)
+    if not isinstance(value, dict) or set(value) != fields | {"schema"} or value["schema"] != "instadmx.sync-ownership.v1":
+        raise SyncError("Unknown ownership policy schema")
+    for key in fields:
+        items = value[key]
+        if (not isinstance(items, list) or len(items) > 4096
+                or any(not isinstance(x, str) for x in items) or items != sorted(set(items))):
+            raise SyncError("Invalid ownership rule inventory: " + key)
+        if key == "auto_extensions":
+            if not all(re.fullmatch(r"\.[a-z0-9]+", x) for x in items):
+                raise SyncError("Invalid ownership extension")
+        elif not all(safe_policy_path(x, prefix=key.endswith("_prefixes")) for x in items):
+            raise SyncError("Invalid ownership path")
+    return value, hashlib.sha256(raw).hexdigest()
+
+
+def graph_check(cwd):
+    if git(cwd, "rev-parse", "--is-shallow-repository") != "false":
+        raise SyncError("Shallow sync history refused")
+    if git(cwd, "for-each-ref", "--format=%(refname)", "refs/replace"):
+        raise SyncError("Replacement objects refused")
+    graft = Path(git(cwd, "rev-parse", "--path-format=absolute", "--git-path", "info/grafts"))
+    if graft.exists() or graft.is_symlink():
+        raise SyncError("Grafted sync history refused")
+
+
+def delta(cwd, older, newer):
+    """Lossless path inventory including mode/type changes and rename endpoints."""
+    raw = run(cwd, "git", "diff", "--raw", "--no-renames", "--no-ext-diff", "--no-textconv",
+              "--abbrev=40", "-z", older, newer, "--").stdout
+    if not raw:
+        return {}
+    if not raw.endswith("\0"):
+        raise SyncError("Incomplete Git delta")
+    records = raw[:-1].split("\0")
+    if len(records) % 2:
+        raise SyncError("Malformed Git delta")
+    result = {}
+    for header, path in zip(records[::2], records[1::2]):
+        match = re.fullmatch(r":([0-7]{6}) ([0-7]{6}) ([0-9a-f]{40}) ([0-9a-f]{40}) ([ADMT])", header)
+        if not match or path in result or not safe_policy_path(path):
+            raise SyncError("Unsupported or unsafe Git delta path")
+        old_mode, new_mode, old_blob, new_blob, status = match.groups()
+        result[path] = {"status": status, "old_mode": old_mode, "new_mode": new_mode,
+                        "old_blob": old_blob, "new_blob": new_blob}
+    return result
+
+
+def path_owner(path, policy):
+    def matches(name):
+        return path in policy.get(name + "_paths", ()) or path.startswith(tuple(policy.get(name + "_prefixes", ())))
+    # These safety boundaries are not configurable by upstream or by the policy.
+    leaf = path.rsplit("/", 1)[-1]
+    if (path.startswith((".github/", "config/", "scripts/", "gradle/", ".agents/"))
+            or leaf.startswith(".") or leaf in ("AndroidManifest.xml", "go.mod", "go.sum", "gradlew", "gradlew.bat")
+            or leaf.endswith((".gradle", ".gradle.kts", ".sh", ".py", "_test.go"))
+            or matches("protected")):
+        return "protected"
+    if matches("fork"):
+        return "fork"
+    if matches("integration"):
+        return "integration"
+    if matches("upstream") and Path(path).suffix in policy["auto_extensions"]:
+        return "upstream"
+    return "unknown"
+
+
+def plan_ownership(cwd, base, upstream, tag):
+    if not SHA.fullmatch(base) or not SHA.fullmatch(upstream) or not TAG.fullmatch(tag):
+        raise SyncError("Invalid source identity")
+    graph_check(cwd)
+    verify_upstream_continuity(cwd, base, upstream, upstream, tag)
+    prior = json.loads(git(cwd, "show", f"{base}:{PROVENANCE}"))["commit"]
+    policy, digest = ownership_policy(cwd, base)
+    fork = delta(cwd, prior, base)
+    incoming = delta(cwd, prior, upstream)
+    rows = []
+    for path in sorted(set(fork) | set(incoming)):
+        f, u = fork.get(path), incoming.get(path)
+        owner = path_owner(path, policy)
+        reasons = []
+        unsafe = False
+        if u:
+            if owner != "upstream":
+                reasons.append(owner.upper() + "_PATH")
+            if f:
+                reasons.append("BOTH_CHANGED")
+            if u["status"] == "D":
+                reasons.append("DELETION_OR_RENAME")
+            if (u["new_mode"] not in ("000000", "100644") or u["old_mode"] not in ("000000", "100644")
+                    or u["status"] == "T"):
+                reasons.append("MODE_OR_TYPE_CHANGE")
+                unsafe = True
+            # Do not even check out a candidate with changed Git attributes or submodule metadata.
+            if path.rsplit("/", 1)[-1] in (".gitattributes", ".gitmodules"):
+                unsafe = True
+        rows.append({"path": path, "owner": owner, "fork": f, "upstream": u,
+                     "decision": "REVIEW" if reasons else "UPSTREAM_ONLY" if u else "KEEP_FORK",
+                     "reasons": reasons, "unsafe_checkout": unsafe})
+    return {"schema": "instadmx.sync-review.v1", "base": base, "base_tree": git(cwd, "rev-parse", base + "^{tree}"),
+            "upstream": upstream, "upstream_tree": git(cwd, "rev-parse", upstream + "^{tree}"),
+            "previous_upstream": prior, "tag": tag, "policy_sha256": digest,
+            "paths": rows, "conflicts": [], "result_changes": [], "tree": None,
+            "review_required": any(row["reasons"] for row in rows),
+            "unsafe_checkout": any(row["unsafe_checkout"] for row in rows)}
+
+
+def conflict_index(cwd):
+    raw = run(cwd, "git", "ls-files", "--unmerged", "-z").stdout
+    rows = {}
+    if raw and not raw.endswith("\0"):
+        raise SyncError("Incomplete conflict index")
+    for entry in raw.rstrip("\0").split("\0") if raw else ():
+        header, path = entry.split("\t", 1)
+        match = re.fullmatch(r"([0-7]{6}) ([0-9a-f]{40}) ([123])", header)
+        if not match or not safe_policy_path(path):
+            raise SyncError("Unsupported conflict entry")
+        mode, blob, stage = match.groups()
+        stages = rows.setdefault(path, {})
+        if stage in stages:
+            raise SyncError("Duplicate conflict stage")
+        stages[stage] = {"mode": mode, "blob": blob}
+    kinds = {frozenset(("2", "3")): "ADD_ADD", frozenset(("1", "2")): "MODIFY_DELETE",
+             frozenset(("1", "3")): "DELETE_MODIFY", frozenset(("1", "2", "3")): "CONTENT_OR_MODE"}
+    return [{"path": path, "stages": rows[path],
+             "kind": kinds.get(frozenset(rows[path]), "OTHER_INDEX_CONFLICT")} for path in sorted(rows)]
+
+
+def candidate_review(cwd, report, head):
+    """An auto candidate must change only expected upstream-only postimages and provenance."""
+    base, upstream = report["base"], report["upstream"]
+    if git(cwd, "show", "-s", "--format=%P", head).split() != [base, upstream]:
+        raise SyncError("Unexpected merge ancestry")
+    changes = delta(cwd, base, head)
+    paths = {row["path"]: row for row in report["paths"]}
+    for path, actual in sorted(changes.items()):
+        expected = paths.get(path, {}).get("upstream")
+        matches = (expected is not None and actual["new_mode"] == expected["new_mode"]
+                   and actual["new_blob"] == expected["new_blob"])
+        reason = None
+        if path != PROVENANCE:
+            if not matches:
+                reason = "UNEXPECTED_POSTIMAGE"
+            elif paths[path]["decision"] != "UPSTREAM_ONLY":
+                reason = "REVIEWED_PATH_CHANGED"
+        if reason:
+            report["review_required"] = True
+        report["result_changes"].append({"path": path, **actual, "matches_upstream": matches,
+                                         "review_reason": reason})
+    report["missing_expected_paths"] = sorted(path for path, row in paths.items()
+                                               if row["decision"] == "UPSTREAM_ONLY" and path not in changes)
+    if report["missing_expected_paths"]:
+        report["review_required"] = True
+    expected = {"repository": UPSTREAM, "tag": report["tag"], "commit": upstream,
+                "tree": report["upstream_tree"]}
+    if (not git(cwd, "ls-tree", head, "--", PROVENANCE).startswith("100644 blob ")
+            or json.loads(git(cwd, "show", f"{head}:{PROVENANCE}")) != expected):
+        raise SyncError("Candidate provenance differs")
+    report["tree"] = git(cwd, "rev-parse", head + "^{tree}")
+    report["candidate"] = head
+    return report
+
+
+def inspect_reviewed_merge(cwd, base, upstream, tag, head, tree):
+    """Read-only evidence for owner-resolved merges. Never grants publication approval."""
+    if not SHA.fullmatch(head) or not SHA.fullmatch(tree):
+        raise SyncError("Invalid reviewed commit identity")
+    report = plan_ownership(cwd, base, upstream, tag)
+    if git(cwd, "rev-parse", head + "^{tree}") != tree:
+        raise SyncError("Reviewed tree differs")
+    candidate_review(cwd, report, head)
+    report.update(status="REVIEWED_TREE_INSPECTED", candidate=head,
+                  publication_authorized=False, review_required=True)
+    return report
+
+
+def prepare_merge(cwd, base, upstream, tag, *, report=None):
     """In a disposable checkout, create a merge and provenance commit or refuse."""
     if not SHA.fullmatch(base) or not SHA.fullmatch(upstream) or not TAG.fullmatch(tag):
         raise SyncError("Invalid source identity")
+    graph_check(cwd)
     if git(cwd, "status", "--porcelain") or git(cwd, "rev-parse", "HEAD") != base:
         raise SyncError("Expected a clean checkout at the pinned base")
     if ancestor(cwd, upstream, base):
         return None
     result = run(cwd, "git", "merge", "--no-ff", "--no-commit", upstream, allowed=(0, 1))
     if result.returncode:
-        conflicts = git(cwd, "diff", "--name-only", "--diff-filter=U")
-        git(cwd, "merge", "--abort")
+        try:
+            conflicts = conflict_index(cwd)
+            if report is not None:
+                owners = {row["path"]: row["owner"] for row in report["paths"]}
+                report["conflicts"] = [dict(row, owner=owners.get(row["path"], "unknown")) for row in conflicts]
+                report["review_required"] = True
+        finally:
+            if run(cwd, "git", "rev-parse", "--verify", "MERGE_HEAD", allowed=(0, 128)).returncode == 0:
+                git(cwd, "merge", "--abort")
         if git(cwd, "rev-parse", "HEAD") != base or git(cwd, "status", "--porcelain"):
             raise SyncError("Merge abort could not restore the exact base")
-        raise SyncError("Upstream merge conflict: " + (conflicts or "unknown paths"))
+        raise SyncError("Upstream merge conflict; exact index evidence recorded" if conflicts else "Upstream merge failed without conflict index")
     try:
         provenance = {"repository": UPSTREAM, "tag": tag, "commit": upstream,
                       "tree": git(cwd, "rev-parse", upstream + "^{tree}")}
@@ -122,6 +337,14 @@ def maybe_enable_auto_merge(cwd, number, head, *, base=None):
     checks = set(protection.get("contexts", [])) | {item.get("context") for item in protection.get("checks", [])}
     if "InstaDMX required CI" not in checks or protection.get("strict") is not True:
         print("Strict required CI check 'InstaDMX required CI' not configured; PR retained")
+        return
+    try:
+        admins = json.loads(gh(cwd, "api", f"repos/{REPO}/branches/main/protection/enforce_admins"))
+    except SyncError:
+        print("Cannot verify administrator enforcement; PR retained for manual review")
+        return
+    if admins.get("enabled") is not True or identity.get("allow_merge_commit") is not True:
+        print("Protected merge commits unavailable; PR retained for manual review")
         return
     # GitHub enforces reviews and required checks on the exact candidate head.
     pr = json.loads(gh(cwd, "pr", "view", str(number), "--repo", REPO, "--json", "headRefOid,baseRefName,state,autoMergeRequest"))
@@ -232,7 +455,19 @@ def verify_upstream_continuity(cwd, base, upstream, mirror, tag):
     if not ancestor(cwd, previous, upstream) or not ancestor(cwd, previous, mirror):
         raise SyncError("Upstream history no longer descends from recorded provenance")
 
-def synchronize(cwd, *, check_only=False):
+def emit_review(review, report_path=None):
+    payload = json.dumps(review, sort_keys=True, indent=None) + "\n"
+    if report_path is not None:
+        report_path = Path(report_path).absolute()
+        if any(parent.is_symlink() for parent in report_path.parents):
+            raise SyncError("Unsafe review report directory")
+        fd = os.open(report_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            stream.write(payload)
+    print(payload, end="", flush=True)
+
+
+def synchronize(cwd, *, check_only=False, report_path=None):
     if os.environ.get("GITHUB_REPOSITORY") != REPO or not os.environ.get("GH_TOKEN"):
         raise SyncError("The exact fork and an authorized API token are required")
     if os.environ.get("GITHUB_REF") != MAIN_REF:
@@ -245,9 +480,12 @@ def synchronize(cwd, *, check_only=False):
     if identity.get("id") != FORK_ID or (identity.get("parent") or {}).get("id") != UPSTREAM_ID or identity.get("default_branch") != "main":
         raise SyncError("Fork identity mismatch")
     verify_origin(cwd)
+    graph_check(cwd)
     git(cwd, "fetch", "--no-tags", "origin", MAIN_REF)
     base = git(cwd, "rev-parse", "FETCH_HEAD")
     ensure_current_base(cwd, base)
+    if git(cwd, "rev-parse", "HEAD") != base or git(cwd, "status", "--porcelain"):
+        raise SyncError("Synchronization implementation checkout is not the exact clean fork main")
     release = json.loads(gh(cwd, "api", f"repos/{UPSTREAM}/releases/latest"))
     tag = release.get("tag_name", "")
     if not isinstance(tag, str) or not TAG.fullmatch(tag) or release.get("draft") is not False or release.get("prerelease") is not False:
@@ -262,6 +500,7 @@ def synchronize(cwd, *, check_only=False):
     if not ancestor(cwd, upstream, mirror):
         raise SyncError("Stable release not reachable from upstream main")
     verify_upstream_continuity(cwd, base, upstream, mirror, tag)
+    review = plan_ownership(cwd, base, upstream, tag)
     # The previously published mirror must be in the new upstream main ancestry.
     previous_mirror = remote_ref(cwd, MIRROR_REF)
     if previous_mirror and previous_mirror != mirror:
@@ -271,12 +510,17 @@ def synchronize(cwd, *, check_only=False):
     if not check_only and previous_mirror != mirror:
         ensure_current_base(cwd, base)
         authenticated_push(cwd, mirror, MIRROR_REF, mirror=True)
+    def emit(status):
+        review.update(mode="check-only" if check_only else "synchronize", mirror=mirror, status=status)
+        emit_review(review, report_path)
     if ancestor(cwd, upstream, base):
-        if check_only:
-            print(json.dumps({"mode": "check-only", "tag": tag, "base": base, "upstream": upstream,
-                              "mirror": mirror, "status": "ALREADY_SYNCHRONIZED", "tree": git(cwd, "rev-parse", base + "^{tree}")}, sort_keys=True))
-        else:
-            print("Already synchronized with stable upstream " + tag)
+        review["tree"] = review["base_tree"]
+        emit("ALREADY_SYNCHRONIZED")
+        return
+    if review["unsafe_checkout"]:
+        emit("REVIEW_REQUIRED")
+        if not check_only:
+            raise SyncError("Unsafe upstream file type or Git metadata; owner review required before publication")
         return
     branch = f"sync/{tag}-{upstream[:12]}-{base[:12]}"
     ref = "refs/heads/" + branch
@@ -284,18 +528,24 @@ def synchronize(cwd, *, check_only=False):
         checkout = Path(directory) / "candidate"
         git(cwd, "worktree", "add", "--detach", str(checkout), base)
         try:
-            head = prepare_merge(checkout, base, upstream, tag)
+            try:
+                head = prepare_merge(checkout, base, upstream, tag, report=review)
+            except SyncError:
+                if review["conflicts"]:
+                    emit("CONFLICT_REVIEW_REQUIRED")
+                raise
             if not head:
                 raise SyncError("Unexpected no-op after merge preflight")
-            tree = git(cwd, "rev-parse", head + "^{tree}")
+            candidate_review(checkout, review, head)
+            tree = review["tree"]
             workflow_changes = candidate_workflow_changes(cwd, base, head)
-            if check_only:
-                print(json.dumps({"mode": "check-only", "tag": tag, "base": base, "upstream": upstream,
-                                  "mirror": mirror, "status": "REVIEW_REQUIRED" if workflow_changes else "MERGE_CLEAN",
-                                  "workflow_changes": workflow_changes.splitlines(), "tree": tree}, sort_keys=True))
-                return
-            if workflow_changes:
-                raise SyncError("Upstream candidate changes workflows or composite actions; owner review required before publication")
+            review["workflow_changes"] = workflow_changes.splitlines()
+            review["review_required"] = review["review_required"] or bool(workflow_changes)
+            emit("REVIEW_REQUIRED" if review["review_required"] else "MERGE_CLEAN")
+            if check_only or review["review_required"]:
+                if check_only:
+                    return
+                raise SyncError("Upstream candidate requires owner review before publication")
             ensure_current_base(cwd, base)
             existing = json.loads(gh(cwd, "pr", "list", "--repo", REPO, "--head", branch, "--base", "main", "--state", "all", "--json", "number,headRefOid,state"))
             if not isinstance(existing, list) or len(existing) > 1:
@@ -345,9 +595,17 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo", type=Path, default=Path.cwd())
     parser.add_argument("--check-only", action="store_true", help="Rehearse the stable upstream merge without publishing anything")
+    parser.add_argument("--inspect-reviewed-merge", nargs=5, metavar=("BASE", "UPSTREAM", "TAG", "COMMIT", "TREE"),
+                        help="Inspect an exact owner-resolved merge without publishing or changing the checkout")
+    parser.add_argument("--report", type=Path, help="Write the immutable review report to a new local file")
     args = parser.parse_args()
     try:
-        synchronize(args.repo.resolve(), check_only=args.check_only)
+        if args.inspect_reviewed_merge:
+            if args.check_only:
+                raise SyncError("Select only one read-only mode")
+            emit_review(inspect_reviewed_merge(args.repo.resolve(), *args.inspect_reviewed_merge), args.report)
+        else:
+            synchronize(args.repo.resolve(), check_only=args.check_only, report_path=args.report)
     except (SyncError, OSError, ValueError, subprocess.TimeoutExpired) as exc:
         print(f"Synchronization stopped: {exc}", file=sys.stderr)
         return 1

@@ -121,21 +121,21 @@ class MergeTests(unittest.TestCase):
 class AutoMergeTests(unittest.TestCase):
     def test_requires_strict_ci_protection(self):
         for protection in ({"strict": False, "contexts": ["InstaDMX required CI"]}, {"strict": True, "contexts": ["Other"]}):
-            with patch.object(sync, "gh", side_effect=[json.dumps({"allow_auto_merge": True}), json.dumps(protection)]) as gh:
+            with patch.object(sync, "gh", side_effect=[json.dumps({"allow_auto_merge": True, "allow_merge_commit": True}), json.dumps(protection)]) as gh:
                 sync.maybe_enable_auto_merge(ROOT, 1, "a"*40)
                 self.assertEqual(gh.call_count, 2)
     def test_denied_protection_read_keeps_pr_without_merge(self):
-        with patch.object(sync, "gh", side_effect=[json.dumps({"allow_auto_merge": True}), sync.SyncError("denied")]) as gh:
+        with patch.object(sync, "gh", side_effect=[json.dumps({"allow_auto_merge": True, "allow_merge_commit": True}), sync.SyncError("denied")]) as gh:
             sync.maybe_enable_auto_merge(ROOT, 1, "a" * 40)
             self.assertEqual(gh.call_count, 2)
 
     def test_stale_head_is_refused(self):
-        with patch.object(sync, "gh", side_effect=[json.dumps({"allow_auto_merge": True}), json.dumps({"strict": True, "contexts": ["InstaDMX required CI"]}), json.dumps({"headRefOid": "b"*40, "baseRefName": "main", "state": "OPEN"})]) as gh:
+        with patch.object(sync, "gh", side_effect=[json.dumps({"allow_auto_merge": True, "allow_merge_commit": True}), json.dumps({"strict": True, "contexts": ["InstaDMX required CI"]}), json.dumps({"enabled": True}), json.dumps({"headRefOid": "b"*40, "baseRefName": "main", "state": "OPEN"})]) as gh:
             with self.assertRaisesRegex(sync.SyncError, "identity changed"):
                 sync.maybe_enable_auto_merge(ROOT, 1, "a"*40)
-            self.assertEqual(gh.call_count, 3)
+            self.assertEqual(gh.call_count, 4)
     def test_protected_exact_pr_enables_auto_merge(self):
-        with patch.object(sync, "gh", side_effect=[json.dumps({"allow_auto_merge": True}), json.dumps({"strict": True, "contexts": ["InstaDMX required CI"]}), json.dumps({"headRefOid": "a"*40, "baseRefName": "main", "state": "OPEN", "autoMergeRequest": None}), "ok"]) as gh:
+        with patch.object(sync, "gh", side_effect=[json.dumps({"allow_auto_merge": True, "allow_merge_commit": True}), json.dumps({"strict": True, "contexts": ["InstaDMX required CI"]}), json.dumps({"enabled": True}), json.dumps({"headRefOid": "a"*40, "baseRefName": "main", "state": "OPEN", "autoMergeRequest": None}), "ok"]) as gh:
             sync.maybe_enable_auto_merge(ROOT, 1, "a"*40)
             self.assertEqual(gh.call_args.args[-2:], ("--match-head-commit", "a"*40))
 
