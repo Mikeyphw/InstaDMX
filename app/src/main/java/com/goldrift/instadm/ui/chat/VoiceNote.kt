@@ -98,7 +98,7 @@ import coil.compose.AsyncImage
 import com.goldrift.instadm.R
 import com.goldrift.instadm.service.VoicePlaybackNotifier
 import com.goldrift.instadm.data.MessageMedia
-import com.goldrift.instadm.data.usableCacheFile
+import io.github.mikeyphw.instadmx.media.usableCacheFile
 import kotlinx.coroutines.CancellationException
 import com.goldrift.instadm.ui.components.longPress
 import com.goldrift.instadm.ui.components.segmentFrequentTick

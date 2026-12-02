@@ -1,5 +1,6 @@
 package com.goldrift.instadm.ui.chat
 
+import io.github.mikeyphw.instadmx.media.ConversationMediaSheet
 import android.app.Activity
 import android.Manifest
 import android.content.ClipData
@@ -260,14 +261,14 @@ import com.goldrift.instadm.ui.components.toggle
 import com.goldrift.instadm.ui.search.SearchUser
 import com.goldrift.instadm.ui.theme.InstaDMTheme
 import com.goldrift.instadm.ui.theme.LocalMessageBubbleColors
-import com.goldrift.instadm.data.appearanceBubbleCorners
-import com.goldrift.instadm.data.appearanceBubblePadding
-import com.goldrift.instadm.data.appearanceQuoteCorner
-import com.goldrift.instadm.data.SwipeReplyDrag
+import io.github.mikeyphw.instadmx.appearance.appearanceBubbleCorners
+import io.github.mikeyphw.instadmx.appearance.appearanceBubblePadding
+import io.github.mikeyphw.instadmx.appearance.appearanceQuoteCorner
+import io.github.mikeyphw.instadmx.appearance.SwipeReplyDrag
 import androidx.compose.runtime.key
-import com.goldrift.instadm.ui.theme.LocalChatAppearance
-import com.goldrift.instadm.ui.theme.chatWallpaper
-import com.goldrift.instadm.ui.theme.withChatFont
+import io.github.mikeyphw.instadmx.appearance.LocalChatAppearance
+import io.github.mikeyphw.instadmx.appearance.chatWallpaper
+import io.github.mikeyphw.instadmx.appearance.withChatFont
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay

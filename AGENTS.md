@@ -4,7 +4,7 @@ Two build units, no root Go module:
 - `go-core/`: Go module (`github.com/goldrift/instadm/go-core`) with protocol core (`igcore/`), CLI (`cmd/igcli/`), and gomobile wrapper (`mobile/`).
 - `app/`: Android module (`:app`), Jetpack Compose on top of generated `app/libs/igcore.aar`. `baselineprofile/` (`:baselineprofile`) only generates the startup profile `:app` consumes.
 
-For detailed Android internals, adb cookie push, and release/ABI flags, see `.agents/reference.md`.
+For detailed Android internals, adb cookie push, and release/ABI flags, see `.agents/reference.md`. For fork-owned source and test boundaries, see `docs/instadmx-fork.md`.
 
 ## Workflow
 

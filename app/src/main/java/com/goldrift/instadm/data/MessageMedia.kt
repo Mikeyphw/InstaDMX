@@ -1,5 +1,9 @@
 package com.goldrift.instadm.data
 
+import io.github.mikeyphw.instadmx.media.ExportCategory
+import io.github.mikeyphw.instadmx.media.LimitedMediaPolicy
+import io.github.mikeyphw.instadmx.media.exportCategory
+import io.github.mikeyphw.instadmx.media.limitedMediaPolicy
 import java.net.URI
 import java.net.URLDecoder
 

@@ -1,4 +1,4 @@
-import com.goldrift.instadm.runDownloadReliabilityChecks
+import io.github.mikeyphw.instadmx.media.runDownloadReliabilityChecks
 
 fun main() {
     val count = runDownloadReliabilityChecks()

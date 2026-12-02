@@ -19,12 +19,20 @@ ABIS = {"armeabi-v7a": (1, 40), "arm64-v8a": (2, 183), "x86": (1, 3), "x86_64": 
 VARIANTS = {"debug": PACKAGE, "dev": PACKAGE + ".dev", "demo": PACKAGE + ".demo"}
 AAR = "app/libs/igcore.aar"
 JVM_REPORTS = "app/build/test-results/testDebugUnitTest"
-REQUIRED_JVM_SUITES = frozenset("com.goldrift.instadm." + name for name in (
-    "AppSettingsTest", "AppearanceProfileTest", "SettingsStoreTest",
-    "ConversationAppearanceTest", "InboxAppearanceTest", "LimitedMediaPolicyTest",
-    "MediaReliabilityTest", "MediaExportPolicyTest", "ProtocolRepositoryConcurrencyTest",
-    "update.UpdateManifestTest", "update.UpdateSecurityTest",
-))
+REQUIRED_JVM_SUITES = frozenset({
+    "com.goldrift.instadm.AppSettingsTest",
+    "com.goldrift.instadm.SettingsStoreTest",
+    "com.goldrift.instadm.ProtocolRepositoryConcurrencyTest",
+    "com.goldrift.instadm.update.UpdateManifestTest",
+    "io.github.mikeyphw.instadmx.appearance.AppearanceProfileTest",
+    "io.github.mikeyphw.instadmx.appearance.ConversationAppearanceTest",
+    "io.github.mikeyphw.instadmx.appearance.InboxAppearanceTest",
+    "io.github.mikeyphw.instadmx.media.LimitedMediaPolicyTest",
+    "io.github.mikeyphw.instadmx.media.MediaReliabilityTest",
+    "io.github.mikeyphw.instadmx.media.MediaExportPolicyTest",
+    "io.github.mikeyphw.instadmx.updater.UpdateSecurityTest",
+    "io.github.mikeyphw.instadmx.settings.BoundedDocumentTest",
+})
 
 
 class CompatibilityError(RuntimeError):

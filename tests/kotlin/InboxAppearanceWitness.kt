@@ -1,3 +1,13 @@
+import io.github.mikeyphw.instadmx.appearance.AppearanceProfile
+import io.github.mikeyphw.instadmx.appearance.ChatAppearance
+import io.github.mikeyphw.instadmx.appearance.InboxAppearance
+import io.github.mikeyphw.instadmx.appearance.InboxDensity
+import io.github.mikeyphw.instadmx.appearance.hasTrailingMetadata
+import io.github.mikeyphw.instadmx.appearance.inboxCursorAdvanced
+import io.github.mikeyphw.instadmx.appearance.inboxHasOlderAction
+import io.github.mikeyphw.instadmx.appearance.shouldAutoLoadInbox
+import io.github.mikeyphw.instadmx.appearance.showPreview
+import io.github.mikeyphw.instadmx.appearance.visibleInboxRows
 import com.goldrift.instadm.data.*
 
 fun main() {

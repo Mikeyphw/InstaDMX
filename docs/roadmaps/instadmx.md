@@ -1,6 +1,6 @@
 # InstaDMX roadmap 1.9
 
-Baseline: GoldRift/InstaDM v1.16.0; exact upstream commit/tree are in `config/instadmx-assets/instadmx-upstream.json` and updated by the sync merge. This fork keeps the Kotlin and gomobile namespaces to minimize merge conflicts, but owns its application ID, update channel, signing key and data sandbox. AGPL attribution and original screenshots are retained.
+Baseline: GoldRift/InstaDM v1.16.0; exact upstream commit/tree are in `config/instadmx-assets/instadmx-upstream.json` and updated by the sync merge. This fork retains the upstream shared Kotlin and gomobile namespaces. Fork-owned implementations use the independent `io.github.mikeyphw.instadmx` namespace. The application ID, update channel, signing key and data sandbox remain independent. AGPL attribution and original screenshots are retained.
 
 | Batch | Milestones | Planned work |
 | --- | --- | --- |
@@ -135,3 +135,16 @@ M09 remains pending real upstream rehearsal, fresh hosted CI, signed candidate v
 ## M10: upstream v1.16.0 integration
 
 The integration retains the exact upstream release commit and both Git parents. Live and Periodic background sync, the emoji scroll fix, upstream tests and the fork settings/media/inbox/appearance routes are integrated. Background sync mode is independent of appearance profiles and their revision counter. The fork release workflow remains unchanged: its provenance-bound release notes do not consume tag signatures, its independent signing pin and immutable publication checks remain mandatory. The fork package identity instrumentation test has its own name. Upstream screenshots describe upstream, not a signed fork device acceptance. Hosted CI, a fresh synchronization rehearsal and physical-device verification remain separate.
+
+## M11: fork isolation
+
+Fork-only appearance, gallery/export, media policy, cache, settings and updater components live in independent packages. Their exclusive JVM and instrumentation suites move with them; the hosted evidence verifier requires the new class names and retains the existing suite coverage. Fork string definitions move into a separate resource file without changing their names. The existing Settings screen delegates its customization items and cache control to the fork implementation, keeping its upstream Live/Periodic synchronization and general settings behavior. See [source ownership](../instadmx-fork.md).
+
+M11 does not change the application ID, Android manifest, Room schema, stored preference keys, profile formats, Go protocol or signing environment. Existing source and hosted test gates remain mandatory.
+
+| Next | Scope |
+| --- | --- |
+| M12 | Stable integration contracts and independent settings boundaries |
+| M13 | Ownership-aware synchronization and reviewed conflict handling |
+| M14 | Continuous compatibility against upstream main |
+| M15 | Historical replay and rollback qualification |

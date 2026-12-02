@@ -1,11 +1,11 @@
 package com.goldrift.instadm
 
-import com.goldrift.instadm.data.AppearanceDraft
-import com.goldrift.instadm.data.AppearanceColorSlot
+import io.github.mikeyphw.instadmx.appearance.AppearanceDraft
+import io.github.mikeyphw.instadmx.appearance.AppearanceColorSlot
 import com.goldrift.instadm.data.AppSettings
-import com.goldrift.instadm.data.AppearanceProfile
-import com.goldrift.instadm.data.ChatAppearance
-import com.goldrift.instadm.data.appearanceProfile
+import io.github.mikeyphw.instadmx.appearance.AppearanceProfile
+import io.github.mikeyphw.instadmx.appearance.ChatAppearance
+import io.github.mikeyphw.instadmx.appearance.appearanceProfile
 import com.goldrift.instadm.data.BackgroundSyncMode
 import com.goldrift.instadm.data.SettingsStore
 import com.goldrift.instadm.data.ThemeMode

@@ -1,5 +1,7 @@
 package com.goldrift.instadm.ui.chat
 
+import io.github.mikeyphw.instadmx.media.MediaExportRequest
+import io.github.mikeyphw.instadmx.media.rememberMediaExporter
 import android.app.Activity
 import android.content.Context
 import android.content.ClipData
@@ -159,8 +161,8 @@ import coil.compose.SubcomposeAsyncImage
 import coil.request.ImageRequest
 import com.goldrift.instadm.R
 import com.goldrift.instadm.data.MessageMedia
-import com.goldrift.instadm.data.exportFormat
-import com.goldrift.instadm.data.usableCacheFile
+import io.github.mikeyphw.instadmx.media.exportFormat
+import io.github.mikeyphw.instadmx.media.usableCacheFile
 import com.goldrift.instadm.ui.components.segmentFrequentTick
 import com.goldrift.instadm.ui.components.segmentTick
 import com.goldrift.instadm.ui.components.thresholdActivated

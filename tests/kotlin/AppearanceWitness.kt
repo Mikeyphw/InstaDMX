@@ -1,3 +1,22 @@
+import io.github.mikeyphw.instadmx.appearance.AmoledSurfaceRgb
+import io.github.mikeyphw.instadmx.appearance.AppearanceDraft
+import io.github.mikeyphw.instadmx.appearance.AppearancePreset
+import io.github.mikeyphw.instadmx.appearance.AppearanceProfile
+import io.github.mikeyphw.instadmx.appearance.BubbleCorners
+import io.github.mikeyphw.instadmx.appearance.ChatAppearance
+import io.github.mikeyphw.instadmx.appearance.ChatWallpaper
+import io.github.mikeyphw.instadmx.appearance.InboxAppearance
+import io.github.mikeyphw.instadmx.appearance.InboxDensity
+import io.github.mikeyphw.instadmx.appearance.MessageDensity
+import io.github.mikeyphw.instadmx.appearance.appearanceBubbleCorners
+import io.github.mikeyphw.instadmx.appearance.appearanceProfile
+import io.github.mikeyphw.instadmx.appearance.appearanceReadableRgb
+import io.github.mikeyphw.instadmx.appearance.appearanceRgbText
+import io.github.mikeyphw.instadmx.appearance.appearanceUsesBlackText
+import io.github.mikeyphw.instadmx.appearance.parseAppearanceRgb
+import io.github.mikeyphw.instadmx.appearance.showPreview
+import io.github.mikeyphw.instadmx.appearance.visibleInboxRows
+import io.github.mikeyphw.instadmx.appearance.withAppearanceProfile
 import com.goldrift.instadm.data.*
 
 fun main() {

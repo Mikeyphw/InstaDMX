@@ -1,5 +1,13 @@
+import io.github.mikeyphw.instadmx.updater.UpdateApk
+import io.github.mikeyphw.instadmx.appearance.AppearanceProfile
+import io.github.mikeyphw.instadmx.appearance.ChatAppearance
+import io.github.mikeyphw.instadmx.appearance.InboxAppearance
+import io.github.mikeyphw.instadmx.appearance.appearanceProfile
+import io.github.mikeyphw.instadmx.appearance.withAppearanceProfile
+import io.github.mikeyphw.instadmx.settings.readBoundedUtf8
+import io.github.mikeyphw.instadmx.updater.copyVerifiedUpdate
+import io.github.mikeyphw.instadmx.updater.UpdateSecurity
 import com.goldrift.instadm.data.*
-import com.goldrift.instadm.update.*
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.IOException
