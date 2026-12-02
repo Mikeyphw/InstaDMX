@@ -3,13 +3,14 @@ import contextlib
 import hashlib
 import io
 import json
+import os
 from pathlib import Path
 import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
 
-from tests.test_compatibility import sync, ROOT
+from tests.test_compatibility import sync, ROOT, isolate_git
 
 U = 'app/src/main/java/com/goldrift/instadm/'
 F = 'app/src/main/java/io/github/mikeyphw/instadmx/'
@@ -20,6 +21,7 @@ OLD = U + 'data/AppearanceProfile.kt'
 
 class OwnershipTests(unittest.TestCase):
     def setUp(self):
+        isolate_git(self)
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
@@ -79,6 +81,50 @@ class OwnershipTests(unittest.TestCase):
     def clean(self):
         self.assertEqual(self.git('rev-parse','HEAD'),self.base)
         self.assertEqual(self.git('status','--porcelain'),'')
+
+    def test_custom_driver_is_refused_before_merge(self):
+        self.write('.gitattributes', '*.kt merge=marker\n')
+        self.write(SAFE, 'fork edit\n')
+        self.base = self.commit('fork modification')
+        incoming = self.incoming({SAFE: 'upstream edit\n'})
+        marker = self.root / 'driver-ran'
+        self.git('config', 'merge.marker.driver', 'touch ' + str(marker))
+        with self.assertRaisesRegex(sync.SyncError, 'drivers refused'):
+            sync.prepare_merge(self.repo, self.base, incoming, 'v1.17.0')
+        self.assertFalse(marker.exists())
+        self.clean()
+
+    def test_inherited_git_configuration_overrides_refused(self):
+        incoming = self.incoming({SAFE: 'new upstream\n'})
+        for env in ({'GIT_INDEX_FILE': str(self.root/'foreign-index')},
+                    {'GIT_CONFIG_COUNT': '1', 'GIT_CONFIG_KEY_0': 'merge.marker.driver', 'GIT_CONFIG_VALUE_0': 'false'}):
+            with self.subTest(env=env), patch.dict(os.environ, env):
+                with self.assertRaisesRegex(sync.SyncError, 'overrides refused'):
+                    sync.prepare_merge(self.repo, self.base, incoming, 'v1.17.0')
+        self.clean()
+
+    def test_filter_refused_before_status_and_worktree(self):
+        incoming = self.incoming({SAFE: 'new upstream\n'})
+        marker = self.root/'filter-ran'
+        self.write('.gitattributes', '*.kt filter=marker\n')
+        self.base = self.commit('attributes in fork')
+        self.git('config', 'filter.marker.clean', 'touch ' + str(marker) + '; cat')
+        with self.assertRaisesRegex(sync.SyncError, 'drivers refused'):
+            sync.prepare_merge(self.repo, self.base, incoming, 'v1.17.0')
+        self.assertFalse(marker.exists())
+        self.git('config', '--unset', 'filter.marker.clean')
+        self.clean()
+
+    def test_policy_inventory_explains_precedence_and_retired_paths(self):
+        incoming = self.incoming({OLD: 'reintroduced\n', SHARED: 'shared change\n'})
+        report = self.plan(incoming)
+        audit = report['ownership_audit']
+        self.assertIn(OLD, audit['absent_explicit_paths']['fork'])
+        row = self.row(report, OLD)
+        self.assertEqual(row['owner'], 'fork')
+        self.assertIn('upstream', row['matched_owners'])
+        self.assertIn('fork', row['matched_owners'])
+        self.assertEqual(self.row(report, SHARED)['owner'], 'integration')
 
     def test_clean_candidate_retains_fork_and_exact_upstream_postimage(self):
         incoming = self.incoming({SAFE:'upstream improvement\n'})
@@ -211,6 +257,21 @@ class OwnershipTests(unittest.TestCase):
         link=self.root/'link.json';link.symlink_to(path)
         with self.assertRaises(OSError):sync.emit_review({},link)
         self.assertEqual(json.loads(path.read_text()),report)
+
+    def test_interrupted_receipt_checkpoint_retains_previous_complete_bytes(self):
+        path = self.root/'journal.json'
+        report = {'stage': 'before_write', 'status': 'IN_PROGRESS', 'complete': False, 'remote_actions': []}
+        with contextlib.redirect_stdout(io.StringIO()):
+            with sync.ReviewReceipt(path, report) as receipt:
+                original = path.read_bytes()
+                with patch.object(sync.os, 'replace', side_effect=OSError('fixture interruption')):
+                    with self.assertRaises(OSError):
+                        receipt.stage('next_stage')
+                self.assertEqual(path.read_bytes(), original)
+                self.assertFalse(list(self.root.glob('.instadmx-receipt-*')))
+                receipt.stage('reconciled')
+                self.assertEqual(json.loads(path.read_text())['stage'], 'reconciled')
+        self.assertTrue(json.loads(path.read_text())['complete'])
 
     def test_admin_protection_required_for_automatic_merge(self):
         for admin in ({'enabled':False},sync.SyncError('denied')):
