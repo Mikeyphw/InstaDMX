@@ -1,3 +1,4 @@
+import io.github.mikeyphw.instadmx.appearance.AppearanceThemeMode
 import io.github.mikeyphw.instadmx.appearance.AmoledSurfaceRgb
 import io.github.mikeyphw.instadmx.appearance.AppearanceDraft
 import io.github.mikeyphw.instadmx.appearance.AppearancePreset
@@ -9,14 +10,14 @@ import io.github.mikeyphw.instadmx.appearance.InboxAppearance
 import io.github.mikeyphw.instadmx.appearance.InboxDensity
 import io.github.mikeyphw.instadmx.appearance.MessageDensity
 import io.github.mikeyphw.instadmx.appearance.appearanceBubbleCorners
-import io.github.mikeyphw.instadmx.appearance.appearanceProfile
+import com.goldrift.instadm.data.appearanceProfile
 import io.github.mikeyphw.instadmx.appearance.appearanceReadableRgb
 import io.github.mikeyphw.instadmx.appearance.appearanceRgbText
 import io.github.mikeyphw.instadmx.appearance.appearanceUsesBlackText
 import io.github.mikeyphw.instadmx.appearance.parseAppearanceRgb
 import io.github.mikeyphw.instadmx.appearance.showPreview
 import io.github.mikeyphw.instadmx.appearance.visibleInboxRows
-import io.github.mikeyphw.instadmx.appearance.withAppearanceProfile
+import com.goldrift.instadm.data.withAppearanceProfile
 import com.goldrift.instadm.data.*
 
 fun main() {
@@ -24,7 +25,7 @@ fun main() {
     check(defaults.encode() == "instadmx-appearance-v1\nsystem\ntrue\n")
     check(AppearanceProfile.decode(defaults.encode()) == defaults)
     val chat = ChatAppearance(true, 0xffffff, 0x000000, 0xff0066, ChatWallpaper.Forest, 0, 150, MessageDensity.Compact, false, false)
-    val custom = AppearanceProfile(ThemeMode.Dark, false, chat)
+    val custom = AppearanceProfile(AppearanceThemeMode.Dark, false, chat)
     check(AppearanceProfile.decode(custom.encode()) == custom)
     val old = AppSettings(sendReadReceipts = false, sendTypingIndicators = false, mediaCacheLimit = MediaCacheLimit.ExtraLarge, doubleTapEmoji = "🧪")
     val result = old.withAppearanceProfile(custom)

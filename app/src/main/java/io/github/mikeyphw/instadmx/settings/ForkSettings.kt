@@ -35,7 +35,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.goldrift.instadm.R
-import com.goldrift.instadm.data.MediaCacheLimit
+import io.github.mikeyphw.instadmx.integration.MediaCacheLimit
 import com.goldrift.instadm.ui.settings.SettingActionRow
 import com.goldrift.instadm.ui.settings.SettingsSectionHeader
 import com.goldrift.instadm.ui.settings.SettingsTrailingPill
@@ -96,11 +96,91 @@ internal fun rememberForkAppearanceActions(
 
 /** Compose binding created once at the host screen, never in a lazy row. */
 internal class ForkSettingsPresentation(
-    val snapshot: ForkSettingsSnapshot,
-    val applyDraft: (AppearanceDraft) -> Boolean,
-    val appearanceActions: ForkAppearanceActions,
-    val openCacheLimit: () -> Unit,
-)
+    private val snapshot: ForkSettingsSnapshot,
+    private val applyDraft: (AppearanceDraft) -> Boolean,
+    private val appearanceActions: ForkAppearanceActions,
+    private val openCacheLimit: () -> Unit,
+) {
+    @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+    fun forkAppearanceItems(
+        scope: LazyListScope,
+        installedVersion: String,
+    ) = with(scope) {
+        val profile = snapshot.appearance
+        val appearanceRevision = snapshot.appearanceRevision
+        val onApplyAppearanceDraft = applyDraft
+        val actions = appearanceActions
+        item(key = "instadmx") {
+            SettingsSectionHeader(R.string.idmx_section)
+        }
+        item(key = "instadmx-build-info") {
+            val context = LocalContext.current
+            val upstreamVersion = remember(context) {
+                runCatching {
+                    context.assets.open("instadmx-upstream.json").bufferedReader().use {
+                        org.json.JSONObject(it.readText()).getString("tag")
+                    }
+                }.getOrDefault(context.getString(R.string.idmx_unknown_upstream))
+            }
+            Text(
+                text = stringResource(R.string.idmx_build_info, installedVersion, upstreamVersion),
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.padding(vertical = 8.dp),
+            )
+            Text(
+                text = stringResource(R.string.idmx_capabilities),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(bottom = 8.dp),
+            )
+        }
+        item(key = "instadmx-appearance") {
+            ChatAppearanceSettings(profile, appearanceRevision, onApplyAppearanceDraft)
+        }
+        item(key = "instadmx-profile") {
+            Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
+                SettingActionRow(
+                    onClick = { actions.export() },
+                    icon = Icons.Rounded.Palette,
+                    label = stringResource(R.string.idmx_profile_export),
+                    supporting = stringResource(R.string.idmx_profile_export_hint),
+                    shapes = ListItemDefaults.segmentedShapes(index = 0, count = 3),
+                    trailing = {},
+                )
+                SettingActionRow(
+                    onClick = { actions.importProfile() },
+                    icon = Icons.Rounded.Sync,
+                    label = stringResource(R.string.idmx_profile_import),
+                    supporting = stringResource(R.string.idmx_profile_import_hint),
+                    shapes = ListItemDefaults.segmentedShapes(index = 1, count = 3),
+                    trailing = {},
+                )
+                SettingActionRow(
+                    onClick = { actions.reset() },
+                    icon = Icons.Rounded.Refresh,
+                    label = stringResource(R.string.idmx_profile_reset),
+                    supporting = stringResource(R.string.idmx_profile_reset_hint),
+                    shapes = ListItemDefaults.segmentedShapes(index = 2, count = 3),
+                    trailing = {},
+                )
+            }
+        }
+    }
+
+    @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+    @Composable
+    fun ForkCacheLimitSetting(shapes: ListItemShapes) {
+        val limit = snapshot.mediaCacheLimit
+        SettingActionRow(
+            onClick = openCacheLimit,
+            icon = Icons.Rounded.DeleteSweep,
+            label = stringResource(R.string.instadmx_cache_limit),
+            supporting = stringResource(R.string.instadmx_cache_limit_hint),
+            shapes = shapes,
+            trailing = { SettingsTrailingPill(stringResource(R.string.instadmx_cache_mib, limit.mebibytes)) },
+        )
+    }
+}
 
 @Composable
 internal fun rememberForkSettingsPresentation(port: ForkSettingsPort): ForkSettingsPresentation {
@@ -108,86 +188,6 @@ internal fun rememberForkSettingsPresentation(port: ForkSettingsPort): ForkSetti
     val actions = rememberForkAppearanceActions(snapshot.appearance, port::setAppearanceProfile)
     val cacheAction = rememberForkCacheLimitAction(snapshot.mediaCacheLimit, port::setMediaCacheLimit)
     return ForkSettingsPresentation(snapshot, port::applyAppearanceDraft, actions, cacheAction)
-}
-
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
-internal fun LazyListScope.forkAppearanceItems(
-    presentation: ForkSettingsPresentation,
-    installedVersion: String,
-) {
-    val profile = presentation.snapshot.appearance
-    val appearanceRevision = presentation.snapshot.appearanceRevision
-    val onApplyAppearanceDraft = presentation.applyDraft
-    val actions = presentation.appearanceActions
-    item(key = "instadmx") {
-        SettingsSectionHeader(R.string.idmx_section)
-    }
-    item(key = "instadmx-build-info") {
-        val context = LocalContext.current
-        val upstreamVersion = remember(context) {
-            runCatching {
-                context.assets.open("instadmx-upstream.json").bufferedReader().use {
-                    org.json.JSONObject(it.readText()).getString("tag")
-                }
-            }.getOrDefault(context.getString(R.string.idmx_unknown_upstream))
-        }
-        Text(
-            text = stringResource(R.string.idmx_build_info, installedVersion, upstreamVersion),
-            style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier.padding(vertical = 8.dp),
-        )
-        Text(
-            text = stringResource(R.string.idmx_capabilities),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(bottom = 8.dp),
-        )
-    }
-    item(key = "instadmx-appearance") {
-        ChatAppearanceSettings(profile, appearanceRevision, onApplyAppearanceDraft)
-    }
-    item(key = "instadmx-profile") {
-        Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
-            SettingActionRow(
-                onClick = { actions.export() },
-                icon = Icons.Rounded.Palette,
-                label = stringResource(R.string.idmx_profile_export),
-                supporting = stringResource(R.string.idmx_profile_export_hint),
-                shapes = ListItemDefaults.segmentedShapes(index = 0, count = 3),
-                trailing = {},
-            )
-            SettingActionRow(
-                onClick = { actions.importProfile() },
-                icon = Icons.Rounded.Sync,
-                label = stringResource(R.string.idmx_profile_import),
-                supporting = stringResource(R.string.idmx_profile_import_hint),
-                shapes = ListItemDefaults.segmentedShapes(index = 1, count = 3),
-                trailing = {},
-            )
-            SettingActionRow(
-                onClick = { actions.reset() },
-                icon = Icons.Rounded.Refresh,
-                label = stringResource(R.string.idmx_profile_reset),
-                supporting = stringResource(R.string.idmx_profile_reset_hint),
-                shapes = ListItemDefaults.segmentedShapes(index = 2, count = 3),
-                trailing = {},
-            )
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-internal fun ForkCacheLimitSetting(presentation: ForkSettingsPresentation, shapes: ListItemShapes) {
-    val limit = presentation.snapshot.mediaCacheLimit
-    SettingActionRow(
-        onClick = presentation.openCacheLimit,
-        icon = Icons.Rounded.DeleteSweep,
-        label = stringResource(R.string.instadmx_cache_limit),
-        supporting = stringResource(R.string.instadmx_cache_limit_hint),
-        shapes = shapes,
-        trailing = { SettingsTrailingPill(stringResource(R.string.instadmx_cache_mib, limit.mebibytes)) },
-    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)

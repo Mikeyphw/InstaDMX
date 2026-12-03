@@ -1,6 +1,5 @@
 package io.github.mikeyphw.instadmx.appearance
 
-import com.goldrift.instadm.data.ThemeMode
 
 /** Filtering applies to the loaded page only. Never change unread state or source order. */
 fun <T> visibleInboxRows(rows: List<T>, showFilter: Boolean, unreadOnly: Boolean, isUnread: (T) -> Boolean): List<T> =
@@ -32,7 +31,7 @@ enum class AppearancePreset { Default, Compact, Midnight, Ocean;
             Midnight -> ChatAppearance(amoled = true, accentRgb = 0x9aaeff, inbox = InboxAppearance(filterBar = true))
             Ocean -> ChatAppearance(accentRgb = 0x087ca7, wallpaper = ChatWallpaper.Ocean, inbox = InboxAppearance(density = InboxDensity.Spacious, filterBar = true))
         }.copy(swipeReply = prior.swipeReply, doubleTapReaction = prior.doubleTapReaction)
-        return profile.copy(themeMode = if (this == Midnight) ThemeMode.Dark else if (this == Default) ThemeMode.System else profile.themeMode,
+        return profile.copy(themeMode = if (this == Midnight) AppearanceThemeMode.Dark else if (this == Default) AppearanceThemeMode.System else profile.themeMode,
             dynamicColor = this == Default || this == Compact && profile.dynamicColor, chat = chat)
     }
 }

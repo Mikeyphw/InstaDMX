@@ -1,6 +1,9 @@
 package com.goldrift.instadm.data
 
 import io.github.mikeyphw.instadmx.appearance.ChatAppearance
+import io.github.mikeyphw.instadmx.appearance.AppearanceProfile
+import io.github.mikeyphw.instadmx.appearance.AppearanceThemeMode
+import io.github.mikeyphw.instadmx.integration.ForkSettingsSnapshot
 
 /** Emoji a double tap sends unless the viewer picked another one. */
 const val DEFAULT_DOUBLE_TAP_EMOJI = "❤️"
@@ -66,13 +69,25 @@ fun normalizeDoubleTapEmoji(value: String): String {
     return if (trimmed.isEmpty() || trimmed.length > 32) DEFAULT_DOUBLE_TAP_EMOJI else trimmed
 }
 
-/** All limits fit the maximum size of a shared reel. The default is unchanged. */
-enum class MediaCacheLimit(val mebibytes: Int) {
-    Small(100), Standard(250), Large(500), ExtraLarge(1024);
+// Preserve the host's existing Kotlin source API; cache choices are fork-owned.
+typealias MediaCacheLimit = io.github.mikeyphw.instadmx.integration.MediaCacheLimit
 
-    val bytes: Long get() = mebibytes * 1024L * 1024L
+fun AppSettings.appearanceProfile(): AppearanceProfile = AppearanceProfile(
+    when (themeMode) {
+        ThemeMode.System -> AppearanceThemeMode.System
+        ThemeMode.Light -> AppearanceThemeMode.Light
+        ThemeMode.Dark -> AppearanceThemeMode.Dark
+    }, dynamicColor, chatAppearance,
+)
 
-    companion object {
-        fun fromStored(value: Int): MediaCacheLimit = entries.firstOrNull { it.mebibytes == value } ?: Standard
-    }
-}
+fun AppSettings.withAppearanceProfile(profile: AppearanceProfile): AppSettings = copy(
+    themeMode = when (profile.themeMode) {
+        AppearanceThemeMode.System -> ThemeMode.System
+        AppearanceThemeMode.Light -> ThemeMode.Light
+        AppearanceThemeMode.Dark -> ThemeMode.Dark
+    }, dynamicColor = profile.dynamicColor, chatAppearance = profile.chat,
+)
+
+fun AppSettings.forkSettingsSnapshot(revision: Long) = ForkSettingsSnapshot(
+    appearanceProfile(), revision, mediaCacheLimit,
+)

@@ -170,3 +170,7 @@ The shared execution preflight, provenance reconciliation, protected auto-merge 
 ### M14-HF03 — Reviewed compatibility builds
 
 Exact source-bound, owner-dispatched experimental compatibility route for clean review-required upstream-main candidates. Review fingerprints bind the complete pre-execution review and result tree; stale/partial approvals, conflicts, unsafe modes and protected control changes are refused. No stable provenance or publication authority changes. The same hosted build roster is used; actual reviewed workflow dispatch and device/release acceptance remain separate. Next: M14-HF04 integration refinement, then M15 historical replay and rollback.
+
+### M14-HF04 — Integration refinement
+
+G11: a single fork presentation owns the existing appearance and cache insertion points. G12: the portable settings/profile/codec domain no longer imports upstream models; the host maps its theme setting and retains cache and storage compatibility. G13: the real store uses a single observable state/revision pair, with new independent JVM domain and controlled preference witnesses and an Android SharedPreferences integration case. Existing profile formats, privacy/sync settings, revision rules, application ID and release behavior remain intact. Physical Android execution and hosted qualification remain independent. Next: M15 historical replay and rollback qualification.

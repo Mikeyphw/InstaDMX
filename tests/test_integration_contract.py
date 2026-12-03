@@ -25,9 +25,21 @@ class IntegrationContractTests(unittest.TestCase):
             self.assertNotIn('"'+key+'"',host)
             self.assertEqual(codec.count('"'+key+'"'),1)
         self.assertIn('ForkPreferences.load(prefs)',host)
-        self.assertIn('ForkPreferences.save(this, ForkSettingsSnapshot.from(settings, revision))',host)
+        self.assertIn('ForkPreferences.save(this, settings.forkSettingsSnapshot(revision))',host)
         self.assertEqual(host.count('prefs.edit {'),1)
         self.assertNotIn('.apply()',adapter)
         self.assertNotIn('.commit()',adapter)
         self.assertIn('themeMode = ThemeMode.fromStored',host)
         self.assertIn('backgroundSyncMode = BackgroundSyncMode.fromStored',host)
+
+    def test_domain_and_presentation_boundary(self):
+        for name in ('appearance/AppearanceProfile.kt', 'appearance/InboxPresentation.kt',
+                     'integration/ForkSettingsPort.kt', 'integration/ForkPreferenceCodec.kt'):
+            self.assertNotIn('com.goldrift.instadm', (F/name).read_text(), name)
+        host=(U/'data/AppSettings.kt').read_text()
+        self.assertIn('fun AppSettings.forkSettingsSnapshot(',host)
+        screen=(U/'ui/settings/SettingsScreen.kt').read_text()
+        self.assertIn('fork.forkAppearanceItems(',screen)
+        self.assertIn('fork.ForkCacheLimitSetting(',screen)
+        self.assertNotIn('import io.github.mikeyphw.instadmx.settings.forkAppearanceItems',screen)
+        self.assertNotIn('import io.github.mikeyphw.instadmx.settings.ForkCacheLimitSetting',screen)

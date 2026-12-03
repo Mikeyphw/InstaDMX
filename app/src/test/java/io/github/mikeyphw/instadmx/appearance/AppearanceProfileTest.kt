@@ -2,14 +2,15 @@ package io.github.mikeyphw.instadmx.appearance
 
 import com.goldrift.instadm.data.AppSettings
 import com.goldrift.instadm.data.MediaCacheLimit
-import com.goldrift.instadm.data.ThemeMode
+import com.goldrift.instadm.data.appearanceProfile
+import com.goldrift.instadm.data.withAppearanceProfile
 import org.junit.Assert.*
 import org.junit.Test
 
 class AppearanceProfileTest {
     @Test fun profileOnlyChangesAppearance() {
         val before = AppSettings(sendReadReceipts = false, sendTypingIndicators = false)
-        val profile = AppearanceProfile(ThemeMode.Dark, false)
+        val profile = AppearanceProfile(AppearanceThemeMode.Dark, false)
         assertEquals("instadmx-appearance-v1\ndark\nfalse\n", profile.encode())
         val after = before.withAppearanceProfile(AppearanceProfile.decode(profile.encode())!!)
         assertEquals(profile, after.appearanceProfile())
@@ -23,7 +24,7 @@ class AppearanceProfileTest {
     @Test fun customProfileRoundTripsWithoutChangingPrivacyOrMediaSettings() {
         val old = AppSettings(sendReadReceipts = false, sendTypingIndicators = false,
             mediaCacheLimit = MediaCacheLimit.ExtraLarge, doubleTapEmoji = "🧪")
-        val profile = AppearanceProfile(ThemeMode.Dark, false, ChatAppearance(
+        val profile = AppearanceProfile(AppearanceThemeMode.Dark, false, ChatAppearance(
             amoled = true, accentRgb = 0xffffff, outgoingRgb = 0, incomingRgb = 0xff0066,
             wallpaper = ChatWallpaper.Forest, bubbleRadius = 0, fontPercent = 150,
             density = MessageDensity.Compact, swipeReply = false, doubleTapReaction = false,
@@ -85,7 +86,7 @@ class AppearanceProfileTest {
         assertFalse(draft.chat.swipeReply)
         val encoded = AppearanceDraft(base, draft).encode()
         assertEquals(draft, AppearanceDraft.restore(encoded, base).value)
-        val imported = AppearanceProfile(ThemeMode.Light)
+        val imported = AppearanceProfile(AppearanceThemeMode.Light)
         assertEquals(imported, AppearanceDraft.restore(encoded, imported).value)
         assertEquals(base, AppearanceDraft.restore(encoded + "\u0000extra", base).value)
     }

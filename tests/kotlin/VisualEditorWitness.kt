@@ -1,3 +1,4 @@
+import io.github.mikeyphw.instadmx.appearance.AppearanceThemeMode
 import io.github.mikeyphw.instadmx.appearance.AppearanceColorSlot
 import io.github.mikeyphw.instadmx.appearance.AppearanceDraft
 import io.github.mikeyphw.instadmx.appearance.AppearancePreset
@@ -8,7 +9,7 @@ import com.goldrift.instadm.data.*
 
 fun main() {
     val default = AppearanceProfile()
-    val nonDefault = AppearanceProfile(ThemeMode.Dark, false, ChatAppearance(
+    val nonDefault = AppearanceProfile(AppearanceThemeMode.Dark, false, ChatAppearance(
         accentRgb = 0x123456, outgoingRgb = 0x654321, incomingRgb = 0xabcdef,
         swipeReply = false, doubleTapReaction = false, inbox = InboxAppearance(filterBar = true)))
     var checks = 0

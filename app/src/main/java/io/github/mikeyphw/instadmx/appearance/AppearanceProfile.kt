@@ -1,8 +1,17 @@
 package io.github.mikeyphw.instadmx.appearance
 
-import com.goldrift.instadm.data.AppSettings
-import com.goldrift.instadm.data.ThemeMode
 import kotlin.math.pow
+
+/** Portable profile theme; the host maps its own theme setting at the boundary. */
+enum class AppearanceThemeMode(val storedValue: String) {
+    System("system"), Light("light"), Dark("dark");
+
+    fun isDark(systemDark: Boolean): Boolean = when (this) {
+        System -> systemDark
+        Light -> false
+        Dark -> true
+    }
+}
 
 enum class ChatWallpaper { Default, Accent, Ocean, Forest }
 enum class MessageDensity(val joinedDp: Int, val separatedDp: Int) {
@@ -162,7 +171,7 @@ internal object AmoledSurfaceRgb {
 
 /** Versioned, appearance-only settings. Never exports account or privacy data. */
 data class AppearanceProfile(
-    val themeMode: ThemeMode = ThemeMode.System,
+    val themeMode: AppearanceThemeMode = AppearanceThemeMode.System,
     val dynamicColor: Boolean = true,
     val chat: ChatAppearance = ChatAppearance(),
 ) {
@@ -186,7 +195,7 @@ data class AppearanceProfile(
             if (raw.length > MAX_BYTES || raw.any { it.code > 127 }) return null
             val lines = raw.split('\n')
             if (lines.size !in setOf(4, 14, 19) || lines.last().isNotEmpty()) return null
-            val mode = ThemeMode.entries.firstOrNull { it.storedValue == lines[1] } ?: return null
+            val mode = AppearanceThemeMode.entries.firstOrNull { it.storedValue == lines[1] } ?: return null
             val dynamic = lines[2].toBooleanStrictOrNull() ?: return null
             if (lines[0] == "instadmx-appearance-v1" && lines.size == 4) return AppearanceProfile(mode, dynamic)
             val v3 = lines[0] == "instadmx-appearance-v3" && lines.size == 19
@@ -212,8 +221,3 @@ data class AppearanceProfile(
         }
     }
 }
-
-fun AppSettings.appearanceProfile(): AppearanceProfile = AppearanceProfile(themeMode, dynamicColor, chatAppearance)
-
-fun AppSettings.withAppearanceProfile(profile: AppearanceProfile): AppSettings =
-    copy(themeMode = profile.themeMode, dynamicColor = profile.dynamicColor, chatAppearance = profile.chat)

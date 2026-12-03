@@ -1,12 +1,9 @@
 package io.github.mikeyphw.instadmx.integration
 
-import com.goldrift.instadm.data.AppSettings
-import com.goldrift.instadm.data.MediaCacheLimit
 import io.github.mikeyphw.instadmx.appearance.AppearanceDraft
 import io.github.mikeyphw.instadmx.appearance.AppearanceProfile
-import io.github.mikeyphw.instadmx.appearance.appearanceProfile
 
-/** Version 1 of the settings host boundary. Read on the UI thread; mutations are synchronous. */
+/** Version 2 of the settings host boundary. Read on the UI thread; mutations are synchronous. */
 interface ForkSettingsPort {
     val forkSnapshot: ForkSettingsSnapshot
     fun setAppearanceProfile(profile: AppearanceProfile)
@@ -21,10 +18,15 @@ data class ForkSettingsSnapshot(
     val mediaCacheLimit: MediaCacheLimit = MediaCacheLimit.Standard,
 ) {
     fun canApply(draft: AppearanceDraft): Boolean = draft.canApplyTo(appearance, appearanceRevision)
+}
+
+/** All limits fit the maximum size of a shared reel. The default is unchanged. */
+enum class MediaCacheLimit(val mebibytes: Int) {
+    Small(100), Standard(250), Large(500), ExtraLarge(1024);
+
+    val bytes: Long get() = mebibytes * 1024L * 1024L
 
     companion object {
-        fun from(settings: AppSettings, revision: Long) = ForkSettingsSnapshot(
-            settings.appearanceProfile(), revision, settings.mediaCacheLimit,
-        )
+        fun fromStored(value: Int): MediaCacheLimit = entries.firstOrNull { it.mebibytes == value } ?: Standard
     }
 }

@@ -14,6 +14,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.goldrift.instadm.data.appearanceProfile
 import com.goldrift.instadm.data.AppSettings
 import com.goldrift.instadm.data.SettingsStore
 import com.goldrift.instadm.ui.theme.InstaDMTheme

@@ -1,6 +1,5 @@
 package io.github.mikeyphw.instadmx.integration
 
-import com.goldrift.instadm.data.MediaCacheLimit
 import io.github.mikeyphw.instadmx.appearance.AppearanceProfile
 import io.github.mikeyphw.instadmx.appearance.ChatAppearance
 

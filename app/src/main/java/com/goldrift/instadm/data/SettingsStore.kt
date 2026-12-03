@@ -2,8 +2,6 @@ package com.goldrift.instadm.data
 
 import io.github.mikeyphw.instadmx.appearance.AppearanceDraft
 import io.github.mikeyphw.instadmx.appearance.AppearanceProfile
-import io.github.mikeyphw.instadmx.appearance.appearanceProfile
-import io.github.mikeyphw.instadmx.appearance.withAppearanceProfile
 import io.github.mikeyphw.instadmx.integration.ForkPreferenceCodec
 import io.github.mikeyphw.instadmx.integration.ForkSettingsPort
 import io.github.mikeyphw.instadmx.integration.ForkSettingsSnapshot
@@ -28,14 +26,13 @@ class SettingsStore(
     private val persistWithRevision: ((AppSettings, Long) -> Unit)? = null,
     private val persist: (AppSettings) -> Unit = {},
 ) : ForkSettingsPort {
-    var current by mutableStateOf(initial)
-        private set
-
-    var appearanceRevision by mutableStateOf(initialAppearanceRevision)
-        private set
+    private data class State(val settings: AppSettings, val revision: Long)
+    private var state by mutableStateOf(State(initial, initialAppearanceRevision))
+    val current: AppSettings get() = state.settings
+    val appearanceRevision: Long get() = state.revision
 
     override val forkSnapshot: ForkSettingsSnapshot
-        get() = ForkSettingsSnapshot.from(current, appearanceRevision)
+        get() = state.let { it.settings.forkSettingsSnapshot(it.revision) }
 
     fun setThemeMode(value: ThemeMode) = update { it.copy(themeMode = value) }
 
@@ -50,11 +47,10 @@ class SettingsStore(
     }
 
     private fun replaceAppearance(profile: AppearanceProfile) {
-        val next = current.withAppearanceProfile(profile)
-        val changed = next != current
-        appearanceRevision++
-        current = next
-        if (changed || persistWithRevision != null) saveCurrent()
+        val previous = state
+        val next = previous.settings.withAppearanceProfile(profile)
+        state = State(next, previous.revision + 1)
+        if (next != previous.settings || persistWithRevision != null) saveCurrent()
     }
 
     fun setDoubleTapEmoji(value: String) =
@@ -81,21 +77,22 @@ class SettingsStore(
         update { it.copy(autoCheckUpdates = value) }
 
     fun reset() {
-        appearanceRevision++
-        current = AppSettings()
+        state = State(AppSettings(), state.revision + 1)
         saveCurrent()
     }
 
     private fun update(transform: (AppSettings) -> AppSettings) {
-        val next = transform(current)
-        if (next == current) return
-        if (next.appearanceProfile() != current.appearanceProfile()) appearanceRevision++
-        current = next
+        val previous = state
+        val next = transform(previous.settings)
+        if (next == previous.settings) return
+        val revision = if (next.appearanceProfile() != previous.settings.appearanceProfile()) previous.revision + 1 else previous.revision
+        state = State(next, revision)
         saveCurrent()
     }
 
     private fun saveCurrent() {
-        if (persistWithRevision != null) persistWithRevision.invoke(current, appearanceRevision) else persist(current)
+        val saved = state
+        if (persistWithRevision != null) persistWithRevision.invoke(saved.settings, saved.revision) else persist(saved.settings)
     }
 
     companion object {
@@ -162,7 +159,7 @@ class SettingsStore(
 
         private fun save(prefs: SharedPreferences, settings: AppSettings, revision: Long) {
             prefs.edit {
-                ForkPreferences.save(this, ForkSettingsSnapshot.from(settings, revision))
+                ForkPreferences.save(this, settings.forkSettingsSnapshot(revision))
                 putString(KEY_THEME_MODE, settings.themeMode.storedValue)
                 putBoolean(KEY_DYNAMIC_COLOR, settings.dynamicColor)
                 putString(KEY_DOUBLE_TAP_EMOJI, settings.doubleTapEmoji)

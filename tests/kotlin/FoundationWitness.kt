@@ -1,9 +1,10 @@
+import io.github.mikeyphw.instadmx.appearance.AppearanceThemeMode
 import io.github.mikeyphw.instadmx.updater.UpdateApk
 import io.github.mikeyphw.instadmx.appearance.AppearanceProfile
 import io.github.mikeyphw.instadmx.appearance.ChatAppearance
 import io.github.mikeyphw.instadmx.appearance.InboxAppearance
-import io.github.mikeyphw.instadmx.appearance.appearanceProfile
-import io.github.mikeyphw.instadmx.appearance.withAppearanceProfile
+import com.goldrift.instadm.data.appearanceProfile
+import com.goldrift.instadm.data.withAppearanceProfile
 import io.github.mikeyphw.instadmx.settings.readBoundedUtf8
 import io.github.mikeyphw.instadmx.updater.copyVerifiedUpdate
 import io.github.mikeyphw.instadmx.updater.UpdateSecurity
@@ -77,7 +78,7 @@ fun main() {
     val old = AppSettings(sendReadReceipts = false, sendTypingIndicators = false,
         showNotificationPreviews = false, voiceBackgroundPlayback = false, autoCheckUpdates = false,
         mediaCacheLimit = MediaCacheLimit.Large, doubleTapEmoji = "🧪")
-    val profiles = listOf(AppearanceProfile(ThemeMode.Dark, false),
+    val profiles = listOf(AppearanceProfile(AppearanceThemeMode.Dark, false),
         AppearanceProfile(chat = ChatAppearance(amoled = true)),
         AppearanceProfile(chat = ChatAppearance(inbox = InboxAppearance(avatars = false))))
     for (profile in profiles) {

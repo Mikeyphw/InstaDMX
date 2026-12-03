@@ -185,7 +185,7 @@ class AppearanceWiringTests(unittest.TestCase):
                       'message.canReply() && appearance.swipeReply', 'message.canReact() && appearance.doubleTapReaction'):
             self.assertIn(route, renderer)
         store = (source / 'data/SettingsStore.kt').read_text()
-        self.assertIn('ForkPreferences.save(this, ForkSettingsSnapshot.from(settings, revision))', store)
+        self.assertIn('ForkPreferences.save(this, settings.forkSettingsSnapshot(revision))', store)
         codec = (FORK_SOURCE / 'integration/ForkPreferenceCodec.kt').read_text()
         self.assertIn('snapshot.appearance.encode()', codec)
         self.assertIn('AppearanceProfile.decode(it)', codec)

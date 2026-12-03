@@ -1,7 +1,7 @@
 package io.github.mikeyphw.instadmx.settings
 
 import android.content.SharedPreferences
-import com.goldrift.instadm.data.MediaCacheLimit
+import io.github.mikeyphw.instadmx.integration.MediaCacheLimit
 import io.github.mikeyphw.instadmx.integration.ForkPreferenceCodec
 import io.github.mikeyphw.instadmx.integration.ForkSettingsSnapshot
 
