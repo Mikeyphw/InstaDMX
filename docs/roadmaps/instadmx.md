@@ -174,3 +174,8 @@ Exact source-bound, owner-dispatched experimental compatibility route for clean 
 ### M14-HF04 — Integration refinement
 
 G11: a single fork presentation owns the existing appearance and cache insertion points. G12: the portable settings/profile/codec domain no longer imports upstream models; the host maps its theme setting and retains cache and storage compatibility. G13: the real store uses a single observable state/revision pair, with new independent JVM domain and controlled preference witnesses and an Android SharedPreferences integration case. Existing profile formats, privacy/sync settings, revision rules, application ID and release behavior remain intact. Physical Android execution and hosted qualification remain independent. Next: M15 historical replay and rollback qualification.
+
+
+### M15 — Historical replay and rollback qualification
+
+The exact accepted v1.15.0 to v1.16.0 integration is replayed in a private repository, with six historical conflict records, reviewed binary patch application, two reverse/apply cycles, exact provenance restoration and five integrated checkpoints. The source checkout, refs, index and FETCH_HEAD are not changed. Missing or altered history and unexpected conflict or fork postimages are refused. Required CI runs real-history replay and retains its receipt alongside the existing qualification. This is source-level rehearsal only; live rollback, reviewed dispatch, device and signed release acceptance remain separate.

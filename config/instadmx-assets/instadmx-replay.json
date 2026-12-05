@@ -1,0 +1,157 @@
+{
+  "schema": "instadmx.historical-replay-plan.v1",
+  "release": {
+    "base": {
+      "commit": "d9f06e3a9e940105b743c030a6b50fafffcddeaf",
+      "tree": "de0fbe54379571d4030af12e27636b09706cfe32"
+    },
+    "upstream": {
+      "commit": "0b0234eb4745afe7614d478a62a1016050fdea21",
+      "tree": "fc279a14477b9c8379bf68d3092adece8b2d1434"
+    },
+    "reviewed": {
+      "commit": "8b2619ee5923108cc14911985a9dabeb37212350",
+      "tree": "5ed0c1e146675b4e02acb8b259d0b0e5fc5c4ae1"
+    },
+    "accepted": {
+      "commit": "cb004b059059f7ff2a1bb4d2dec8a34fb43fa2d9",
+      "tree": "5ed0c1e146675b4e02acb8b259d0b0e5fc5c4ae1"
+    },
+    "tag": "v1.16.0",
+    "conflicts": [
+      {
+        "path": ".github/workflows/release.yml",
+        "kind": "CONTENT_OR_MODE",
+        "stages": {
+          "1": {
+            "mode": "100644",
+            "blob": "af6fea1578784b6cf79a75296046cc5151bc349f"
+          },
+          "2": {
+            "mode": "100644",
+            "blob": "05992aca8c1c8258832dda04f8f5b38ec1e3196d"
+          },
+          "3": {
+            "mode": "100644",
+            "blob": "8ad1d9584c7454444aa2471a6d8ae27b2e8961f3"
+          }
+        }
+      },
+      {
+        "path": "AGENTS.md",
+        "kind": "CONTENT_OR_MODE",
+        "stages": {
+          "1": {
+            "mode": "100644",
+            "blob": "4a92f496cd433f30f88fc9649c2ddec51fa2bb2d"
+          },
+          "2": {
+            "mode": "100644",
+            "blob": "6806cbae925cd4e0f5ae949e5144df30095f0f3c"
+          },
+          "3": {
+            "mode": "100644",
+            "blob": "34d11dd2ece0e8d9e9a5c6f932ceff5901f90156"
+          }
+        }
+      },
+      {
+        "path": "README.md",
+        "kind": "CONTENT_OR_MODE",
+        "stages": {
+          "1": {
+            "mode": "100644",
+            "blob": "354ac265277f2c47635ae9c8ad93947ad19d4ddb"
+          },
+          "2": {
+            "mode": "100644",
+            "blob": "de8c8d8454d976087ada198b15a133295d6265c6"
+          },
+          "3": {
+            "mode": "100644",
+            "blob": "a9aab493237526371d95891e15a5db74a38bb1ca"
+          }
+        }
+      },
+      {
+        "path": "app/src/androidTest/java/com/goldrift/instadm/ExampleInstrumentedTest.kt",
+        "kind": "MODIFY_DELETE",
+        "stages": {
+          "1": {
+            "mode": "100644",
+            "blob": "ab2ffa67d9c4474e2b464276d2e2ba8d02e6bd84"
+          },
+          "2": {
+            "mode": "100644",
+            "blob": "d8202763abd16e210473994e2d3f01a9cfda354b"
+          }
+        }
+      },
+      {
+        "path": "app/src/main/java/com/goldrift/instadm/ui/settings/SettingsScreen.kt",
+        "kind": "CONTENT_OR_MODE",
+        "stages": {
+          "1": {
+            "mode": "100644",
+            "blob": "7d52c5c9bb74d0fb83fcc7db82cf2cab248e3d07"
+          },
+          "2": {
+            "mode": "100644",
+            "blob": "d480500a9bd1165547b7612bd9d0539eca7394a7"
+          },
+          "3": {
+            "mode": "100644",
+            "blob": "a83a1909084ce01f38a4f54ce0949c9543ff76c6"
+          }
+        }
+      },
+      {
+        "path": "app/src/test/java/com/goldrift/instadm/SettingsStoreTest.kt",
+        "kind": "CONTENT_OR_MODE",
+        "stages": {
+          "1": {
+            "mode": "100644",
+            "blob": "9e4e881979da83101e399dff9af4aee732f212e0"
+          },
+          "2": {
+            "mode": "100644",
+            "blob": "94b91d7106ab643ff4494c87b20d130a424b9317"
+          },
+          "3": {
+            "mode": "100644",
+            "blob": "a62b51f36efd48b5413208b0ea63ddb749a932e4"
+          }
+        }
+      }
+    ],
+    "preserve": [
+      ".github/workflows/release.yml",
+      "app/src/main/java/com/goldrift/instadm/data/AppearanceProfile.kt",
+      "app/src/main/java/com/goldrift/instadm/data/LimitedMediaPolicy.kt",
+      "app/src/main/java/com/goldrift/instadm/data/MediaExportPolicy.kt",
+      "app/src/main/java/com/goldrift/instadm/update/UpdateSecurity.kt"
+    ]
+  },
+  "checkpoints": [
+    {
+      "commit": "f9e806e065c699fc0ce782ee3ff8d71d637a5dc5",
+      "tree": "c6d03bedc2fc5ea346e6e7033f456dd2f25627f2"
+    },
+    {
+      "commit": "89d7324e0eb28f9011ae22a0e4a64dd3a830349b",
+      "tree": "8427afa1358a29d676454ff852146217524550d2"
+    },
+    {
+      "commit": "e4c3fff58106661c4864a5df5512aa9f4b331058",
+      "tree": "cbc0e30887d8399a7fa15d4e1c3831fd433f1533"
+    },
+    {
+      "commit": "dce4fe6d9984ab43938a1b8da9bd9c2df11376ae",
+      "tree": "945377ef191eef67bd1d2357315f4511a7fbe654"
+    },
+    {
+      "commit": "045de9ce24bf358260b6616cfbdeb0fa5f339d92",
+      "tree": "9e5c660f7494694a69f4871e85c2e406db521e8c"
+    }
+  ]
+}
