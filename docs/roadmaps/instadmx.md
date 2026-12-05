@@ -179,3 +179,11 @@ G11: a single fork presentation owns the existing appearance and cache insertion
 ### M15 — Historical replay and rollback qualification
 
 The exact accepted v1.15.0 to v1.16.0 integration is replayed in a private repository, with six historical conflict records, reviewed binary patch application, two reverse/apply cycles, exact provenance restoration and five integrated checkpoints. The source checkout, refs, index and FETCH_HEAD are not changed. Missing or altered history and unexpected conflict or fork postimages are refused. Required CI runs real-history replay and retains its receipt alongside the existing qualification. This is source-level rehearsal only; live rollback, reviewed dispatch, device and signed release acceptance remain separate.
+
+### M15-HF01 — mirror publication diagnostics and owner seed
+
+Scheduled run 47526932887 passed credential and fork identity checks but failed publishing the absent raw mirror. Preserve the separate workflow and synchronization credentials. Classify rejected pushes without raw provider text, reconcile exact ref readback without repeating writes, and support an explicit owner-only create-once seed at the reviewed v1.16.0 ancestor. Required CI and all source ownership, unsafe checkout and review gates remain binding. Hosted seed and scheduled acceptance are independent.
+
+### M16 — reviewed upstream v1.18.0 integration
+
+Pin the upstream release commit `edba8e1d7dbc0be20bb365083752855ef9c38fc7` and tree `0d269484bab3d85509455d32aadced2d4e36a92a`. Integrate the upstream history through the native reviewed-merge route, preserve fork-owned behavior and release identity, explicitly review shared model, database migration, media, Go bridge, UI and workflow changes, and qualify the merged source. No automatic unsafe checkout or provenance advance is authorized by HF01.
