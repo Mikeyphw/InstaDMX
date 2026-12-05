@@ -3,8 +3,6 @@ package com.goldrift.instadm.ui.settings
 import android.os.Build
 import io.github.mikeyphw.instadmx.integration.ForkSettingsPort
 import com.goldrift.instadm.data.SettingsStore
-import io.github.mikeyphw.instadmx.settings.ForkCacheLimitSetting
-import io.github.mikeyphw.instadmx.settings.forkAppearanceItems
 import io.github.mikeyphw.instadmx.settings.rememberForkSettingsPresentation
 import android.widget.Toast
 import androidx.annotation.StringRes
@@ -280,8 +278,8 @@ fun SettingsScreen(
                     }
                 }
 
-                forkAppearanceItems(
-                    presentation = fork,
+                fork.forkAppearanceItems(
+                    scope = this,
                     installedVersion = installedVersion,
                 )
                 item(key = "chats") {
@@ -458,8 +456,7 @@ fun SettingsScreen(
                 }
                 item(key = "storage-group") {
                     Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
-                        ForkCacheLimitSetting(
-                            presentation = fork,
+                        fork.ForkCacheLimitSetting(
                             shapes = ListItemDefaults.segmentedShapes(index = 0, count = 2),
                         )
                         SettingActionRow(

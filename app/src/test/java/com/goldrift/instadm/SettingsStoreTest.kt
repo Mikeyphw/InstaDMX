@@ -1,11 +1,12 @@
 package com.goldrift.instadm
 
+import io.github.mikeyphw.instadmx.appearance.AppearanceThemeMode
 import io.github.mikeyphw.instadmx.appearance.AppearanceDraft
 import io.github.mikeyphw.instadmx.appearance.AppearanceColorSlot
 import com.goldrift.instadm.data.AppSettings
 import io.github.mikeyphw.instadmx.appearance.AppearanceProfile
 import io.github.mikeyphw.instadmx.appearance.ChatAppearance
-import io.github.mikeyphw.instadmx.appearance.appearanceProfile
+import com.goldrift.instadm.data.appearanceProfile
 import com.goldrift.instadm.data.BackgroundSyncMode
 import com.goldrift.instadm.data.SettingsStore
 import com.goldrift.instadm.data.ThemeMode
@@ -95,7 +96,7 @@ class SettingsStoreTest {
         val initial = AppSettings(sendReadReceipts = false, mediaCacheLimit = MediaCacheLimit.Large, backgroundSyncMode = BackgroundSyncMode.Periodic)
         val writes = mutableListOf<AppSettings>()
         val store = SettingsStore(initial, persist = { writes += it })
-        val custom = AppearanceProfile(ThemeMode.Dark, false, ChatAppearance(amoled = true, fontPercent = 125))
+        val custom = AppearanceProfile(AppearanceThemeMode.Dark, false, ChatAppearance(amoled = true, fontPercent = 125))
         store.setAppearanceProfile(custom)
         store.setAppearanceProfile(custom)
         assertEquals(custom, store.current.appearanceProfile())

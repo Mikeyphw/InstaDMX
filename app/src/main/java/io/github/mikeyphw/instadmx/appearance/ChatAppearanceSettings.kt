@@ -12,7 +12,6 @@ import com.goldrift.instadm.ui.chat.ClusterPosition
 import com.goldrift.instadm.ui.chat.bubbleShape
 import androidx.compose.material3.FilterChip
 import androidx.compose.runtime.saveable.rememberSaveable
-import com.goldrift.instadm.data.ThemeMode
 import com.goldrift.instadm.ui.chat.sampleConversations
 import com.goldrift.instadm.ui.inbox.ConversationRow
 import com.goldrift.instadm.ui.inbox.InboxFilterBar
@@ -84,11 +83,11 @@ internal fun ChatAppearanceSettings(profile: AppearanceProfile, revision: Long, 
             })) }
         }
         Text(stringResource(R.string.idmx_editor_theme), style = MaterialTheme.typography.titleSmall)
-        for (mode in ThemeMode.entries) {
+        for (mode in AppearanceThemeMode.entries) {
             FilterChip(selected = draft.themeMode == mode, onClick = { updateProfile { it.copy(themeMode = mode) } }, label = { Text(stringResource(when (mode) {
-                ThemeMode.System -> R.string.idmx_theme_system
-                ThemeMode.Light -> R.string.idmx_theme_light
-                ThemeMode.Dark -> R.string.idmx_theme_dark
+                AppearanceThemeMode.System -> R.string.idmx_theme_system
+                AppearanceThemeMode.Light -> R.string.idmx_theme_light
+                AppearanceThemeMode.Dark -> R.string.idmx_theme_dark
             })) })
         }
         AppearanceSwitch(R.string.idmx_editor_dynamic, draft.dynamicColor) { checked -> updateProfile { it.copy(dynamicColor = checked) } }

@@ -2,6 +2,8 @@ import com.goldrift.instadm.data.AppSettings
 import com.goldrift.instadm.data.BackgroundSyncMode
 import com.goldrift.instadm.data.MediaCacheLimit
 import com.goldrift.instadm.data.ThemeMode
+import com.goldrift.instadm.data.withAppearanceProfile
+import com.goldrift.instadm.data.forkSettingsSnapshot
 import io.github.mikeyphw.instadmx.appearance.*
 import io.github.mikeyphw.instadmx.integration.*
 
@@ -9,11 +11,17 @@ fun main() {
     val old = AppSettings(sendReadReceipts = false, sendTypingIndicators = false,
         backgroundSyncMode = BackgroundSyncMode.Periodic, doubleTapEmoji = "x")
     var cases = 0
-    for (theme in ThemeMode.entries) for (dynamic in listOf(true, false)) {
+    for (theme in AppearanceThemeMode.entries) for (dynamic in listOf(true, false)) {
         for (limit in MediaCacheLimit.entries) for (rev in listOf(0L, 7L, Long.MAX_VALUE - 1)) {
             val profile = AppearanceProfile(theme, dynamic, ChatAppearance(amoled = true, fontPercent = 120))
             val settings = old.withAppearanceProfile(profile).copy(mediaCacheLimit = limit)
-            val snap = ForkSettingsSnapshot.from(settings, rev)
+            val snap = settings.forkSettingsSnapshot(rev)
+            check(settings.themeMode == when (theme) {
+                AppearanceThemeMode.System -> ThemeMode.System
+                AppearanceThemeMode.Light -> ThemeMode.Light
+                AppearanceThemeMode.Dark -> ThemeMode.Dark
+            })
+            check(settings.dynamicColor == dynamic)
             check(snap.appearance == profile && snap.mediaCacheLimit == limit && snap.appearanceRevision == rev)
             val encoded = ForkPreferenceCodec.encode(snap)
             val decoded = ForkPreferenceCodec.decode(encoded.profile, encoded.revision, encoded.cacheMiB)
