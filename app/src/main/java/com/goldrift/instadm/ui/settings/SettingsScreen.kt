@@ -106,6 +106,8 @@ import androidx.lifecycle.LifecycleEventObserver
 import com.goldrift.instadm.R
 import com.goldrift.instadm.data.AppSettings
 import com.goldrift.instadm.data.BackgroundSyncMode
+import io.github.mikeyphw.instadmx.sync.AdaptiveSyncSettings
+import io.github.mikeyphw.instadmx.sync.AdaptiveSyncOptions
 import com.goldrift.instadm.data.ThemeMode
 import com.goldrift.instadm.ui.components.EmojiPickerDialog
 import com.goldrift.instadm.ui.components.confirm
@@ -136,6 +138,7 @@ fun SettingsScreen(
     onSendReadReceiptsChange: (Boolean) -> Unit,
     onShowNotificationPreviewsChange: (Boolean) -> Unit,
     onBackgroundSyncModeChange: (BackgroundSyncMode) -> Unit,
+    onAdaptiveSyncChange: (AdaptiveSyncSettings) -> Unit,
     onVoiceBackgroundPlaybackChange: (Boolean) -> Unit,
     onAutoCheckUpdatesChange: (Boolean) -> Unit,
     updateState: UpdateState,
@@ -360,12 +363,21 @@ fun SettingsScreen(
                                     Spacer(Modifier.height(12.dp))
                                     BackgroundSyncModeGroup(
                                         selected = settings.backgroundSyncMode,
+                                        adaptiveSelected = settings.usesAdaptiveSync,
                                         onSelect = onBackgroundSyncModeChange,
+                                        onSelectAdaptive = { onAdaptiveSyncChange(settings.adaptiveSync.copy(enabled = true)) },
                                     )
+                                    if (settings.usesAdaptiveSync) {
+                                        Spacer(Modifier.height(12.dp))
+                                        AdaptiveSyncOptions(settings.adaptiveSync, onAdaptiveSyncChange)
+                                    }
                                 }
                             },
                             supportingContent = {
-                                Text(stringResource(settings.backgroundSyncMode.supportingRes()))
+                                Text(stringResource(
+                                    if (settings.usesAdaptiveSync) R.string.instadmx_sync_adaptive_summary
+                                    else settings.backgroundSyncMode.supportingRes(),
+                                ))
                             },
                         )
                         SettingSwitchRow(
@@ -745,9 +757,11 @@ private fun settingsRowColors() = ListItemDefaults.segmentedColors(
 @Composable
 private fun BackgroundSyncModeGroup(
     selected: BackgroundSyncMode,
+    adaptiveSelected: Boolean,
     onSelect: (BackgroundSyncMode) -> Unit,
+    onSelectAdaptive: () -> Unit,
 ) {
-    val modes = BackgroundSyncMode.entries
+    val modes = listOf(BackgroundSyncMode.Live, BackgroundSyncMode.Periodic, null)
     val haptic = LocalHapticFeedback.current
     Row(
         modifier = Modifier
@@ -756,11 +770,14 @@ private fun BackgroundSyncModeGroup(
         horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
     ) {
         modes.forEachIndexed { index, mode ->
+            val checked = if (mode == null) adaptiveSelected else !adaptiveSelected && mode == selected
             ToggleButton(
-                checked = mode == selected,
+                checked = checked,
                 onCheckedChange = {
-                    if (mode != selected) haptic.segmentTick()
-                    onSelect(mode)
+                    if (!checked) {
+                        haptic.segmentTick()
+                        if (mode == null) onSelectAdaptive() else onSelect(mode)
+                    }
                 },
                 buttonSize = ToggleButtonSize.Small,
                 shapes = when (index) {
@@ -773,7 +790,7 @@ private fun BackgroundSyncModeGroup(
                     .semantics { role = Role.RadioButton },
             ) {
                 Text(
-                    text = stringResource(mode.labelRes()),
+                    text = stringResource(mode?.labelRes() ?: R.string.instadmx_sync_adaptive),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -812,6 +829,7 @@ private fun SettingsLightPreview() {
             onSendReadReceiptsChange = {},
             onShowNotificationPreviewsChange = {},
             onBackgroundSyncModeChange = {},
+            onAdaptiveSyncChange = {},
             onVoiceBackgroundPlaybackChange = {},
             onAutoCheckUpdatesChange = {},
             updateState = UpdateState.Idle,
@@ -844,6 +862,7 @@ private fun SettingsDarkPreview() {
             onSendReadReceiptsChange = {},
             onShowNotificationPreviewsChange = {},
             onBackgroundSyncModeChange = {},
+            onAdaptiveSyncChange = {},
             onVoiceBackgroundPlaybackChange = {},
             onAutoCheckUpdatesChange = {},
             updateState = UpdateState.Idle,

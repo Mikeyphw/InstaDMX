@@ -66,6 +66,7 @@ class ReleaseTests(unittest.TestCase):
 
 import subprocess
 from unittest.mock import patch
+
 spec = importlib.util.spec_from_file_location('sync', ROOT / 'scripts/instadmx_sync.py')
 sync = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(sync)
@@ -116,7 +117,7 @@ class MergeTests(unittest.TestCase):
         with self.assertRaisesRegex(sync.SyncError,'clean'):
             sync.prepare_merge(self.repo,base,upstream,'v1.16.0')
     def test_wrong_base_refused(self):
-        base, upstream = self.split()
+        _base, upstream = self.split()
         with self.assertRaisesRegex(sync.SyncError,'pinned base'):
             sync.prepare_merge(self.repo,self.root,upstream,'v1.16.0')
 
@@ -202,7 +203,11 @@ class AppearanceWiringTests(unittest.TestCase):
         self.assertIn('ClusterPosition.Last', editor)
         self.assertIn('appearanceAttachmentCorner(LocalChatAppearance.current.bubbleRadius)', (source / 'ui/chat/LinkPreview.kt').read_text())
         self.assertIn('replyContent(reply),\n                style = MaterialTheme.typography.bodyLarge.withChatFont', renderer)
-        self.assertIn('appearanceQuoteCorner(LocalChatAppearance.current.bubbleRadius)', renderer)
+        self.assertIn('val quoteInset = padding.quoteDp.dp', renderer)
+        self.assertIn('val quoteShape = quoteCardShape(', renderer)
+        self.assertIn('shape = quoteShape', renderer)
+        self.assertIn('radius = appearance.bubbleRadius', renderer)
+        self.assertIn('val roomy = appearanceAttachmentCorner(radius).dp', renderer)
         self.assertIn('transparentBubble -> MaterialTheme.colorScheme.onSurface', renderer)
 
     def test_m05_gesture_state_is_owned_by_pointer_and_eligibility(self):
@@ -244,7 +249,6 @@ class VisualEditorAuditTests(unittest.TestCase):
         self.assertIn('enabled = session.canApply', editor)
 
     def test_hex_inputs_belong_to_the_single_saved_draft(self):
-        source = ROOT / 'app/src/main/java/com/goldrift/instadm'
         editor = (FORK_SOURCE / 'appearance/ChatAppearanceSettings.kt').read_text()
         self.assertIn('editColor(slot, it)', editor)
         self.assertIn('session.colorText(slot)', editor)

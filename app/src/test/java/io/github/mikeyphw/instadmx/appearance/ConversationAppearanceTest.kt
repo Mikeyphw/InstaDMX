@@ -9,15 +9,13 @@ import org.junit.Test
 
 class ConversationAppearanceTest {
     @Test fun nestedShapesAndInsetsRetainDefaultsAndRespectBounds() {
-        assertEquals(BubblePadding(14, 9, 9, 9), appearanceBubblePadding(false, false))
-        assertEquals(BubblePadding(14, 9, 14, 9), appearanceBubblePadding(false, true))
+        assertEquals(BubblePadding(14, 9, 9, 4), appearanceBubblePadding(false, false))
+        assertEquals(BubblePadding(14, 9, 14, 4), appearanceBubblePadding(false, true))
         assertEquals(BubblePadding(4, 4, 4, 4), appearanceBubblePadding(true, true))
         for (radius in 0..32) {
             assertEquals((radius - 4).coerceAtLeast(0), appearanceAttachmentCorner(radius))
-            assertEquals((radius - 8).coerceAtLeast(0), appearanceQuoteCorner(radius))
         }
         assertEquals(20, appearanceAttachmentCorner(24))
-        assertEquals(16, appearanceQuoteCorner(24))
     }
 
     @Test fun fontScalingPreservesDefaultAndScalesLineHeight() {

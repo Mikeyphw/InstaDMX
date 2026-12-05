@@ -17,6 +17,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -131,6 +135,8 @@ class Outbox(
     private val clock: () -> Long = System::currentTimeMillis,
     private val retryBackoffMs: Long = RETRY_BACKOFF_MS,
     private val cacheLimitBytes: () -> Long = { MEDIA_CACHE_MAX_BYTES },
+    private val activityGeneration: () -> Long = { 0L },
+    private val onMessageSent: (Long, String) -> Unit = { _, _ -> },
 ) {
     private val threadDao = db.threads()
     private val messageDao = db.messages()
@@ -138,6 +144,22 @@ class Outbox(
 
     private val started = AtomicBoolean(false)
     private val wake = Channel<Unit>(Channel.CONFLATED)
+    private val _mediaProcessingProgress = MutableStateFlow<Map<String, Float>>(emptyMap())
+
+    /** Active on-device image/video compression progress keyed by local message ID (-1f = indeterminate, 0f..1f = percent). */
+    val mediaProcessingProgress: StateFlow<Map<String, Float>> = _mediaProcessingProgress.asStateFlow()
+
+    private fun updateMediaProgress(localId: String, progress: Float) {
+        _mediaProcessingProgress.update { current ->
+            if (current[localId] == progress) current else current + (localId to progress)
+        }
+    }
+
+    private fun clearMediaProgress(localId: String) {
+        _mediaProcessingProgress.update { current ->
+            if (localId in current) current - localId else current
+        }
+    }
 
     fun start() {
         if (!started.compareAndSet(false, true)) return
@@ -175,8 +197,9 @@ class Outbox(
     }
 
     /**
-     * Copies the picked bytes into app-private storage, then queues the upload.
-     * The copy is what survives process death; the content URI may not.
+     * Inserts an optimistic pending bubble right away, stages/compresses the
+     * picked bytes into app-private storage, then queues the upload. The staged
+     * copy is what survives process death; the content URI may not.
      */
     suspend fun enqueueMedia(
         threadId: String,
@@ -185,26 +208,56 @@ class Outbox(
         timestampMs: Long = clock(),
     ): String {
         val otid = OfflineThreadingIds.next()
-        val extension = extensionFor(picked.mimeType, picked.kind)
-        val file = stageMediaCopies(outboxDir, listOf(otid), extension) { target ->
-            mediaReader.copyTo(picked, target)
-        }
-            .single()
+        val localId = "local:${UUID.randomUUID()}"
+        val extension = stagedExtensionFor(picked)
 
-        val localId = try {
+        // Show the pending bubble immediately so long video transcodes never
+        // make the attachment vanish from the chat.
+        db.withTransaction {
+            insertOptimisticMediaPreview(
+                localId = localId,
+                threadId = threadId,
+                picked = picked,
+                reply = reply,
+                otid = otid,
+                timestampMs = timestampMs,
+                viewerFbid = chatStore.viewerFbid(),
+            )
+        }
+
+        var stagedPicked = picked
+        val file = try {
+            stageMediaCopies(outboxDir, listOf(otid), extension) { target ->
+                stagedPicked = mediaReader.copyTo(picked, target) { progress ->
+                    updateMediaProgress(localId, progress)
+                }
+            }.single()
+        } catch (error: Throwable) {
+            withContext(NonCancellable) {
+                removeOptimisticMediaPreview(localId, threadId)
+            }
+            throw error
+        } finally {
+            clearMediaProgress(localId)
+        }
+
+        try {
             db.withTransaction {
-                insertMediaRow(
+                finalizeMediaOutboxRow(
+                    localId = localId,
                     threadId = threadId,
-                    picked = picked,
+                    picked = stagedPicked,
                     file = file,
                     reply = reply,
                     otid = otid,
                     timestampMs = timestampMs,
-                    viewerFbid = chatStore.viewerFbid(),
                 )
             }
         } catch (error: Throwable) {
             runCatching { file.delete() }
+            withContext(NonCancellable) {
+                removeOptimisticMediaPreview(localId, threadId)
+            }
             throw error
         }
         wake.trySend(Unit)
@@ -238,12 +291,13 @@ class Outbox(
         try {
             for (picked in media) {
                 val otids = List(targets.size) { OfflineThreadingIds.next() }
-                val extension = extensionFor(picked.mimeType, picked.kind)
+                val extension = stagedExtensionFor(picked)
                 try {
+                    var stagedPicked = picked
                     val files = stageMediaCopies(outboxDir, otids, extension) { target ->
-                        mediaReader.copyTo(picked, target)
+                        stagedPicked = mediaReader.copyTo(picked, target)
                     }
-                    staged += StagedShareMedia(picked = picked, otids = otids, files = files)
+                    staged += StagedShareMedia(picked = stagedPicked, otids = otids, files = files)
                 } catch (cancellation: CancellationException) {
                     throw cancellation
                 } catch (error: Throwable) {
@@ -366,6 +420,134 @@ class Outbox(
             now = timestampMs,
         )
         return localId
+    }
+
+    private suspend fun insertOptimisticMediaPreview(
+        localId: String,
+        threadId: String,
+        picked: PickedMedia,
+        reply: ReplySnapshot? = null,
+        otid: String,
+        timestampMs: Long,
+        viewerFbid: Long,
+    ) {
+        val previewUri = picked.uri.toString()
+        messageDao.upsertMessage(
+            MessageEntity(
+                id = localId,
+                localId = localId,
+                threadId = threadId,
+                timestampMs = timestampMs,
+                kind = picked.kind,
+                replyToId = reply?.id.orEmpty(),
+                replyToText = reply?.text.orEmpty(),
+                replyToSender = reply?.senderName.orEmpty(),
+                replyToIsFromViewer = reply?.isFromViewer ?: false,
+                replyToKind = reply?.kind.orEmpty(),
+                replyToMediaCount = reply?.mediaCount ?: 0,
+                otid = otid,
+                isFromViewer = true,
+                status = MessageStatus.PENDING,
+                mediaCount = 1,
+            ),
+        )
+        messageDao.upsertAttachments(
+            listOf(
+                AttachmentEntity(
+                    messageId = localId,
+                    partIndex = 0,
+                    kind = picked.kind,
+                    url = previewUri,
+                    previewUrl = previewUri,
+                    width = picked.width,
+                    height = picked.height,
+                    durationMs = picked.durationMs.toLong(),
+                    mimeType = picked.mimeType,
+                    localPath = "",
+                    downloadState = AttachmentEntity.DOWNLOAD_READY,
+                ),
+            ),
+        )
+        threadDao.updateLastMessage(
+            threadId = threadId,
+            messageId = localId,
+            timestampMs = timestampMs,
+            text = "",
+            kind = picked.kind,
+            fromViewer = true,
+            senderFbid = viewerFbid,
+            now = timestampMs,
+        )
+    }
+
+    private suspend fun finalizeMediaOutboxRow(
+        localId: String,
+        threadId: String,
+        picked: PickedMedia,
+        file: File,
+        reply: ReplySnapshot? = null,
+        otid: String,
+        timestampMs: Long,
+    ) {
+        val localUri = file.toURI().toString()
+        messageDao.upsertAttachments(
+            listOf(
+                AttachmentEntity(
+                    messageId = localId,
+                    partIndex = 0,
+                    kind = picked.kind,
+                    url = localUri,
+                    previewUrl = localUri,
+                    width = picked.width,
+                    height = picked.height,
+                    durationMs = picked.durationMs.toLong(),
+                    mimeType = picked.mimeType,
+                    localPath = file.absolutePath,
+                    downloadState = AttachmentEntity.DOWNLOAD_READY,
+                ),
+            ),
+        )
+        outboxDao.insert(
+            OutboxEntity(
+                threadId = threadId,
+                kind = "media",
+                payloadJson = JSONObject()
+                    .put("file_path", file.absolutePath)
+                    .put("file_name", picked.fileName)
+                    .put("mime_type", picked.mimeType)
+                    .put("kind", picked.kind)
+                    .put("width", picked.width)
+                    .put("height", picked.height)
+                    .put("duration_ms", picked.durationMs)
+                    .apply { if (reply != null && reply.id.isNotBlank()) put("reply_to", reply.id) }
+                    .toString(),
+                localMessageId = localId,
+                otid = otid,
+                state = OutboxState.PENDING,
+                createdAt = timestampMs,
+                updatedAt = timestampMs,
+            ),
+        )
+    }
+
+    private suspend fun removeOptimisticMediaPreview(localId: String, threadId: String) {
+        db.withTransaction {
+            messageDao.deleteAttachments(localId)
+            messageDao.delete(localId)
+            val newest = messageDao.newest(threadId)
+            if (newest != null) {
+                threadDao.setLastMessage(
+                    threadId = threadId,
+                    messageId = newest.id,
+                    timestampMs = newest.timestampMs,
+                    text = newest.text,
+                    kind = newest.kind,
+                    fromViewer = newest.isFromViewer,
+                    senderFbid = newest.senderFbid,
+                    now = clock(),
+                )
+            }
+        }
     }
 
     private suspend fun insertMediaRow(
@@ -555,10 +737,13 @@ class Outbox(
         val now = clock()
         outboxDao.updateState(entry.id, OutboxState.SENDING, entry.attempts, "", now)
 
+        val activityEpoch = runCatching(activityGeneration).getOrDefault(-1L)
         val result = runCatching { send(entry) }
         result.onSuccess { response ->
             val released = complete(entry, response)
             outboxDao.delete(entry.id)
+            // Activity tracking must not affect the durable send result.
+            runCatching { onMessageSent(activityEpoch, response.optString("message_id").ifBlank { response.optString("id") }.ifBlank { "outgoing:${entry.otid}" }) }
             if (released != null) withContext(Dispatchers.IO) { File(released).delete() }
         }.onFailure { error ->
             val attempts = entry.attempts + 1
@@ -668,6 +853,27 @@ class Outbox(
         withContext(Dispatchers.IO) {
             outboxDir.listFiles()?.forEach { runCatching { it.delete() } }
         }
+    }
+
+    private fun stagedExtensionFor(picked: PickedMedia): String {
+        val imagePlan = ImageCompressionPolicy.plan(
+            mimeType = picked.mimeType,
+            sizeBytes = picked.sizeBytes,
+            width = picked.width,
+            height = picked.height,
+        )
+        if (imagePlan is ImageCompressionPlan.Compress) return "jpg"
+
+        val videoPlan = VideoTranscodePolicy.plan(
+            mimeType = picked.mimeType,
+            sizeBytes = picked.sizeBytes,
+            width = picked.width,
+            height = picked.height,
+            durationMs = picked.durationMs,
+        )
+        if (videoPlan is VideoTranscodePlan.Transcode) return "mp4"
+
+        return extensionFor(picked.mimeType, picked.kind)
     }
 
     private fun extensionFor(mimeType: String, kind: String): String = when {

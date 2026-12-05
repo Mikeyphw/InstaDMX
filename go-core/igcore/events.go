@@ -1,30 +1,33 @@
 package igcore
 
 import (
+	"strings"
+
 	"go.mau.fi/mautrix-meta/pkg/instameow/slidetypes"
 )
 
 // Event is the small, normalized subset of protocol events exposed to callers.
 // Message text is included; callers must treat it as sensitive.
 type Event struct {
-	Type            string       `json:"type"`
-	ThreadID        string       `json:"thread_id,omitempty"`
-	SeqID           int64        `json:"seq_id,omitempty"`
-	FailureCount    int          `json:"failure_count,omitempty"`
-	Error           string       `json:"error,omitempty"`
-	RawType         string       `json:"raw_type,omitempty"`
-	Reaction        string       `json:"reaction,omitempty"`
-	ParticipantFBID int64        `json:"participant_fbid,omitempty"`
-	ParticipantIGID int64        `json:"participant_ig_id,omitempty"`
-	FromViewer      bool         `json:"from_viewer,omitempty"`
-	TimestampMS     int64        `json:"timestamp_ms,omitempty"`
-	ActivityStatus     int          `json:"activity_status,omitempty"`
+	Type               string            `json:"type"`
+	ThreadID           string            `json:"thread_id,omitempty"`
+	SeqID              int64             `json:"seq_id,omitempty"`
+	FailureCount       int               `json:"failure_count,omitempty"`
+	Error              string            `json:"error,omitempty"`
+	RawType            string            `json:"raw_type,omitempty"`
+	Reaction           string            `json:"reaction,omitempty"`
+	ParticipantFBID    int64             `json:"participant_fbid,omitempty"`
+	ParticipantIGID    int64             `json:"participant_ig_id,omitempty"`
+	FromViewer         bool              `json:"from_viewer,omitempty"`
+	TimestampMS        int64             `json:"timestamp_ms,omitempty"`
+	ActivityStatus     int               `json:"activity_status,omitempty"`
 	LongThreadID       string            `json:"long_thread_id,omitempty"`
 	PinnedMessageIDs   []string          `json:"pinned_message_ids,omitempty"`
 	UnpinnedMessageIDs []string          `json:"unpinned_message_ids,omitempty"`
 	Participants       []ParticipantView `json:"participants,omitempty"`
 	AdminUserIDs       []string          `json:"admin_user_ids,omitempty"`
 	ThreadTitle        string            `json:"thread_title,omitempty"`
+	ThreadImageURL     string            `json:"thread_image_url,omitempty"`
 	Message            *MessageView      `json:"message,omitempty"`
 }
 
@@ -194,6 +197,14 @@ func (c *Client) handleDelta(delta *slidetypes.Delta) {
 	case *slidetypes.AdminChangeEvent:
 		event.Type = "admin.change"
 		event.AdminUserIDs = normalizeStringIDs(data.AdminIGIDs)
+	case *slidetypes.UpdateThreadNameEvent:
+		event.Type = "thread.name"
+		c.attachMessage(&event, data.Message)
+		event.ThreadTitle = data.ThreadName
+	case *slidetypes.UpdateThreadImageEvent:
+		event.Type = "thread.image"
+		c.attachMessage(&event, data.Message)
+		event.ThreadImageURL = strings.TrimSpace(data.ThreadImage.URI)
 	case slidetypes.UnknownEvent:
 		event.Type = "unknown"
 	case slidetypes.IgnoredEvent:

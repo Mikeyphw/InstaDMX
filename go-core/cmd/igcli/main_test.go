@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -787,6 +788,16 @@ func TestFormatEvent(t *testing.T) {
 			event: igcore.Event{Type: "unknown", ThreadID: "thread-1", RawType: "SlideUQPPFutureMutation"},
 			want:  []string{"SlideUQPPFutureMutation"},
 		},
+		{
+			name:  "thread rename",
+			event: igcore.Event{Type: "thread.name", ThreadID: "group-1", ThreadTitle: "Design crew"},
+			want:  []string{"[group-1]", "renamed thread", "Design crew"},
+		},
+		{
+			name:  "thread image",
+			event: igcore.Event{Type: "thread.image", ThreadID: "group-1", ThreadImageURL: "https://cdn.example.invalid/group.jpg"},
+			want:  []string{"[group-1]", "thread image", "https://cdn.example.invalid/group.jpg"},
+		},
 	}
 
 	for _, test := range tests {
@@ -910,3 +921,140 @@ func TestMembershipCommandValidation(t *testing.T) {
 	}
 }
 
+func TestPrintCreateGroupResult(t *testing.T) {
+	result := &igcore.CreateGroupResult{
+		ProtocolVersion:    "test",
+		ThreadID:           "group-1",
+		ThreadFBID:         "7001",
+		ThreadTitle:        "Design crew",
+		RecipientFBIDs:     []string{"2001", "2002"},
+		OfflineThreadingID: "otid-group-1",
+		Participants:       []igcore.ParticipantView{{IGID: "2001"}, {IGID: "2002"}},
+	}
+	var output bytes.Buffer
+	printCreateGroupResult(&output, result)
+	rendered := output.String()
+	for _, want := range []string{
+		"Created group",
+		"thread: group-1",
+		"thread fbid: 7001",
+		"title: Design crew",
+		"recipients: 2001, 2002",
+		"participants: 2",
+		"otid: otid-group-1",
+	} {
+		if !strings.Contains(rendered, want) {
+			t.Errorf("output does not contain %q:\n%s", want, rendered)
+		}
+	}
+
+	failed := &igcore.CreateGroupResult{ThreadID: "7001", ThreadFBID: "7001", TitleError: "rename rejected"}
+	output.Reset()
+	printCreateGroupResult(&output, failed)
+	if !strings.Contains(output.String(), "title update failed: rename rejected") {
+		t.Errorf("title failure not printed:\n%s", output.String())
+	}
+
+	unnamed := &igcore.CreateGroupResult{
+		ThreadID:       "7010",
+		ThreadFBID:     "7001",
+		RecipientFBIDs: []string{"2001", "2002"},
+		Participants:   []igcore.ParticipantView{{IGID: "2001"}, {IGID: "2002"}},
+	}
+	output.Reset()
+	printCreateGroupResult(&output, unnamed)
+	if strings.Contains(output.String(), "did not appear") {
+		t.Errorf("resolved unnamed group printed the missing-thread note:\n%s", output.String())
+	}
+
+	unresolved := &igcore.CreateGroupResult{
+		ThreadID:       "7001",
+		ThreadFBID:     "7001",
+		RecipientFBIDs: []string{"2001", "2002"},
+	}
+	output.Reset()
+	printCreateGroupResult(&output, unresolved)
+	if !strings.Contains(output.String(), "did not appear") {
+		t.Errorf("unresolved group did not print the missing-thread note:\n%s", output.String())
+	}
+}
+
+func TestPrintGroupActionResults(t *testing.T) {
+	var output bytes.Buffer
+
+	printEditGroupTitleResult(&output, &igcore.EditGroupTitleResult{ThreadID: "group-1", Title: "Design crew"})
+	for _, want := range []string{"Group title updated", "thread: group-1", "title: Design crew"} {
+		if !strings.Contains(output.String(), want) {
+			t.Errorf("title output does not contain %q:\n%s", want, output.String())
+		}
+	}
+
+	output.Reset()
+	printEditGroupAvatarResult(&output, &igcore.EditGroupAvatarResult{ThreadID: "group-1"})
+	if !strings.Contains(output.String(), "Group avatar updated") || !strings.Contains(output.String(), "thread: group-1") {
+		t.Errorf("avatar output = %q", output.String())
+	}
+
+	output.Reset()
+	printRemoveGroupAvatarResult(&output, &igcore.RemoveGroupAvatarResult{ThreadID: "group-1"})
+	if !strings.Contains(output.String(), "Group avatar removed") {
+		t.Errorf("remove avatar output = %q", output.String())
+	}
+
+	output.Reset()
+	printAddAdminsResult(&output, &igcore.AddAdminsResult{
+		ThreadID:       "group-1",
+		AddedUserIGIDs: []string{"2001", "2002"},
+		AdminUserIDs:   []string{"2001", "2002", "2003"},
+	})
+	for _, want := range []string{"Admins added", "added: 2001, 2002", "admins: 2001, 2002, 2003"} {
+		if !strings.Contains(output.String(), want) {
+			t.Errorf("add admins output does not contain %q:\n%s", want, output.String())
+		}
+	}
+
+	output.Reset()
+	printRemoveAdminsResult(&output, &igcore.RemoveAdminsResult{
+		ThreadID:         "group-1",
+		RemovedUserIGIDs: []string{"2002"},
+	})
+	for _, want := range []string{"Admins removed", "removed: 2002"} {
+		if !strings.Contains(output.String(), want) {
+			t.Errorf("remove admins output does not contain %q:\n%s", want, output.String())
+		}
+	}
+}
+
+func TestGroupCommandValidation(t *testing.T) {
+	const fakeCookies = "sessionid=fake; csrftoken=fake; ds_user_id=1"
+	missingFile := filepath.Join(t.TempDir(), "missing.png")
+
+	for _, test := range []struct {
+		name string
+		run  func([]string, io.Writer, io.Writer) error
+		args []string
+		want string
+	}{
+		{name: "create group usage", run: runCreateGroup, want: "usage: igcli create-group"},
+		{name: "create group one recipient", run: runCreateGroup, args: []string{"2001", "--cookie-header", fakeCookies}, want: "at least 2 recipients"},
+		{name: "create group bad otid", run: runCreateGroup, args: []string{"2001", "2002", "--otid", "abc", "--cookie-header", fakeCookies}, want: "--otid must be a numeric offline threading ID"},
+		{name: "create group blank title", run: runCreateGroup, args: []string{"2001", "2002", "--title", "  ", "--cookie-header", fakeCookies}, want: "title is required"},
+		{name: "edit title usage", run: runEditTitle, args: []string{"group-1"}, want: "usage: igcli edit-title"},
+		{name: "edit title empty thread", run: runEditTitle, args: []string{"", "Design crew"}, want: "thread ID is empty"},
+		{name: "edit title empty title", run: runEditTitle, args: []string{"group-1", "  "}, want: "title is required"},
+		{name: "edit avatar usage", run: runEditAvatar, args: []string{"group-1"}, want: "usage: igcli edit-avatar"},
+		{name: "edit avatar missing file", run: runEditAvatar, args: []string{"group-1", missingFile}, want: "avatar file"},
+		{name: "remove avatar usage", run: runRemoveAvatar, want: "usage: igcli remove-avatar"},
+		{name: "remove avatar empty thread", run: runRemoveAvatar, args: []string{" "}, want: "thread ID is empty"},
+		{name: "add admins usage", run: runAddAdmins, args: []string{"group-1"}, want: "usage: igcli add-admins"},
+		{name: "remove admins usage", run: runRemoveAdmins, args: []string{"group-1"}, want: "usage: igcli remove-admins"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			var stdout, stderr bytes.Buffer
+			err := test.run(test.args, &stdout, &stderr)
+			if err == nil || !strings.Contains(err.Error(), test.want) {
+				t.Errorf("error = %v, want %q", err, test.want)
+			}
+		})
+	}
+}

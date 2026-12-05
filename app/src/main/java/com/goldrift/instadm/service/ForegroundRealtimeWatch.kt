@@ -45,6 +45,8 @@ internal class ForegroundRealtimeWatch(
     @Volatile
     private var wanted = false
 
+    internal val isBusy: Boolean get() = wanted || client != null || starting || reloading
+
     fun start() {
         wanted = true
         if (client != null || starting) return
@@ -89,6 +91,18 @@ internal class ForegroundRealtimeWatch(
         wanted = false
         closeWatch()
         RealtimeBus.setStatus(RealtimeStatus.Stopped)
+    }
+
+    /** An adaptive handoff waits for a pending start/reload to finish before starting another watch. */
+    suspend fun stopAndAwait(): Boolean {
+        stop()
+        while (starting || reloading) {
+            if (wanted) return false
+            delay(25.milliseconds)
+        }
+        if (wanted) return false
+        closeWatch()
+        return true
     }
 
     fun setTyping(threadId: String, typing: Boolean): Boolean {
@@ -159,7 +173,8 @@ internal class ForegroundRealtimeWatch(
 
             "message.new", "message.admin", "message.edit", "message.delete", "message.pin",
             "read.receipt", "mark.read", "reaction.add", "reaction.remove",
-            "member.join", "member.leave", "admin.change", "typing",
+            "member.join", "member.leave", "admin.change", "thread.name", "thread.image",
+            "typing",
             -> RealtimeBus.publish(event)
         }
     }

@@ -5,6 +5,7 @@ import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
@@ -40,6 +41,20 @@ class DemoScreenshotTest {
         session.awaitText("Maya pinned a message.")
         session.capture("02-chat-light")
 
+        // The header opens the profile sheet; its avatar opens the photo viewer.
+        session.tap("Maya Chen")
+        session.awaitText("@maya.chen")
+        Thread.sleep(500)
+        session.capture("21-profile-light")
+        session.nodeWithDescription("Profile photo").performClick()
+        session.awaitDescription("Close image")
+        Thread.sleep(700)
+        session.capture("22-avatar-viewer-light")
+        session.nodeWithDescription("Close image").performClick()
+        compose.waitForIdle()
+        session.back()
+        session.awaitText("8pm?")
+
         compose.onAllNodesWithContentDescription("Open media")[0].performClick()
         session.revealMediaControls()
         session.awaitDescription("Close")
@@ -65,7 +80,7 @@ class DemoScreenshotTest {
         session.back()
         session.scrollTranscriptToMessage("demo_maya_9")
 
-        compose.onNodeWithContentDescription("Play voice message").performClick()
+        compose.onAllNodesWithContentDescription("Play voice message")[0].performClick()
         Thread.sleep(700)
         session.capture("05-voice-light")
         if (compose.onAllNodesWithContentDescription("Pause voice message")
@@ -141,8 +156,9 @@ class DemoScreenshotTest {
         session.capture("11-media-cards-light")
 
         session.tapBack()
-        session.awaitDescription("Search")
-        session.nodeWithDescription("Search").performClick()
+        session.awaitText("InstaDM")
+        // The extended FAB is the only way to person search from the inbox.
+        compose.onNodeWithTag("new_chat_fab").performClick()
         compose.waitForIdle()
         compose.onNode(hasSetTextAction()).performTextInput("ma")
         session.awaitText("@maya.chen")
@@ -151,7 +167,36 @@ class DemoScreenshotTest {
         Thread.sleep(600)
         session.capture("12-search-light")
 
+        // The group icon in account search starts a new group.
+        session.nodeWithDescription("New group").performClick()
+        compose.waitForIdle()
+        session.awaitText("Add people")
+        compose.onAllNodes(hasSetTextAction())[0].performClick()
+        compose.onAllNodes(hasSetTextAction())[0].performTextInput("Launch crew")
+        compose.onAllNodes(hasSetTextAction())[1].performClick()
+        compose.onAllNodes(hasSetTextAction())[1].performTextInput("ma")
+        session.awaitText("Marcus Lee")
+        session.tap("Maya Chen")
+        session.tap("Marcus Lee")
         device.pressBack()
+        compose.waitForIdle()
+        Thread.sleep(600)
+        session.capture("23-new-group-light")
+        session.tapBack()
+        compose.waitForIdle()
+        session.tapBack()
+        compose.waitForIdle()
+        // The top bar searches text in messages already loaded from the demo.
+        session.awaitDescription("Search messages")
+        session.nodeWithDescription("Search messages").performClick()
+        compose.waitForIdle()
+        compose.onNode(hasSetTextAction()).performTextInput("lights")
+        session.awaitText("Maya Chen: the one with the string lights?")
+        device.pressBack()
+        compose.waitForIdle()
+        Thread.sleep(600)
+        session.capture("24-message-search-light")
+        session.tapBack()
         compose.waitForIdle()
         session.awaitText("Sofia Rossi")
         session.nodeWithDescription("Your profile photo").performClick()

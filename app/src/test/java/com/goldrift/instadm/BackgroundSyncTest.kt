@@ -117,7 +117,9 @@ class BackgroundSyncTest {
             ),
         )
 
-        PeriodicSyncRunner(backend).syncOnce()
+        val fresh = mutableListOf<String>()
+        PeriodicSyncRunner(backend) { fresh += it.id }.syncOnce()
+        assertEquals(listOf("m2", "m3"), fresh)
 
         assertEquals(listOf("t1" to "m2", "t1" to "m3"), backend.notified)
         assertEquals(1, backend.dismissCount)
@@ -160,7 +162,9 @@ class BackgroundSyncTest {
             ),
         )
 
-        PeriodicSyncRunner(backend).syncOnce()
+        val fresh = mutableListOf<String>()
+        PeriodicSyncRunner(backend) { fresh += it.id }.syncOnce()
+        assertTrue(fresh.isEmpty())
 
         assertEquals(listOf("t1"), backend.fetchedThreads)
         assertTrue(backend.notified.isEmpty())
@@ -185,7 +189,9 @@ class BackgroundSyncTest {
             ),
         )
 
-        PeriodicSyncRunner(backend).syncOnce()
+        val fresh = mutableListOf<String>()
+        PeriodicSyncRunner(backend) { fresh += it.id }.syncOnce()
+        assertEquals(listOf("m1"), fresh)
 
         assertEquals(listOf("muted", "stale_unread"), backend.fetchedThreads)
         assertTrue(backend.notified.isEmpty())

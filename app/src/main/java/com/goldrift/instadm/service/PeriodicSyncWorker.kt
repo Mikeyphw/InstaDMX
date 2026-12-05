@@ -2,6 +2,7 @@ package com.goldrift.instadm.service
 
 import android.content.Context
 import android.util.Log
+import android.os.SystemClock
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.goldrift.instadm.InstaDmApplication
@@ -9,6 +10,13 @@ import com.goldrift.instadm.data.BackgroundSyncMode
 import com.goldrift.instadm.data.RealtimeEvent
 import com.goldrift.instadm.data.RealtimeMessage
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.ensureActive
+import kotlin.coroutines.coroutineContext
+import io.github.mikeyphw.instadmx.sync.AdaptiveSyncCoordinator
+import io.github.mikeyphw.instadmx.sync.ADAPTIVE_WORK_BUDGET_MS
 
 /**
  * Periodic WorkManager fallback when the user chooses [BackgroundSyncMode.Periodic]
@@ -24,20 +32,48 @@ class PeriodicSyncWorker(
             !app.sessionStore.hasStoredSession() ||
             app.settings.current.backgroundSyncMode != BackgroundSyncMode.Periodic
         ) {
-            BackgroundSyncController.cancelPeriodicWork(app)
             return Result.success()
         }
-        // While on screen, ForegroundRealtimeWatch already streams live updates.
-        if (AppVisibility.isForeground) return Result.success()
-
+        val adaptive = app.backgroundSync.adaptive
+        val continuation = inputData.getBoolean(BackgroundSyncController.ADAPTIVE_CONTINUATION, false)
+        var acquired: AdaptiveSyncCoordinator.WorkerPermit? = null
+        var continueAfter: Long? = null
         return try {
-            PeriodicSyncRunner(AppPeriodicSyncBackend(app)).syncOnce()
+            // Assign inside the non-cancellable acquisition so prompt cancellation
+            // cannot discard an admitted token before the finally block owns it.
+            withContext(NonCancellable) { acquired = adaptive.beginWorker(continuation) }
+            val permit = acquired ?: return Result.success()
+            coroutineContext.ensureActive()
+            val started = SystemClock.elapsedRealtime()
+            var followup = continuation
+            while (adaptive.beginPass(permit, followup)) {
+                val fresh = mutableSetOf<String>()
+                var completed = false
+                val nextDelay: Long?
+                try {
+                    PeriodicSyncRunner(AppPeriodicSyncBackend(app)) { message ->
+                        if (message.id.isNotBlank()) fresh.add(message.id)
+                    }.syncOnce()
+                    completed = true
+                } finally {
+                    nextDelay = adaptive.finishPass(permit, fresh.takeIf { completed })
+                }
+                if (nextDelay == null) break
+                if (SystemClock.elapsedRealtime() - started + nextDelay >= ADAPTIVE_WORK_BUDGET_MS) {
+                    continueAfter = nextDelay
+                    break
+                }
+                delay(nextDelay)
+                followup = true
+            }
             Result.success()
         } catch (error: CancellationException) {
             throw error
         } catch (error: Throwable) {
             Log.w(TAG, "periodic sync failed: ${error.javaClass.simpleName}")
             Result.retry()
+        } finally {
+            acquired?.let { adaptive.finishWorker(it, continueAfter) }
         }
     }
 

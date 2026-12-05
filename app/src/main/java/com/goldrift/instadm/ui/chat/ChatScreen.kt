@@ -258,12 +258,13 @@ import com.goldrift.instadm.ui.components.segmentTick
 import com.goldrift.instadm.ui.components.showVoiceMiniPlayer
 import com.goldrift.instadm.ui.components.thresholdActivated
 import com.goldrift.instadm.ui.components.toggle
+import com.goldrift.instadm.ui.profile.ProfileTarget
 import com.goldrift.instadm.ui.search.SearchUser
 import com.goldrift.instadm.ui.theme.InstaDMTheme
 import com.goldrift.instadm.ui.theme.LocalMessageBubbleColors
+import io.github.mikeyphw.instadmx.appearance.appearanceAttachmentCorner
 import io.github.mikeyphw.instadmx.appearance.appearanceBubbleCorners
 import io.github.mikeyphw.instadmx.appearance.appearanceBubblePadding
-import io.github.mikeyphw.instadmx.appearance.appearanceQuoteCorner
 import io.github.mikeyphw.instadmx.appearance.SwipeReplyDrag
 import androidx.compose.runtime.key
 import io.github.mikeyphw.instadmx.appearance.LocalChatAppearance
@@ -276,12 +277,76 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
-internal fun bubbleShape(isMine: Boolean, position: ClusterPosition, radius: Int): RoundedCornerShape {
+/** Bubble corner radius, shared with nested share cards so their curves line up. */
+internal val BubbleCornerRadius = 24.dp
+
+/** Inset between a bubble's edge and an inline attachment. */
+internal val AttachmentInset = 4.dp
+
+/** Per-corner radii shared by a bubble and the attachments nested inside it. */
+private data class BubbleCorners(
+    val topStart: Dp,
+    val topEnd: Dp,
+    val bottomEnd: Dp,
+    val bottomStart: Dp,
+) {
+    fun shape() = RoundedCornerShape(topStart, topEnd, bottomEnd, bottomStart)
+}
+
+private fun bubbleCorners(isMine: Boolean, position: ClusterPosition, radius: Int): BubbleCorners {
     val joinsAbove = position == ClusterPosition.Middle || position == ClusterPosition.Last
     val joinsBelow = position == ClusterPosition.Middle || position == ClusterPosition.First
     val corners = appearanceBubbleCorners(radius, isMine, joinsAbove, joinsBelow)
-    return RoundedCornerShape(corners.topStart.dp, corners.topEnd.dp, corners.bottomEnd.dp, corners.bottomStart.dp)
+    return BubbleCorners(corners.topStart.dp, corners.topEnd.dp, corners.bottomEnd.dp, corners.bottomStart.dp)
 }
+
+internal fun bubbleShape(isMine: Boolean, position: ClusterPosition, radius: Int): RoundedCornerShape =
+    bubbleCorners(isMine, position, radius).shape()
+
+/**
+ * Shape for a card nested in the bubble. A corner mirrors the bubble's own
+ * radius only when the card reaches that bubble corner; interior corners take
+ * the roomy [BubbleCornerRadius] - [AttachmentInset] radius instead, so a
+ * clustered bubble's tight 6dp corner cannot spike a card that floats inside.
+ */
+internal fun nestedCardShape(
+    isMine: Boolean,
+    position: ClusterPosition,
+    touchesTop: Boolean,
+    touchesBottom: Boolean,
+    radius: Int = 24,
+): RoundedCornerShape {
+    val corners = bubbleCorners(isMine, position, radius)
+    val roomy = appearanceAttachmentCorner(radius).dp
+    fun corner(bubble: Dp, touches: Boolean): Dp =
+        if (touches) (bubble - AttachmentInset).coerceAtLeast(0.dp) else roomy
+    return RoundedCornerShape(
+        topStart = corner(corners.topStart, touchesTop),
+        topEnd = corner(corners.topEnd, touchesTop),
+        bottomEnd = corner(corners.bottomEnd, touchesBottom),
+        bottomStart = corner(corners.bottomStart, touchesBottom),
+    )
+}
+
+/**
+ * The quote sits at the bubble's top edge, so its top corners follow the
+ * bubble's top radii inset by the quote's own side gap. Its bottom is never on
+ * the bubble edge, so both bottom corners take the roomier top radius rather
+ * than a cluster's tight 6dp corner.
+ */
+internal fun quoteCardShape(
+    isMine: Boolean,
+    position: ClusterPosition,
+    inset: Dp,
+    radius: Int = 24,
+): RoundedCornerShape {
+    val corners = bubbleCorners(isMine, position, radius)
+    val topStart = (corners.topStart - inset).coerceAtLeast(0.dp)
+    val topEnd = (corners.topEnd - inset).coerceAtLeast(0.dp)
+    val bottom = maxOf(topStart, topEnd)
+    return RoundedCornerShape(topStart, topEnd, bottom, bottom)
+}
+
 
 /** Horizontal drag needed to start a reply, and the distance the bubble follows. */
 private val SWIPE_REPLY_THRESHOLD = 56.dp
@@ -299,6 +364,10 @@ private val ReactionAvatarSize = 18.dp
 
 /** How many typing pictures the group bubble stacks before it stops growing. */
 private const val MaxTypingAvatars = 3
+
+/** How many reader pictures the seen receipt stacks before it counts the rest. */
+private const val MaxSeenAvatars = 3
+private val SeenAvatarSize = 14.dp
 
 /** Attachments a composer stages at once. */
 private const val MAX_STAGED_MEDIA = 10
@@ -340,6 +409,11 @@ fun ChatScreen(
     onAddMembers: suspend (List<SearchUser>) -> String? = { null },
     onRemoveMember: suspend (ConversationParticipant) -> String? = { null },
     onLeaveGroup: suspend () -> String? = { null },
+    onRenameGroup: suspend (String) -> String? = { null },
+    onChangeGroupAvatar: suspend (Uri) -> String? = { null },
+    onRemoveGroupAvatar: suspend () -> String? = { null },
+    onSetGroupAdmin: suspend (ConversationParticipant, Boolean) -> String? = { _, _ -> null },
+    onOpenProfile: (ProfileTarget) -> Unit = {},
     onSendVoice: (RecordedVoice, ChatMessage?) -> Unit = { _, _ -> },
     // Off until the conversation exists on Instagram: a first message creates
     // the thread, so it can only be text.
@@ -361,6 +435,7 @@ fun ChatScreen(
     onOpenMediaViewer: ((MediaViewerRequest) -> Unit)? = null,
     onOpenCamera: ((CameraCaptureRequest) -> Unit)? = null,
     onOpenMediaPicker: ((MediaPickerRequest) -> Unit)? = null,
+    mediaProcessingProgress: Map<String, Float> = emptyMap(),
 ) {
     val messages = conversation.messages
     // Like/reaction activity logs stay in the inbox preview and notifications;
@@ -949,6 +1024,7 @@ fun ChatScreen(
                     onShowMedia = { showMediaSheet = true },
                     showGroupMembersAction = showGroupMembersAction,
                     onShowGroupMembers = { showGroupMembersSheet = true },
+                    onOpenProfile = onOpenProfile,
                     onBack = onBack,
                 )
             },
@@ -1099,9 +1175,11 @@ fun ChatScreen(
                         Box(Modifier.fillMaxSize()) {
                             MessageList(
                                 messages = transcript,
+                                mediaProcessingProgress = mediaProcessingProgress,
                                 contact = conversation.contact,
                                 isGroup = conversation.isGroup,
                                 participants = conversation.participants,
+                                seenWatermarks = conversation.seenWatermarks,
                                 isTyping = isTyping,
                                 typingSenders = typingSenders,
                                 listState = listState,
@@ -1454,6 +1532,10 @@ fun ChatScreen(
             onAddMembers = onAddMembers,
             onRemoveMember = onRemoveMember,
             onLeaveGroup = onLeaveGroup,
+            onRenameGroup = onRenameGroup,
+            onChangeGroupAvatar = onChangeGroupAvatar,
+            onRemoveGroupAvatar = onRemoveGroupAvatar,
+            onSetAdmin = onSetGroupAdmin,
             onLeftGroup = {
                 showGroupMembersSheet = false
                 onBack()
@@ -1478,6 +1560,7 @@ private fun ChatTopSection(
     onShowMedia: () -> Unit = {},
     showGroupMembersAction: Boolean = false,
     onShowGroupMembers: () -> Unit = {},
+    onOpenProfile: (ProfileTarget) -> Unit = {},
     onBack: () -> Unit,
 ) {
     val motion = MaterialTheme.motionScheme
@@ -1508,8 +1591,19 @@ private fun ChatTopSection(
     Column(Modifier.fillMaxWidth()) {
         TopAppBar(
             title = {
-                val titleModifier = if (showGroupMembersAction) {
-                    Modifier
+                val other = participants.firstOrNull()
+                val dmProfileTarget = if (other != null && !isGroup && other.igId.isNotBlank()) {
+                    ProfileTarget(
+                        igId = other.igId,
+                        username = other.username,
+                        name = contact.name,
+                        avatarUrl = contact.avatarUrl,
+                    )
+                } else {
+                    null
+                }
+                val titleModifier = when {
+                    showGroupMembersAction -> Modifier
                         .clip(MaterialTheme.shapes.medium)
                         .clickable(
                             role = Role.Button,
@@ -1517,8 +1611,17 @@ private fun ChatTopSection(
                             onClick = onShowGroupMembers,
                         )
                         .padding(vertical = 4.dp, horizontal = 4.dp)
-                } else {
-                    Modifier
+
+                    dmProfileTarget != null -> Modifier
+                        .clip(MaterialTheme.shapes.medium)
+                        .clickable(
+                            role = Role.Button,
+                            onClickLabel = stringResource(R.string.profile_open),
+                            onClick = { onOpenProfile(dmProfileTarget) },
+                        )
+                        .padding(vertical = 4.dp, horizontal = 4.dp)
+
+                    else -> Modifier
                 }
                 Row(
                     modifier = titleModifier,
@@ -1949,9 +2052,11 @@ internal fun showScrollToBottom(firstVisibleItemIndex: Int, buffer: Int = 2): Bo
 @Composable
 private fun MessageList(
     messages: List<ChatMessage>,
+    mediaProcessingProgress: Map<String, Float>,
     contact: Contact,
     isGroup: Boolean,
     participants: List<ConversationParticipant>,
+    seenWatermarks: Map<Long, Long>,
     isTyping: Boolean,
     typingSenders: List<ConversationParticipant>,
     listState: LazyListState,
@@ -2128,6 +2233,7 @@ private fun MessageList(
                 } else {
                     MessageRow(
                         message = message,
+                        processingProgress = mediaProcessingProgress[message.id],
                         contact = contact,
                         senderName = senderName,
                         showSenderName = showSenderName,
@@ -2179,6 +2285,11 @@ private fun MessageList(
                         voicePlayer = voicePlayer,
                         isGroup = isGroup,
                         participantsByFbid = participantsByFbid,
+                        seenBy = if (isGroup) {
+                            seenByParticipants(message, participants, seenWatermarks)
+                        } else {
+                            emptyList()
+                        },
                         viewerName = viewerName,
                         viewerAvatarUrl = viewerAvatarUrl,
                     )
@@ -2281,6 +2392,7 @@ private enum class MessageStatus { Failed, Pending, Sent, Seen }
 @Composable
 private fun MessageRow(
     message: ChatMessage,
+    processingProgress: Float?,
     contact: Contact,
     senderName: String,
     showSenderName: Boolean,
@@ -2320,6 +2432,7 @@ private fun MessageRow(
     voicePlayer: VoicePlayer,
     isGroup: Boolean,
     participantsByFbid: Map<Long, ConversationParticipant>,
+    seenBy: List<ConversationParticipant>,
     viewerName: String,
     viewerAvatarUrl: String,
     modifier: Modifier = Modifier,
@@ -2335,13 +2448,16 @@ private fun MessageRow(
     val canShowActions by rememberUpdatedState(message.isServerMessage())
     val bubbles = LocalMessageBubbleColors.current
     val appearance = LocalChatAppearance.current
+    val bubbleContainerShape = bubbleShape(isMine, clusterPosition, appearance.bubbleRadius)
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
     val motion = MaterialTheme.motionScheme
     // Standalone emoji and stickers sit directly on the transcript surface.
     val stickerOnly = message.isStickerOnly()
-    val emojiOnly = message.isJumboEmoji()
-    val transparentBubble = stickerOnly || emojiOnly
+    val emojiOnly = message.isJumboEmoji() ||
+        (reply != null && !message.isAdminNotice() && message.media.isEmpty() &&
+            message.localMedia == null && isJumboEmojiText(message.text))
+    val transparentBubble = reply == null && (stickerOnly || emojiOnly)
     // An unfilled bubble must use a transcript foreground rather than the
     // foreground of the (possibly custom) fill that is not actually drawn.
     val jumpOutline by animateColorAsState(
@@ -2356,6 +2472,7 @@ private fun MessageRow(
         label = "quoteJumpOutline",
     )
     var reactionBurstToken by remember(message.id) { mutableIntStateOf(0) }
+    var seenDetailsExpanded by remember(message.id) { mutableStateOf(false) }
     val canReply = message.canReply() && appearance.swipeReply
     val messageStatus = when {
         message.failed -> MessageStatus.Failed
@@ -2366,6 +2483,13 @@ private fun MessageRow(
     val currentCanReply by rememberUpdatedState(canReply)
     val canDoubleTap = message.canReact() && appearance.doubleTapReaction
     val currentCanDoubleTap by rememberUpdatedState(canDoubleTap)
+    val seenReaderNames = remember(seenBy) {
+        seenBy.map { it.name }.filter { it.isNotBlank() }.distinct()
+    }
+    // A direct chat already shows the only other person's picture; a "Seen by"
+    // line would just repeat it.
+    val showSeenDetails = isGroup && messageStatus == MessageStatus.Seen &&
+        seenDetailsExpanded && seenReaderNames.isNotEmpty()
     val replyThreshold = with(density) { SWIPE_REPLY_THRESHOLD.toPx() }
     val maxDrag = with(density) { SWIPE_REPLY_MAX.toPx() }
     var drag by remember(message.id, canReply, replyThreshold, maxDrag) { mutableStateOf(SwipeReplyDrag()) }
@@ -2531,7 +2655,7 @@ private fun MessageRow(
                                 },
                             )
                         },
-                    shape = bubbleShape(isMine, clusterPosition, appearance.bubbleRadius),
+                    shape = bubbleContainerShape,
                     color = if (transparentBubble) {
                         Color.Transparent
                     } else if (isMine) {
@@ -2545,6 +2669,7 @@ private fun MessageRow(
                 ) {
                     MessageBubbleContent(
                         message = message,
+                        processingProgress = processingProgress,
                         threadId = threadId,
                         reply = reply,
                         replyLabel = replyLabel,
@@ -2560,6 +2685,7 @@ private fun MessageRow(
                         noteTitle = senderName.ifBlank { contact.name },
                         noteAvatarUrl = senderAvatarUrl.ifBlank { contact.avatarUrl },
                         noteInitials = senderInitials.ifBlank { contact.initials },
+                        clusterPosition = clusterPosition,
                     )
                 }
 
@@ -2725,24 +2851,51 @@ private fun MessageRow(
                                 )
 
                                 MessageStatus.Seen -> Row(
+                                    modifier = if (isGroup && seenReaderNames.isNotEmpty()) {
+                                        Modifier.clickable(
+                                            onClickLabel = stringResource(
+                                                if (showSeenDetails) {
+                                                    R.string.chat_seen_details_hide
+                                                } else {
+                                                    R.string.chat_seen_details_show
+                                                },
+                                            ),
+                                            role = Role.Button,
+                                        ) {
+                                            seenDetailsExpanded = !seenDetailsExpanded
+                                        }
+                                    } else {
+                                        Modifier
+                                    },
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    if (!isGroup) {
+                                    if (isGroup) {
+                                        if (seenBy.isNotEmpty()) {
+                                            SeenAvatars(seenBy)
+                                            Spacer(Modifier.width(4.dp))
+                                        }
+                                    } else {
                                         Avatar(
                                             initials = contact.initials,
-                                            size = 14.dp,
+                                            size = SeenAvatarSize,
                                             imageUrl = contact.avatarUrl,
                                             colorSeed = contact.id.ifBlank { contact.name },
                                         )
                                         Spacer(Modifier.width(4.dp))
                                     }
-                                    Text(
-                                        text = stringResource(R.string.chat_seen),
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontFeatureSettings = "tnum",
-                                        ),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
+                                    AnimatedVisibility(
+                                        visible = !showSeenDetails,
+                                        enter = fadeIn(motion.fastEffectsSpec()),
+                                        exit = fadeOut(motion.fastEffectsSpec()),
+                                    ) {
+                                        Text(
+                                            text = stringResource(R.string.chat_seen),
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontFeatureSettings = "tnum",
+                                            ),
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -2776,6 +2929,21 @@ private fun MessageRow(
                         )
                     }
                 }
+            }
+            AnimatedVisibility(
+                visible = showStatus && showSeenDetails,
+                enter = fadeIn(motion.fastEffectsSpec()),
+                exit = fadeOut(motion.fastEffectsSpec()),
+            ) {
+                Text(
+                    text = stringResource(
+                        R.string.chat_seen_by,
+                        seenReaderNames.joinToString(", "),
+                    ),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 2.dp, end = 4.dp),
+                )
             }
         }
     }
@@ -2891,6 +3059,7 @@ private fun ReplyQuote(
     label: String,
     thumbnail: ReplyThumbnail?,
     onClick: (() -> Unit)?,
+    shape: RoundedCornerShape,
     modifier: Modifier = Modifier,
 ) {
     val bubbles = LocalMessageBubbleColors.current
@@ -2899,12 +3068,11 @@ private fun ReplyQuote(
     val contentColor =
         if (fromViewer) bubbles.onQuoteFromViewer else bubbles.onQuoteFromThem
     val quoteModifier = modifier.fillMaxWidth()
-    val quoteShape = RoundedCornerShape(appearanceQuoteCorner(LocalChatAppearance.current.bubbleRadius).dp)
 
     if (onClick == null) {
         Surface(
             modifier = quoteModifier,
-            shape = quoteShape,
+            shape = shape,
             color = color,
             contentColor = contentColor,
         ) {
@@ -2914,7 +3082,7 @@ private fun ReplyQuote(
         Surface(
             onClick = onClick,
             modifier = quoteModifier,
-            shape = quoteShape,
+            shape = shape,
             color = color,
             contentColor = contentColor,
         ) {
@@ -3037,9 +3205,51 @@ private fun replyContent(reply: ReplySnapshot): String {
     }
 }
 
+/**
+ * True when an attachment sits against the bubble edge and therefore takes the
+ * tight 4dp inset. Voice notes are cards inside the bubble and follow the same
+ * rule so their quote, bar and corners share one line.
+ */
+internal fun hasTightAttachmentInset(
+    media: List<MessageMedia>,
+    shares: List<MessageMedia>,
+    music: List<MessageMedia>,
+    locations: List<MessageMedia>,
+    viewOnce: List<MessageMedia>,
+    voiceNotes: List<MessageMedia>,
+    localMedia: PendingMedia?,
+    locationEnded: Boolean,
+    unavailable: Boolean,
+): Boolean = media.isNotEmpty() || shares.isNotEmpty() || music.isNotEmpty() ||
+    locations.isNotEmpty() || viewOnce.isNotEmpty() || voiceNotes.isNotEmpty() ||
+    localMedia != null || locationEnded || unavailable
+
+/**
+ * Width an aspect-bound attachment gives its bubble: the natural media width
+ * plus the bubble's two side insets, which the quote and caption then share.
+ * Returns null when nothing in the message is aspect-bound, so stretchable
+ * cards and plain text keep the default bubble width.
+ */
+internal fun replyAttachmentWidth(
+    media: List<MessageMedia>,
+    shares: List<MessageMedia>,
+    localMedia: PendingMedia?,
+): Dp? {
+    val naturalWidths = buildList {
+        media.filterNot { it.isSticker }.forEach { add(naturalVisualWidth(it.aspectRatio)) }
+        shares.filter { it.isReel }.forEach { add(ReelCoverWidth) }
+        if (localMedia != null && (localMedia.kind == "image" || localMedia.kind == "video")) {
+            add(naturalVisualWidth(localMedia.aspectRatio))
+        }
+    }
+    val widest = naturalWidths.maxOrNull() ?: return null
+    return widest + AttachmentInset * 2f
+}
+
 @Composable
 private fun MessageBubbleContent(
     message: ChatMessage,
+    processingProgress: Float?,
     threadId: String,
     reply: ReplySnapshot?,
     replyLabel: String,
@@ -3054,6 +3264,7 @@ private fun MessageBubbleContent(
     noteTitle: String,
     noteAvatarUrl: String,
     noteInitials: String,
+    clusterPosition: ClusterPosition,
 ) {
     val appearance = LocalChatAppearance.current
     val locationEnded = message.kind == "location-ended"
@@ -3070,20 +3281,76 @@ private fun MessageBubbleContent(
     val localMedia = message.localMedia
     val unavailable = message.kind == "unavailable" ||
         message.kind.endsWith("-unavailable")
-    val hasAttachment = media.isNotEmpty() || shares.isNotEmpty() || music.isNotEmpty() ||
-        locations.isNotEmpty() || locationEnded || viewOnce.isNotEmpty() ||
-        voiceNotes.isNotEmpty() || localMedia != null || unavailable
-    // The quote card keeps as much room at the bubble sides as above it, so it
-    // sits outside the content column's wider text padding.
+    // Attachments sit tight against the bubble, including voice notes, so the
+    // quote, content and card corners share one 4dp line.
+    val tightInset = hasTightAttachmentInset(
+        media = media,
+        shares = shares,
+        music = music,
+        locations = locations,
+        viewOnce = viewOnce,
+        voiceNotes = voiceNotes,
+        localMedia = localMedia,
+        locationEnded = locationEnded,
+        unavailable = unavailable,
+    )
+    val hasAttachment = tightInset
+    // Every reply quote sits on the same 4dp line as the rest of the bubble.
     val padding = appearanceBubblePadding(hasAttachment || emojiOnly, message.hasEditHistory())
     val quoteInset = padding.quoteDp.dp
-    Column {
+    val quoteShape = quoteCardShape(
+        isMine = message.sender == MessageSender.Me,
+        position = clusterPosition,
+        inset = quoteInset,
+        radius = appearance.bubbleRadius,
+    )
+    // Aspect-bound content cannot stretch, so the bubble narrows to the
+    // attachment's natural width and any caption wraps to the same edges.
+    val localMediaOnly = media.isEmpty() && shares.isEmpty() && music.isEmpty() &&
+        locations.isEmpty() && voiceNotes.isEmpty()
+    val isMine = message.sender == MessageSender.Me
+    val showLocalMedia = localMediaOnly && localMedia != null
+    val textBelow = message.text.isNotBlank() && !locationEnded
+
+    // A card mirrors a bubble corner only when it reaches it. The first block
+    // touches the bubble top unless a quote sits above; the last block touches
+    // the bubble bottom unless text follows it.
+    val topFree = reply == null
+    val mediaTouchesTop = topFree && viewOnce.isEmpty()
+    val musicTouchesTop = mediaTouchesTop && media.isEmpty()
+    val sharesTouchesTop = musicTouchesTop && music.isEmpty()
+    val locationsTouchesTop = sharesTouchesTop && shares.isEmpty()
+    val endedTouchesTop = locationsTouchesTop && locations.isEmpty()
+    val voiceTouchesTop = endedTouchesTop && !locationEnded
+    val localTouchesTop = voiceTouchesTop && voiceNotes.isEmpty() && viewOnce.isEmpty()
+    val unavailableTouchesTop = localTouchesTop && !showLocalMedia
+
+    val viewOnceTouchesBottom = !textBelow && media.isEmpty() && music.isEmpty() &&
+        shares.isEmpty() && locations.isEmpty() && !locationEnded && voiceNotes.isEmpty() &&
+        !showLocalMedia
+    val mediaTouchesBottom = !textBelow && music.isEmpty() && shares.isEmpty() &&
+        locations.isEmpty() && !locationEnded && voiceNotes.isEmpty()
+    val musicTouchesBottom = !textBelow && shares.isEmpty() && locations.isEmpty() &&
+        !locationEnded && voiceNotes.isEmpty()
+    val sharesTouchesBottom = !textBelow && locations.isEmpty() && !locationEnded &&
+        voiceNotes.isEmpty()
+    val locationsTouchesBottom = !textBelow && !locationEnded && voiceNotes.isEmpty()
+    val endedTouchesBottom = !textBelow && voiceNotes.isEmpty() && !showLocalMedia
+    val voiceTouchesBottom = !textBelow
+
+    val widthCap = replyAttachmentWidth(
+        media = media,
+        shares = shares,
+        localMedia = localMedia.takeIf { localMediaOnly },
+    )
+    Column(modifier = if (widthCap != null) Modifier.widthIn(max = widthCap) else Modifier) {
         if (reply != null) {
             ReplyQuote(
                 reply = reply,
                 label = replyLabel,
                 thumbnail = replyThumbnail,
                 onClick = onQuoteClick,
+                shape = quoteShape,
                 modifier = Modifier.padding(
                     start = quoteInset,
                     end = quoteInset,
@@ -3106,6 +3373,14 @@ private fun MessageBubbleContent(
                 ViewOnceNotice(
                     media = item,
                     onLongClick = onLongPress,
+                    fillWidth = reply != null,
+                    shape = nestedCardShape(
+                        isMine = isMine,
+                        position = clusterPosition,
+                        radius = appearance.bubbleRadius,
+                        touchesTop = topFree && index == 0,
+                        touchesBottom = viewOnceTouchesBottom && index == viewOnce.lastIndex,
+                    ),
                 )
             }
 
@@ -3124,6 +3399,14 @@ private fun MessageBubbleContent(
                     loadMedia = onLoadMedia,
                     onClick = { if (message.isServerMessage()) onOpenMedia(item) },
                     onLongClick = onLongPress,
+                    processingProgress = processingProgress,
+                    shape = nestedCardShape(
+                        isMine = isMine,
+                        position = clusterPosition,
+                        radius = appearance.bubbleRadius,
+                        touchesTop = mediaTouchesTop && index == 0,
+                        touchesBottom = mediaTouchesBottom && index == media.lastIndex,
+                    ),
                 )
             }
 
@@ -3138,6 +3421,14 @@ private fun MessageBubbleContent(
                     onLongClick = onLongPress,
                     avatarUrl = noteAvatarUrl,
                     initials = noteInitials,
+                    fillWidth = reply != null,
+                    shape = nestedCardShape(
+                        isMine = isMine,
+                        position = clusterPosition,
+                        radius = appearance.bubbleRadius,
+                        touchesTop = musicTouchesTop && index == 0,
+                        touchesBottom = musicTouchesBottom && index == music.lastIndex,
+                    ),
                 )
             }
 
@@ -3149,6 +3440,14 @@ private fun MessageBubbleContent(
                     media = item,
                     onOpenReel = { if (message.isServerMessage()) onOpenMedia(item) },
                     onLongClick = onLongPress,
+                    fillWidth = reply != null,
+                    shape = nestedCardShape(
+                        isMine = isMine,
+                        position = clusterPosition,
+                        radius = appearance.bubbleRadius,
+                        touchesTop = sharesTouchesTop && index == 0,
+                        touchesBottom = sharesTouchesBottom && index == shares.lastIndex,
+                    ),
                 )
             }
 
@@ -3161,6 +3460,14 @@ private fun MessageBubbleContent(
                     senderName = message.senderName,
                     fromViewer = message.sender == MessageSender.Me,
                     onLongClick = onLongPress,
+                    fillWidth = reply != null,
+                    shape = nestedCardShape(
+                        isMine = isMine,
+                        position = clusterPosition,
+                        radius = appearance.bubbleRadius,
+                        touchesTop = locationsTouchesTop && index == 0,
+                        touchesBottom = locationsTouchesBottom && index == locations.lastIndex,
+                    ),
                 )
             }
 
@@ -3174,6 +3481,14 @@ private fun MessageBubbleContent(
                     senderName = message.senderName,
                     fromViewer = message.sender == MessageSender.Me,
                     onLongClick = onLongPress,
+                    fillWidth = reply != null,
+                    shape = nestedCardShape(
+                        isMine = isMine,
+                        position = clusterPosition,
+                        radius = appearance.bubbleRadius,
+                        touchesTop = endedTouchesTop,
+                        touchesBottom = endedTouchesBottom,
+                    ),
                 )
             }
 
@@ -3183,7 +3498,7 @@ private fun MessageBubbleContent(
                 ) {
                     Spacer(Modifier.height(4.dp))
                 }
-                voiceNotes.forEach { item ->
+                voiceNotes.forEachIndexed { index, item ->
                     VoiceNoteBubble(
                         media = item,
                         threadId = threadId,
@@ -3194,6 +3509,15 @@ private fun MessageBubbleContent(
                         noteTitle = noteTitle,
                         noteAvatarUrl = noteAvatarUrl,
                         noteInitials = noteInitials,
+                        fillWidth = reply != null,
+                        shape = nestedCardShape(
+                            isMine = isMine,
+                            position = clusterPosition,
+                            radius = appearance.bubbleRadius,
+                            touchesTop = voiceTouchesTop && index == 0,
+                            touchesBottom = voiceTouchesBottom &&
+                                index == voiceNotes.lastIndex,
+                        ),
                         onEnsureWaveform = onEnsureVoiceWaveform?.let { ensure ->
                             { ensure(message.id, item) }
                         },
@@ -3201,12 +3525,17 @@ private fun MessageBubbleContent(
                 }
             }
 
-            if (media.isEmpty() && shares.isEmpty() && music.isEmpty() &&
-                locations.isEmpty() && voiceNotes.isEmpty() && localMedia != null
-            ) {
+            if (localMediaOnly && localMedia != null) {
                 LocalMediaThumbnail(
                     media = localMedia,
                     onLongClick = onLongPress,
+                    shape = nestedCardShape(
+                        isMine = isMine,
+                        position = clusterPosition,
+                        radius = appearance.bubbleRadius,
+                        touchesTop = localTouchesTop,
+                        touchesBottom = !textBelow,
+                    ),
                 )
             }
 
@@ -3214,6 +3543,14 @@ private fun MessageBubbleContent(
                 UnavailableShareNotice(
                     text = message.text,
                     onLongClick = onLongPress,
+                    fillWidth = reply != null,
+                    shape = nestedCardShape(
+                        isMine = isMine,
+                        position = clusterPosition,
+                        radius = appearance.bubbleRadius,
+                        touchesTop = unavailableTouchesTop,
+                        touchesBottom = true,
+                    ),
                 )
             } else if (emojiOnly) {
                 Text(
@@ -3862,6 +4199,32 @@ private fun TypingBubble(
             TypingDots(
                 color = bubbles.onIncoming,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+            )
+        }
+    }
+}
+
+/** Pictures of the group members who read a message, side by side. */
+@Composable
+private fun SeenAvatars(readers: List<ConversationParticipant>) {
+    val shown = readers.take(MaxSeenAvatars)
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        shown.forEach { reader ->
+            Avatar(
+                initials = reader.initials,
+                size = SeenAvatarSize,
+                imageUrl = reader.avatarUrl,
+                colorSeed = reader.fbid.toString(),
+            )
+        }
+        if (readers.size > shown.size) {
+            Text(
+                text = stringResource(R.string.chat_seen_more, readers.size - shown.size),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
     }

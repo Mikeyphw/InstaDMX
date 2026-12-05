@@ -5,13 +5,13 @@ import hashlib
 import io
 import json
 import os
-from pathlib import Path
 import re
 import struct
 import subprocess
 import sys
-import zipfile
 import xml.etree.ElementTree as ET
+import zipfile
+from pathlib import Path
 
 PACKAGE = "io.github.mikeyphw.instadmx"
 PROVENANCE = "config/instadmx-assets/instadmx-upstream.json"
@@ -21,6 +21,16 @@ AAR = "app/libs/igcore.aar"
 JVM_REPORTS = "app/build/test-results/testDebugUnitTest"
 REQUIRED_JVM_SUITES = frozenset({
     "com.goldrift.instadm.AppSettingsTest",
+    "com.goldrift.instadm.BackgroundSyncTest",
+    "com.goldrift.instadm.AttachmentShapeTest",
+    "com.goldrift.instadm.AvatarCropMathTest",
+    "com.goldrift.instadm.GroupMembershipTest",
+    "com.goldrift.instadm.ImageCompressionPolicyTest",
+    "com.goldrift.instadm.MessageSearchTest",
+    "com.goldrift.instadm.ProfileMappingTest",
+    "com.goldrift.instadm.ReadStatusTest",
+    "com.goldrift.instadm.ReplyAttachmentWidthTest",
+    "com.goldrift.instadm.VideoTranscodePolicyTest",
     "com.goldrift.instadm.SettingsStoreTest",
     "com.goldrift.instadm.ProtocolRepositoryConcurrencyTest",
     "com.goldrift.instadm.update.UpdateManifestTest",
@@ -32,6 +42,7 @@ REQUIRED_JVM_SUITES = frozenset({
     "io.github.mikeyphw.instadmx.media.MediaExportPolicyTest",
     "io.github.mikeyphw.instadmx.updater.UpdateSecurityTest",
     "io.github.mikeyphw.instadmx.settings.BoundedDocumentTest",
+    "io.github.mikeyphw.instadmx.sync.AdaptiveSyncTest",
 })
 
 
@@ -45,7 +56,7 @@ def require(condition, message):
 
 
 def command(*args, cwd=None):
-    result = subprocess.run(args, cwd=cwd, capture_output=True, text=True, timeout=180)
+    result = subprocess.run(args, check=False, cwd=cwd, capture_output=True, text=True, timeout=180)
     require(result.returncode == 0, f"{Path(args[0]).name} {args[1]} failed ({result.returncode})")
     return result.stdout.strip()
 
@@ -61,9 +72,9 @@ def verify_source(root):
         require(isinstance(record[field], str) and re.fullmatch(r"[0-9a-f]{40}", record[field]), f"Invalid upstream {field}")
     require(command("git", "cat-file", "-t", record["commit"], cwd=root) == "commit", "Upstream object is not a commit")
     require(command("git", "rev-parse", record["commit"] + "^{tree}", cwd=root) == record["tree"], "Upstream tree mismatch")
-    result = subprocess.run(["git", "merge-base", "--is-ancestor", record["commit"], "HEAD"], cwd=root, capture_output=True, timeout=60)
+    result = subprocess.run(["git", "merge-base", "--is-ancestor", record["commit"], "HEAD"], check=False, cwd=root, capture_output=True, timeout=60)
     require(result.returncode == 0, "Recorded upstream commit is not an ancestor of this source")
-    committed = subprocess.run(["git", "show", "HEAD:" + PROVENANCE], cwd=root, capture_output=True, timeout=60)
+    committed = subprocess.run(["git", "show", "HEAD:" + PROVENANCE], check=False, cwd=root, capture_output=True, timeout=60)
     require(committed.returncode == 0 and committed.stdout == path.read_bytes(), "Upstream provenance is not the committed record")
     return record
 
@@ -160,7 +171,7 @@ def verify_build(root, tools, *, verified_bridge=None):
     bridge = verify_aar(root / AAR) if verified_bridge is None else verified_bridge
     provenance = (root / PROVENANCE).read_bytes()
     result = {}
-    for variant in VARIANTS:
+    for variant, package in VARIANTS.items():
         directory = root / "app/build/outputs/apk" / variant
         apks = sorted(directory.glob("*.apk"))
         require(len(apks) == 1, f"Expected exactly one universal {variant} APK")
@@ -169,7 +180,7 @@ def verify_build(root, tools, *, verified_bridge=None):
         verify_badging(command(str(tools / "aapt2"), "dump", "badging", str(apk)), variant)
         command(str(tools / "apksigner"), "verify", "--min-sdk-version", "24", str(apk))
         require(file_sha256(apk) == digest, f"{variant} APK changed during verification")
-        result[variant] = {"package": VARIANTS[variant], "sha256": digest, "abis": sorted(ABIS)}
+        result[variant] = {"package": package, "sha256": digest, "abis": sorted(ABIS)}
     return result
 
 

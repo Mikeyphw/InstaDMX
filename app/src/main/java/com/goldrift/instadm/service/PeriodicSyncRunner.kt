@@ -41,6 +41,7 @@ interface PeriodicSyncBackend {
  */
 class PeriodicSyncRunner(
     private val backend: PeriodicSyncBackend,
+    private val onFreshMessage: (SyncIncomingMessage) -> Unit = {},
 ) {
     suspend fun syncOnce(limit: Int = PERIODIC_SYNC_THREAD_LIMIT) {
         val before = backend.snapshotThreads()
@@ -71,7 +72,6 @@ class PeriodicSyncRunner(
             if (!allowNotifications) continue
 
             val result = backend.unreadIncoming(threadId)
-            if (result.isMuted) continue
             val previous = before[threadId]
             val cutoffTs = if (previous != null && previous.messagesSyncedAt == 0L) {
                 previous.lastMessageTs
@@ -82,7 +82,8 @@ class PeriodicSyncRunner(
                 .filter { it.id !in existingIds && it.timestampMs > cutoffTs }
                 .sortedWith(compareBy<SyncIncomingMessage> { it.timestampMs }.thenBy { it.id })
             for (message in fresh) {
-                backend.notifyMessage(threadId, message)
+                onFreshMessage(message)
+                if (!result.isMuted) backend.notifyMessage(threadId, message)
             }
         }
 

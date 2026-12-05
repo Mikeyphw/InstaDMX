@@ -78,6 +78,9 @@ func TestValidationBeforeNetwork(t *testing.T) {
 	if _, err := client.SearchUsersJSON("  ", 1); err == nil || !strings.Contains(err.Error(), "search query is required") {
 		t.Errorf("search error = %v", err)
 	}
+	if _, err := client.ProfileJSON("  ", 1); err == nil || !strings.Contains(err.Error(), "profile IG ID is required") {
+		t.Errorf("profile error = %v", err)
+	}
 	if _, err := client.EditJSON("thread-id", "message-id", " ", "", 1); err == nil || !strings.Contains(err.Error(), "text is required") {
 		t.Errorf("edit error = %v", err)
 	}
@@ -110,6 +113,42 @@ func TestValidationBeforeNetwork(t *testing.T) {
 	}
 	if _, err := client.LeaveGroupJSON("", 1); err == nil || !strings.Contains(err.Error(), "thread ID is required") {
 		t.Errorf("leave group error = %v", err)
+	}
+	if _, err := client.CreateGroupJSON("not-json", "", "", 1); err == nil || !strings.Contains(err.Error(), "parse recipient FBIDs") {
+		t.Errorf("create group bad json error = %v", err)
+	}
+	if _, err := client.CreateGroupJSON("[]", "", "", 1); err == nil || !strings.Contains(err.Error(), "at least 2 recipients") {
+		t.Errorf("create group empty error = %v", err)
+	}
+	if _, err := client.CreateGroupJSON(`["2001"]`, "", "", 1); err == nil || !strings.Contains(err.Error(), "at least 2 recipients") {
+		t.Errorf("create group one recipient error = %v", err)
+	}
+	if _, err := client.EditGroupTitleJSON("", "Design crew", 1); err == nil || !strings.Contains(err.Error(), "thread ID is required") {
+		t.Errorf("edit title thread error = %v", err)
+	}
+	if _, err := client.EditGroupTitleJSON("group-1", " ", 1); err == nil || !strings.Contains(err.Error(), "title is required") {
+		t.Errorf("edit title empty error = %v", err)
+	}
+	if _, err := client.EditGroupAvatarJSON("", []byte{0xFF}, 1); err == nil || !strings.Contains(err.Error(), "thread ID is required") {
+		t.Errorf("edit avatar thread error = %v", err)
+	}
+	if _, err := client.EditGroupAvatarJSON("group-1", nil, 1); err == nil || !strings.Contains(err.Error(), "avatar image is empty") {
+		t.Errorf("edit avatar empty error = %v", err)
+	}
+	if _, err := client.RemoveGroupAvatarJSON(" ", 1); err == nil || !strings.Contains(err.Error(), "thread ID is required") {
+		t.Errorf("remove avatar error = %v", err)
+	}
+	if _, err := client.AddAdminsJSON("group-1", "not-json", 1); err == nil || !strings.Contains(err.Error(), "parse user IG IDs") {
+		t.Errorf("add admins bad json error = %v", err)
+	}
+	if _, err := client.AddAdminsJSON("group-1", "[]", 1); err == nil || !strings.Contains(err.Error(), "user IG ID") {
+		t.Errorf("add admins empty error = %v", err)
+	}
+	if _, err := client.RemoveAdminsJSON("group-1", "[]", 1); err == nil || !strings.Contains(err.Error(), "user IG ID") {
+		t.Errorf("remove admins empty error = %v", err)
+	}
+	if _, err := client.RemoveAdminsJSON("", `["2001"]`, 1); err == nil || !strings.Contains(err.Error(), "thread ID is required") {
+		t.Errorf("remove admins thread error = %v", err)
 	}
 }
 

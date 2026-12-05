@@ -46,6 +46,12 @@ Usage:
   igcli add-members <thread-id> <user-ig-id>... --cookies <path> [flags]
   igcli remove-member <thread-id> <user-ig-id> --cookies <path> [flags]
   igcli leave <thread-id> --cookies <path> [flags]
+  igcli create-group <recipient-fbid> <recipient-fbid>... --cookies <path> [flags]
+  igcli edit-title <thread-id> "<title>" --cookies <path> [flags]
+  igcli edit-avatar <thread-id> <file> --cookies <path> [flags]
+  igcli remove-avatar <thread-id> --cookies <path> [flags]
+  igcli add-admins <thread-id> <user-ig-id>... --cookies <path> [flags]
+  igcli remove-admins <thread-id> <user-ig-id>... --cookies <path> [flags]
   igcli typing <thread-id> --cookies <path> [flags]
   igcli watch --cookies <path> [flags]
   igcli help
@@ -68,6 +74,12 @@ Commands:
   add-members   Add one or more accounts (by IG user ID) to a group thread
   remove-member Remove a member (by IG user ID) from a group thread (requires admin)
   leave         Leave a group thread
+  create-group  Create a group from 2-250 recipient FBIDs, with an optional title
+  edit-title    Rename a group thread
+  edit-avatar   Set a group photo from a local image file
+  remove-avatar Remove a group photo
+  add-admins    Grant group admin permissions (by IG user ID)
+  remove-admins Remove group admin permissions (by IG user ID)
   typing        Signal typing in a thread over the socket
   watch         Connect to DGW and print realtime events until interrupted
 
@@ -96,6 +108,10 @@ Send-media flags:
   --waveform <json>       JSON array of voice amplitudes (0..1) for --voice
 
 Send-new flags:
+  --otid <otid>           Reuse a specific offline threading ID
+
+Create-group flags:
+  --title "<title>"       Name the new group after creation
   --otid <otid>           Reuse a specific offline threading ID
 
 Edit flags:
@@ -135,8 +151,9 @@ Optional cookies: mid, ig_did, rur, shbid, shbts
 
 Use the short thread ID from "igcli mailbox --json" (the "id" field) as <thread-id>.
 For thread, send, send-media, send-new, search, edit, unsend, mark-read, react, media,
-mute, pin, and typing, put all flags before or after the positional arguments; do not split
-them across both positions.
+mute, pin, typing, create-group, edit-title, edit-avatar, remove-avatar, add-admins, and
+remove-admins, put all flags before or after the positional arguments; do not split them
+across both positions.
 `
 
 func main() {
@@ -187,6 +204,18 @@ func run(args []string, stdout, stderr io.Writer) error {
 		return runRemoveMember(args[1:], stdout, stderr)
 	case "leave":
 		return runLeave(args[1:], stdout, stderr)
+	case "create-group":
+		return runCreateGroup(args[1:], stdout, stderr)
+	case "edit-title":
+		return runEditTitle(args[1:], stdout, stderr)
+	case "edit-avatar":
+		return runEditAvatar(args[1:], stdout, stderr)
+	case "remove-avatar":
+		return runRemoveAvatar(args[1:], stdout, stderr)
+	case "add-admins":
+		return runAddAdmins(args[1:], stdout, stderr)
+	case "remove-admins":
+		return runRemoveAdmins(args[1:], stdout, stderr)
 	case "typing":
 		return runTyping(args[1:], stdout, stderr)
 	case "watch":
@@ -1296,6 +1325,299 @@ func runLeave(args []string, stdout, stderr io.Writer) error {
 	return nil
 }
 
+func runCreateGroup(args []string, stdout, stderr io.Writer) error {
+	args = moveFlagsFirst(args)
+
+	flags := flag.NewFlagSet("create-group", flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	var options commonOptions
+	addCommonFlags(flags, &options)
+	title := flags.String("title", "", "name the new group after creation")
+	otid := flags.String("otid", "", "reuse a specific offline threading ID")
+	flags.Usage = func() {
+		fmt.Fprint(stderr, usage)
+	}
+
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil
+		}
+		return err
+	}
+	if flags.NArg() == 0 {
+		return errors.New("usage: igcli create-group <recipient-fbid> <recipient-fbid>... --cookies <path>")
+	}
+	if flags.NArg() < igcore.MinGroupRecipients {
+		return fmt.Errorf("at least %d recipients are required", igcore.MinGroupRecipients)
+	}
+	if *otid != "" {
+		if _, err := strconv.ParseInt(*otid, 10, 64); err != nil {
+			return errors.New("--otid must be a numeric offline threading ID")
+		}
+	}
+	titleValue := strings.TrimSpace(*title)
+	if *title != "" && titleValue == "" {
+		return errors.New("title is required")
+	}
+	recipientFBIDs := flags.Args()
+	otidValue := *otid
+	if otidValue == "" {
+		otidValue = igcore.NewOTID()
+	}
+
+	client, err := newClient(options, stderr, nil)
+	if err != nil {
+		return err
+	}
+	defer client.Close()
+
+	ctx, cancel := commandContext(options.timeout)
+	defer cancel()
+
+	result, err := client.CreateGroup(ctx, recipientFBIDs, titleValue, otidValue)
+	if err != nil {
+		return describeError(err)
+	}
+	if options.jsonOutput {
+		return encodeJSON(stdout, result)
+	}
+	printCreateGroupResult(stdout, result)
+	return nil
+}
+
+func runEditTitle(args []string, stdout, stderr io.Writer) error {
+	args = moveFlagsFirst(args)
+
+	flags := flag.NewFlagSet("edit-title", flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	var options commonOptions
+	addCommonFlags(flags, &options)
+	flags.Usage = func() {
+		fmt.Fprint(stderr, usage)
+	}
+
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil
+		}
+		return err
+	}
+	if flags.NArg() != 2 {
+		return errors.New(`usage: igcli edit-title <thread-id> "<title>" --cookies <path>`)
+	}
+	threadID := strings.TrimSpace(flags.Arg(0))
+	title := strings.TrimSpace(flags.Arg(1))
+	if threadID == "" {
+		return errors.New("thread ID is empty")
+	}
+	if title == "" {
+		return errors.New("title is required")
+	}
+
+	client, err := newClient(options, stderr, nil)
+	if err != nil {
+		return err
+	}
+	defer client.Close()
+
+	ctx, cancel := commandContext(options.timeout)
+	defer cancel()
+
+	result, err := client.EditGroupTitle(ctx, threadID, title)
+	if err != nil {
+		return describeError(err)
+	}
+	if options.jsonOutput {
+		return encodeJSON(stdout, result)
+	}
+	printEditGroupTitleResult(stdout, result)
+	return nil
+}
+
+func runEditAvatar(args []string, stdout, stderr io.Writer) error {
+	args = moveFlagsFirst(args)
+
+	flags := flag.NewFlagSet("edit-avatar", flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	var options commonOptions
+	addCommonFlags(flags, &options)
+	flags.Usage = func() {
+		fmt.Fprint(stderr, usage)
+	}
+
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil
+		}
+		return err
+	}
+	if flags.NArg() != 2 {
+		return errors.New("usage: igcli edit-avatar <thread-id> <file> --cookies <path>")
+	}
+	threadID := strings.TrimSpace(flags.Arg(0))
+	if threadID == "" {
+		return errors.New("thread ID is empty")
+	}
+	avatar, err := os.ReadFile(flags.Arg(1))
+	if err != nil {
+		return fmt.Errorf("avatar file: %w", err)
+	}
+
+	client, err := newClient(options, stderr, nil)
+	if err != nil {
+		return err
+	}
+	defer client.Close()
+
+	ctx, cancel := commandContext(options.timeout)
+	defer cancel()
+
+	result, err := client.EditGroupAvatar(ctx, threadID, avatar)
+	if err != nil {
+		return describeError(err)
+	}
+	if options.jsonOutput {
+		return encodeJSON(stdout, result)
+	}
+	printEditGroupAvatarResult(stdout, result)
+	return nil
+}
+
+func runRemoveAvatar(args []string, stdout, stderr io.Writer) error {
+	args = moveFlagsFirst(args)
+
+	flags := flag.NewFlagSet("remove-avatar", flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	var options commonOptions
+	addCommonFlags(flags, &options)
+	flags.Usage = func() {
+		fmt.Fprint(stderr, usage)
+	}
+
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil
+		}
+		return err
+	}
+	if flags.NArg() != 1 {
+		return errors.New("usage: igcli remove-avatar <thread-id> --cookies <path>")
+	}
+	threadID := strings.TrimSpace(flags.Arg(0))
+	if threadID == "" {
+		return errors.New("thread ID is empty")
+	}
+
+	client, err := newClient(options, stderr, nil)
+	if err != nil {
+		return err
+	}
+	defer client.Close()
+
+	ctx, cancel := commandContext(options.timeout)
+	defer cancel()
+
+	result, err := client.RemoveGroupAvatar(ctx, threadID)
+	if err != nil {
+		return describeError(err)
+	}
+	if options.jsonOutput {
+		return encodeJSON(stdout, result)
+	}
+	printRemoveGroupAvatarResult(stdout, result)
+	return nil
+}
+
+func runAddAdmins(args []string, stdout, stderr io.Writer) error {
+	args = moveFlagsFirst(args)
+
+	flags := flag.NewFlagSet("add-admins", flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	var options commonOptions
+	addCommonFlags(flags, &options)
+	flags.Usage = func() {
+		fmt.Fprint(stderr, usage)
+	}
+
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil
+		}
+		return err
+	}
+	if flags.NArg() < 2 {
+		return errors.New("usage: igcli add-admins <thread-id> <user-ig-id>... --cookies <path>")
+	}
+	threadID := strings.TrimSpace(flags.Arg(0))
+	if threadID == "" {
+		return errors.New("thread ID is empty")
+	}
+
+	client, err := newClient(options, stderr, nil)
+	if err != nil {
+		return err
+	}
+	defer client.Close()
+
+	ctx, cancel := commandContext(options.timeout)
+	defer cancel()
+
+	result, err := client.AddAdmins(ctx, threadID, flags.Args()[1:])
+	if err != nil {
+		return describeError(err)
+	}
+	if options.jsonOutput {
+		return encodeJSON(stdout, result)
+	}
+	printAddAdminsResult(stdout, result)
+	return nil
+}
+
+func runRemoveAdmins(args []string, stdout, stderr io.Writer) error {
+	args = moveFlagsFirst(args)
+
+	flags := flag.NewFlagSet("remove-admins", flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	var options commonOptions
+	addCommonFlags(flags, &options)
+	flags.Usage = func() {
+		fmt.Fprint(stderr, usage)
+	}
+
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil
+		}
+		return err
+	}
+	if flags.NArg() < 2 {
+		return errors.New("usage: igcli remove-admins <thread-id> <user-ig-id>... --cookies <path>")
+	}
+	threadID := strings.TrimSpace(flags.Arg(0))
+	if threadID == "" {
+		return errors.New("thread ID is empty")
+	}
+
+	client, err := newClient(options, stderr, nil)
+	if err != nil {
+		return err
+	}
+	defer client.Close()
+
+	ctx, cancel := commandContext(options.timeout)
+	defer cancel()
+
+	result, err := client.RemoveAdmins(ctx, threadID, flags.Args()[1:])
+	if err != nil {
+		return describeError(err)
+	}
+	if options.jsonOutput {
+		return encodeJSON(stdout, result)
+	}
+	printRemoveAdminsResult(stdout, result)
+	return nil
+}
+
 func moveFlagsFirst(args []string) []string {
 	var flagArgs, posArgs []string
 	for i := 0; i < len(args); i++ {
@@ -1748,6 +2070,64 @@ func printNewDMResult(w io.Writer, result *igcore.NewDMResult) {
 	}
 }
 
+func printCreateGroupResult(w io.Writer, result *igcore.CreateGroupResult) {
+	fmt.Fprintln(w, "Created group")
+	fmt.Fprintf(w, "  thread: %s\n", valueOrDash(result.ThreadID))
+	if result.ThreadFBID != "" && result.ThreadFBID != result.ThreadID {
+		fmt.Fprintf(w, "  thread fbid: %s\n", result.ThreadFBID)
+	}
+	if result.ThreadTitle != "" {
+		fmt.Fprintf(w, "  title: %s\n", result.ThreadTitle)
+	}
+	if len(result.RecipientFBIDs) > 0 {
+		fmt.Fprintf(w, "  recipients: %s\n", strings.Join(result.RecipientFBIDs, ", "))
+	}
+	if len(result.Participants) > 0 {
+		fmt.Fprintf(w, "  participants: %d\n", len(result.Participants))
+	}
+	fmt.Fprintf(w, "  otid: %s\n", valueOrDash(result.OfflineThreadingID))
+	if result.TitleError != "" {
+		fmt.Fprintf(w, "  title update failed: %s\n", singleLine(result.TitleError))
+	} else if result.ThreadTitle == "" && len(result.Participants) == 0 {
+		// A mailbox hit fills Participants; an unnamed group can still resolve.
+		fmt.Fprintln(w, "  note: the new thread did not appear in the inbox yet; run mailbox to refresh")
+	}
+}
+
+func printEditGroupTitleResult(w io.Writer, result *igcore.EditGroupTitleResult) {
+	fmt.Fprintln(w, "Group title updated")
+	fmt.Fprintf(w, "  thread: %s\n", valueOrDash(result.ThreadID))
+	fmt.Fprintf(w, "  title: %s\n", valueOrDash(result.Title))
+}
+
+func printEditGroupAvatarResult(w io.Writer, result *igcore.EditGroupAvatarResult) {
+	fmt.Fprintln(w, "Group avatar updated")
+	fmt.Fprintf(w, "  thread: %s\n", valueOrDash(result.ThreadID))
+}
+
+func printRemoveGroupAvatarResult(w io.Writer, result *igcore.RemoveGroupAvatarResult) {
+	fmt.Fprintln(w, "Group avatar removed")
+	fmt.Fprintf(w, "  thread: %s\n", valueOrDash(result.ThreadID))
+}
+
+func printAddAdminsResult(w io.Writer, result *igcore.AddAdminsResult) {
+	fmt.Fprintln(w, "Admins added")
+	fmt.Fprintf(w, "  thread: %s\n", valueOrDash(result.ThreadID))
+	fmt.Fprintf(w, "  added: %s\n", valueOrDash(strings.Join(result.AddedUserIGIDs, ", ")))
+	if len(result.AdminUserIDs) > 0 {
+		fmt.Fprintf(w, "  admins: %s\n", strings.Join(result.AdminUserIDs, ", "))
+	}
+}
+
+func printRemoveAdminsResult(w io.Writer, result *igcore.RemoveAdminsResult) {
+	fmt.Fprintln(w, "Admins removed")
+	fmt.Fprintf(w, "  thread: %s\n", valueOrDash(result.ThreadID))
+	fmt.Fprintf(w, "  removed: %s\n", valueOrDash(strings.Join(result.RemovedUserIGIDs, ", ")))
+	if len(result.AdminUserIDs) > 0 {
+		fmt.Fprintf(w, "  admins: %s\n", strings.Join(result.AdminUserIDs, ", "))
+	}
+}
+
 func printSearchResults(w io.Writer, result *igcore.SearchView) {
 	fmt.Fprintf(w, "Found %d account(s) for %q\n", len(result.Users), result.Query)
 	for _, user := range result.Users {
@@ -2037,6 +2417,13 @@ func formatEvent(event igcore.Event) string {
 			state = "typing"
 		}
 		return fmt.Sprintf("%s %s %s participant=%d", timestamp, thread, state, event.ParticipantIGID)
+	case "thread.name":
+		return fmt.Sprintf("%s %s renamed thread: %s", timestamp, thread, truncate(singleLine(valueOrDash(event.ThreadTitle)), 120))
+	case "thread.image":
+		if event.ThreadImageURL == "" {
+			return fmt.Sprintf("%s %s removed the thread image", timestamp, thread)
+		}
+		return fmt.Sprintf("%s %s updated thread image: %s", timestamp, thread, truncate(singleLine(event.ThreadImageURL), 200))
 	case "unknown", "delta":
 		return fmt.Sprintf("%s %s %s", timestamp, thread, valueOrDash(firstNonEmpty(event.RawType, event.Type)))
 	default:

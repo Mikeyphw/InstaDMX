@@ -55,6 +55,11 @@ for your phone. It runs on Android 7.0 and later, and most phones need
 - Search for an account from the inbox and open its chat, even if you have never
   messaged it. Backing out without sending leaves no trace, because the thread
   joins the inbox only after the first message creates it.
+- Tap the avatar or name in a direct chat's header to open a profile sheet with
+  the account's name, verification, and friendship flags. The sheet keeps the
+  inbox selection in place on wide screens.
+- Tap an avatar in the inbox or search results, or in the account sheet, to open
+  a zoomable photo popup.
 - Each conversation pages 30 messages and keeps your place while older pages
   load.
 - Send text, photos, videos, files, and voice notes, plus GIFs and stickers from
@@ -94,10 +99,10 @@ for your phone. It runs on Android 7.0 and later, and most phones need
   notices instead of bubbles. They have no avatar, reply/reaction/edit/unsend/copy
   actions, or sent/seen ticks; a one-way-send notice appears as a warning rather
   than your own message, and unknown admin subtypes use the same generic notice.
-- Group membership sheet from a group's header: view members and admin badges,
-  search for accounts to add, remove members when you hold group admin
-  permissions, and leave the group. Membership and admin changes from other
-  clients update the local member list over realtime events.
+- Search can start groups of 2 to 250 accounts. The group header opens controls
+  for group name, photo, membership, and admin roles where permitted. Updates
+  from other clients are reflected through realtime events. Group receipts
+  show members who have read the message.
 - Share cards for posts, stories, reels, and external pages: the preview (or reel
   cover) sits on top and a clean link strip underneath. Tracking parameters are
   stripped and Instagram shares read `/reel/…`, `/p/…`, or `/stories/…`, while
@@ -130,7 +135,11 @@ for your phone. It runs on Android 7.0 and later, and most phones need
 > connection state (`Live` when connected) and carries a **Stop** action, which
 > ends background delivery until you open the app again. To avoid it, set
 > **Background sync** to **Periodic**: WorkManager then checks the inbox every 15
-> minutes or more, and the open app still receives messages live.
+> minutes or more, and the open app still receives messages live. In InstaDMX,
+> **Adaptive** adds a configurable standby interval and a rolling inactivity
+> timeout. It keeps an active conversation responsive and returns to standby
+> after inactivity. On Android 12+ an unattended service may not start; active
+> background polling is best-effort (subject to WorkManager and power limits).
 
 ### Go core and CLI
 
@@ -138,7 +147,8 @@ for your phone. It runs on Android 7.0 and later, and most phones need
   successful call.
 - `mailbox`, `thread` (with older-page cursors), `send`, `send-media`, `send-new`,
   `media`, `mark-read`, `react`, `edit`, `unsend`, `mute`, `pin`, `add-members`,
-  `remove-member`, `leave`, and `watch`.
+  `remove-member`, `leave`, `create-group`, `edit-title`, `edit-avatar`,
+  `remove-avatar`, `add-admins`, `remove-admins`, and `watch`.
 - A durable CLI outbox (`outbox list/retry/remove`) that reuses the original OTID.
 - An NDJSON `watch` stream that reconnects with backoff and stops on permanent
   errors.
@@ -511,7 +521,7 @@ InstaDM works, but it is still early:
   without a release.
 - The shared protocol library is AGPL-3.0, so this project is too.
 
-Open work is tracked in [docs/roadmap.md](docs/roadmap.md).
+Open work is tracked in [ROADMAP.md](ROADMAP.md).
 
 ## Disclaimer
 

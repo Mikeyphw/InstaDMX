@@ -4,6 +4,7 @@ import io.github.mikeyphw.instadmx.appearance.ChatAppearance
 import io.github.mikeyphw.instadmx.appearance.AppearanceProfile
 import io.github.mikeyphw.instadmx.appearance.AppearanceThemeMode
 import io.github.mikeyphw.instadmx.integration.ForkSettingsSnapshot
+import io.github.mikeyphw.instadmx.sync.AdaptiveSyncSettings
 
 /** Emoji a double tap sends unless the viewer picked another one. */
 const val DEFAULT_DOUBLE_TAP_EMOJI = "❤️"
@@ -61,7 +62,11 @@ data class AppSettings(
     /** Soft disk-cache cap; completed transfers trigger pruning. */
     val mediaCacheLimit: MediaCacheLimit = MediaCacheLimit.Standard,
     val chatAppearance: ChatAppearance = ChatAppearance(),
-)
+    val adaptiveSync: AdaptiveSyncSettings = AdaptiveSyncSettings(),
+) {
+    val usesAdaptiveSync: Boolean
+        get() = backgroundSyncMode == BackgroundSyncMode.Periodic && adaptiveSync.enabled
+}
 
 /** A picked emoji may arrive with padding; an empty or malformed choice restores the default. */
 fun normalizeDoubleTapEmoji(value: String): String {

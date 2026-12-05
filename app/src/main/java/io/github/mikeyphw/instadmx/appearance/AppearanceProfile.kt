@@ -55,17 +55,11 @@ internal data class BubblePadding(val horizontalDp: Int, val topDp: Int, val bot
 
 internal fun appearanceBubblePadding(attachmentOrEmoji: Boolean, edited: Boolean): BubblePadding =
     if (attachmentOrEmoji) BubblePadding(4, 4, 4, 4)
-    else BubblePadding(14, 9, if (edited) 14 else 9, 9)
+    else BubblePadding(14, 9, if (edited) 14 else 9, 4)
 
 internal fun appearanceAttachmentCorner(radius: Int): Int {
     require(radius in 0..32)
     return (radius - appearanceBubblePadding(true, false).horizontalDp).coerceAtLeast(0)
-}
-
-/** Keep the upstream 16 dp quote radius at the default 24 dp bubble radius. */
-internal fun appearanceQuoteCorner(radius: Int): Int {
-    require(radius in 0..32)
-    return (radius - 8).coerceAtLeast(0)
 }
 
 /** A single pointer gesture; cancellation and release always discard this state. */

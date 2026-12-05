@@ -8,6 +8,7 @@ The Android module keeps the upstream `com.goldrift.instadm` namespace for appli
 | `media/` | Restricted attachment policy and cache reconciliation, ordinary media cache and verified export, gallery and picker UI |
 | `integration/` | Versioned settings port, revision-bound snapshot, persisted fork field codec |
 | `settings/` | Fork settings items and actions, bounded profile document input |
+| `sync/` | Opt-in adaptive scheduling, elapsed activity window, transport ownership and interval controls |
 | `updater/` | Independent update asset contract, transport validation and verified stream transfer |
 
 Fork-exclusive JVM and instrumented tests use matching namespaces under `app/src/test/java` and `app/src/androidTest/java`. Shared upstream test files still exercise shared models and integration routes. Fork string resources live in `app/src/main/res/values/instadmx_strings.xml`; resource names and generated `R` namespace are unchanged. The hosted compatibility verifier requires the relocated JVM report names and rejects missing or unsuccessful suites.
@@ -86,3 +87,9 @@ GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null python3 -B scripts/instadmx_sy
 ```
 
 This route checks the exact fork, owner login, write permission, stable provenance, ancestry, commit tree, and the complete workflow/composite-action inventory. It permits only the pinned `0b0234eb4745afe7614d478a62a1016050fdea21` ancestor with the single reviewed upstream release workflow (tag push or explicit dispatch, not a branch-push build). It uses GitHub's create-only ref API and verifies the result. An existing exact seed is a no-op; a different existing ref is retained for review. No token scope is granted, no tag or main change is sent, no upstream workflow is run, and no candidate publication is authorized. If GitHub refuses the owner credential, inspect the resulting receipt; do not automatically substitute the sync token or broaden permissions. After a verified seed, dispatch the normal scheduled write route. Actual GitHub acceptance is independent of the local tests. The newer upstream tree still requires a separate reviewed integration.
+
+## M16: adaptive background sync and fork identity
+
+Adaptive is a fork-owned policy layered over the upstream Periodic setting, not an upstream enum or protocol change. Standby uses the existing unique WorkManager mailbox job at the chosen 15/30/60-minute interval. Opening the app or a new message establishes an activity window; genuinely new incoming messages and confirmed outbox sends renew the chosen 2/5/10/15-minute quiet period. The foreground service reuses the upstream DGW watch. Android 12+ background-start restrictions are respected: without an already running foreground service, the existing mailbox runner performs best-effort one-minute follow-ups within the active window and normal WorkManager execution limits. WorkManager timing is not exact, and cold-process standby can still delay the first message. No separate message storage, network protocol, notification sender or upstream merge engine is introduced. Logout and mode changes invalidate in-process activity and cancel adaptive-only work. Review future upstream changes to shared service/worker/settings adapters; the fork sync package and `instadmx_*` preferences/resources are explicitly owned by the fork.
+
+The fork launcher uses a matching vector speech-bubble X glyph across legacy, adaptive and monochrome themed resources. Upstream launcher assets and application/package identity remain unchanged.

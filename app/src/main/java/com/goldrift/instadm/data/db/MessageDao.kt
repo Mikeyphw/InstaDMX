@@ -52,6 +52,28 @@ interface MessageDao {
     )
     suspend fun messages(threadId: String, limit: Int): List<MessageWithMedia>
 
+    @Transaction
+    @Query(
+        """
+        SELECT m.* FROM messages_fts
+        INNER JOIN messages AS m ON m.rowid = messages_fts.rowid
+        WHERE messages_fts MATCH :matchQuery AND m.status != 'deleted'
+        ORDER BY m.timestamp_ms DESC, m.id DESC LIMIT :limit
+        """,
+    )
+    suspend fun searchMessages(matchQuery: String, limit: Int): List<MessageWithMedia>
+
+    @Transaction
+    @Query(
+        """
+        SELECT * FROM messages
+        WHERE status != 'deleted' AND text != ''
+          AND text LIKE '%' || :needle || '%' COLLATE NOCASE
+        ORDER BY timestamp_ms DESC, id DESC LIMIT :limit
+        """,
+    )
+    suspend fun searchMessagesLike(needle: String, limit: Int): List<MessageWithMedia>
+
     @Query("SELECT * FROM messages WHERE id = :messageId")
     suspend fun message(messageId: String): MessageEntity?
 

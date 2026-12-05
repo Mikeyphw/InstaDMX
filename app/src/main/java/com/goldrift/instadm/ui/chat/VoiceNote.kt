@@ -74,6 +74,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onVisibilityChanged
@@ -577,6 +578,8 @@ fun VoiceNoteBubble(
     noteAvatarUrl: String,
     noteInitials: String,
     modifier: Modifier = Modifier,
+    fillWidth: Boolean = false,
+    shape: Shape = MaterialTheme.shapes.medium,
     onEnsureWaveform: (() -> Unit)? = null,
 ) {
     val needsWaveform = onEnsureWaveform != null && media.waveform.isEmpty()
@@ -655,11 +658,18 @@ fun VoiceNoteBubble(
     } else {
         Modifier
     }
+    // A reply bubble is as wide as its quote card, so the bar fills that width
+    // instead of stopping at the standalone maximum.
+    val widthModifier = if (fillWidth) {
+        Modifier.fillMaxWidth().widthIn(min = 200.dp)
+    } else {
+        Modifier.widthIn(min = 200.dp, max = 270.dp)
+    }
     Row(
         modifier = modifier
             .then(visibilityModifier)
-            .widthIn(min = 200.dp, max = 270.dp)
-            .clip(MaterialTheme.shapes.medium)
+            .then(widthModifier)
+            .clip(shape)
             .background(contentColor.copy(alpha = 0.07f))
             .combinedClickable(
                 onLongClickLabel = longClickLabel,
@@ -803,6 +813,8 @@ fun MusicCard(
     onLongClick: (() -> Unit)?,
     avatarUrl: String,
     initials: String,
+    fillWidth: Boolean = false,
+    shape: Shape = MaterialTheme.shapes.medium,
     modifier: Modifier = Modifier,
 ) {
     val scope = rememberCoroutineScope()
@@ -877,8 +889,14 @@ fun MusicCard(
 
     Column(
         modifier = modifier
-            .widthIn(min = 180.dp, max = 260.dp)
-            .clip(MaterialTheme.shapes.medium)
+            .then(
+                if (fillWidth) {
+                    Modifier.fillMaxWidth()
+                } else {
+                    Modifier.widthIn(min = 180.dp, max = 260.dp)
+                },
+            )
+            .clip(shape)
             .background(MaterialTheme.colorScheme.surfaceContainerHighest)
             .combinedClickable(
                 onClickLabel = if (playable) controlDescription else null,

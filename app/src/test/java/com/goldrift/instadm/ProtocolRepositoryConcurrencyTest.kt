@@ -205,6 +205,65 @@ class ProtocolRepositoryConcurrencyTest {
         assertEquals("mid.orig", receivedReplyTo)
     }
 
+    @Test
+    fun groupManagementCallsForwardTheirArgumentsToTheBackend() = runBlocking(Dispatchers.Default) {
+        val cacheDir = tempFolder.newFolder("media")
+        val session = FakeSessionBacking(cacheDir, cookies = """{"sessionid":"s"}""")
+        val calls = mutableListOf<String>()
+        val repo = ProtocolRepository(session) {
+            FakeProtocolBackend(
+                onCreateGroup = { recipientFbids, title, otid ->
+                    calls += "create|${recipientFbids.joinToString(",")}|$title|$otid"
+                    JSONObject("""{"thread_id":"g1"}""")
+                },
+                onEditGroupTitle = { threadId, title ->
+                    calls += "title|$threadId|$title"
+                    JSONObject()
+                },
+                onEditGroupAvatar = { threadId, avatar ->
+                    calls += "avatar|$threadId|${avatar.size}"
+                    JSONObject()
+                },
+                onRemoveGroupAvatar = { threadId ->
+                    calls += "avatar-remove|$threadId"
+                    JSONObject()
+                },
+                onAddAdmins = { threadId, igIds ->
+                    calls += "admins-add|$threadId|${igIds.joinToString(",")}"
+                    JSONObject()
+                },
+                onRemoveAdmins = { threadId, igIds ->
+                    calls += "admins-remove|$threadId|${igIds.joinToString(",")}"
+                    JSONObject()
+                },
+            )
+        }
+
+        val created = repo.createGroup(
+            recipientFbids = listOf("111", "222"),
+            title = "Design crew",
+            otid = "otel-1",
+        )
+        assertEquals("g1", created.getString("thread_id"))
+        repo.editGroupTitle("g1", "Design guild")
+        repo.editGroupAvatar("g1", byteArrayOf(7, 8, 9))
+        repo.removeGroupAvatar("g1")
+        repo.addAdmins("g1", listOf("ig-maya"))
+        repo.removeAdmins("g1", listOf("ig-dev"))
+
+        assertEquals(
+            listOf(
+                "create|111,222|Design crew|otel-1",
+                "title|g1|Design guild",
+                "avatar|g1|3",
+                "avatar-remove|g1",
+                "admins-add|g1|ig-maya",
+                "admins-remove|g1|ig-dev",
+            ),
+            calls,
+        )
+    }
+
     private class FakeSessionBacking(
         override val mediaCacheDir: File,
         private var cookies: String? = null,
@@ -230,12 +289,20 @@ class ProtocolRepositoryConcurrencyTest {
         private val onSendText: () -> JSONObject = { JSONObject() },
         private val onSendMedia: (replyTo: String) -> JSONObject = { JSONObject() },
         private val onDownloadMedia: (destPath: String) -> JSONObject = { JSONObject() },
+        private val onCreateGroup: (List<String>, String, String) -> JSONObject =
+            { _, _, _ -> JSONObject() },
+        private val onEditGroupTitle: (String, String) -> JSONObject = { _, _ -> JSONObject() },
+        private val onEditGroupAvatar: (String, ByteArray) -> JSONObject = { _, _ -> JSONObject() },
+        private val onRemoveGroupAvatar: (String) -> JSONObject = { JSONObject() },
+        private val onAddAdmins: (String, List<String>) -> JSONObject = { _, _ -> JSONObject() },
+        private val onRemoveAdmins: (String, List<String>) -> JSONObject = { _, _ -> JSONObject() },
     ) : ProtocolBackend {
         override fun exportCookiesJson(): String = exportedCookies
         override fun mailbox(limit: Int): JSONObject = JSONObject()
         override fun mailboxPage(cursor: String, limit: Int): JSONObject = JSONObject()
         override fun thread(threadId: String, limit: Int, afterCursor: String): JSONObject = JSONObject()
         override fun searchUsers(query: String): JSONObject = JSONObject()
+        override fun profile(igid: String): JSONObject = JSONObject()
         override fun sendNewDM(recipientFbid: String, text: String, otid: String): JSONObject = JSONObject()
         override fun sendText(
             threadId: String,
@@ -269,6 +336,17 @@ class ProtocolRepositoryConcurrencyTest {
         override fun addMembers(threadId: String, userIgIds: List<String>): JSONObject = JSONObject()
         override fun removeMember(threadId: String, userIgId: String): JSONObject = JSONObject()
         override fun leaveGroup(threadId: String): JSONObject = JSONObject()
+        override fun createGroup(recipientFbids: List<String>, title: String, otid: String): JSONObject =
+            onCreateGroup(recipientFbids, title, otid)
+        override fun editGroupTitle(threadId: String, title: String): JSONObject =
+            onEditGroupTitle(threadId, title)
+        override fun editGroupAvatar(threadId: String, avatar: ByteArray): JSONObject =
+            onEditGroupAvatar(threadId, avatar)
+        override fun removeGroupAvatar(threadId: String): JSONObject = onRemoveGroupAvatar(threadId)
+        override fun addAdmins(threadId: String, userIgIds: List<String>): JSONObject =
+            onAddAdmins(threadId, userIgIds)
+        override fun removeAdmins(threadId: String, userIgIds: List<String>): JSONObject =
+            onRemoveAdmins(threadId, userIgIds)
         override fun downloadMedia(
             threadId: String,
             messageId: String,

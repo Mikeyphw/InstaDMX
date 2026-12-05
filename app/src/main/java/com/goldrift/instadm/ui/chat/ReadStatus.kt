@@ -1,6 +1,20 @@
 package com.goldrift.instadm.ui.chat
 
 /**
+ * Group members whose read receipt covers [message], in participant order. A
+ * member without a watermark has not read it, and the viewer is never in
+ * [participants], so their own receipt cannot show up as a seen avatar.
+ */
+fun seenByParticipants(
+    message: ChatMessage,
+    participants: List<ConversationParticipant>,
+    watermarks: Map<Long, Long>,
+): List<ConversationParticipant> {
+    if (message.timestampMs <= 0) return emptyList()
+    return participants.filter { (watermarks[it.fbid] ?: 0L) >= message.timestampMs }
+}
+
+/**
  * Whether the viewer's read should be sent to Instagram. Hiding receipts stops
  * the receipt for merely opening a chat, but a reply still publishes it so the
  * server never sees a sent message after an unseen one.

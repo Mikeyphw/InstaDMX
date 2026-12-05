@@ -44,7 +44,19 @@ class RealtimeRecorder(
             "member.join" -> memberJoin(event)
             "member.leave" -> memberLeave(event)
             "admin.change" -> adminChange(event)
+            "thread.name" -> threadName(event)
+            "thread.image" -> threadImage(event)
         }
+    }
+
+    private suspend fun threadName(event: RealtimeEvent) {
+        if (event.threadId.isBlank() || event.threadTitle.isBlank()) return
+        chatStore.updateTitle(event.threadId, event.threadTitle)
+    }
+
+    private suspend fun threadImage(event: RealtimeEvent) {
+        if (event.threadId.isBlank()) return
+        chatStore.updateAvatar(event.threadId, event.threadImageUrl)
     }
 
     private suspend fun memberJoin(event: RealtimeEvent) {
@@ -233,7 +245,11 @@ class RealtimeRecorder(
         if (event.fromViewer) {
             chatStore.markThreadRead(event.threadId, event.timestampMs)
         } else {
-            chatStore.markMessagesSeen(event.threadId, event.timestampMs)
+            chatStore.markParticipantSeen(
+                threadId = event.threadId,
+                participantFbid = event.participantFbid,
+                watermarkMs = event.timestampMs,
+            )
         }
     }
 

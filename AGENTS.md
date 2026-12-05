@@ -13,7 +13,7 @@ Work on the assigned branch or dedicated worktree. Commit only when asked, using
 Before returning to `main`:
 - New or changed behavior has a test that fails without the change.
 - Relevant checks pass.
-- Leave `docs/screenshots/` alone unless you are cutting the release (see Demo build).
+- Leave `screenshots/` alone unless you are cutting the release (see Demo build).
 - The user commits, rebases onto `main`, and merges with `--ff-only`.
 
 ## Checks

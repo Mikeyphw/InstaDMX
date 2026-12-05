@@ -138,7 +138,7 @@ capture_suite() {
     fi
 
     ensure_device
-    rm -rf "$OUT/$folder"
+    rm -rf "${OUT:?}/${folder:?}"
     mkdir -p "$OUT/$folder"
     "$ADB" -s "$SERIAL" pull "$REMOTE_DIR/." "$OUT/$folder/" >/dev/null 2>&1 || true
     count="$(find "$OUT/$folder" -name '*.png' -size +0c | wc -l | tr -d ' ')"
@@ -147,13 +147,13 @@ capture_suite() {
       return 0
     fi
     echo "  expected $expected images, got $count; retrying" >&2
-    rm -rf "$OUT/$folder"
+    rm -rf "${OUT:?}/${folder:?}"
   done
   echo "Could not capture $folder." >&2
   exit 1
 }
 
-capture_suite "$LIGHT_CLASS" no light 20
+capture_suite "$LIGHT_CLASS" no light 24
 capture_suite "$DARK_CLASS" yes dark 6
 capture_suite "$TWO_PANE_CLASS" no two-pane 2
 

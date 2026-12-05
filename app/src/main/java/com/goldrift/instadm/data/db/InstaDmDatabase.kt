@@ -24,8 +24,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         ReactionEntity::class,
         PinnedMessageEntity::class,
         OutboxEntity::class,
+        MessageFtsEntity::class,
+        ReadReceiptEntity::class,
     ],
-    version = 13,
+    version = 15,
     exportSchema = true,
 )
 abstract class InstaDmDatabase : RoomDatabase() {
@@ -34,6 +36,7 @@ abstract class InstaDmDatabase : RoomDatabase() {
     abstract fun messages(): MessageDao
     abstract fun pinnedMessages(): PinnedMessageDao
     abstract fun outbox(): OutboxDao
+    abstract fun readReceipts(): ReadReceiptDao
 
     companion object {
         const val NAME = "instadm.db"
@@ -205,6 +208,40 @@ abstract class InstaDmDatabase : RoomDatabase() {
             }
         }
 
+        /** v14 indexes cached message text for local full-text search. */
+        val MIGRATION_13_14 = object : Migration(13, 14) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE VIRTUAL TABLE IF NOT EXISTS `messages_fts` " +
+                        "USING FTS4(`text` TEXT NOT NULL, tokenize=unicode61, content=`messages`)",
+                )
+                db.execSQL(
+                    "INSERT INTO `messages_fts`(`docid`, `text`) " +
+                        "SELECT `rowid`, `text` FROM `messages` " +
+                        "WHERE `status` != 'deleted' AND `text` IS NOT NULL AND `text` != ''",
+                )
+            }
+        }
+
+        /** v15 stores each group member's read watermark for seen avatars. */
+        val MIGRATION_14_15 = object : Migration(14, 15) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `read_receipts` (" +
+                        "`thread_id` TEXT NOT NULL, " +
+                        "`participant_fbid` INTEGER NOT NULL, " +
+                        "`watermark_ms` INTEGER NOT NULL, " +
+                        "PRIMARY KEY(`thread_id`, `participant_fbid`), " +
+                        "FOREIGN KEY(`thread_id`) REFERENCES `threads`(`id`) " +
+                        "ON UPDATE NO ACTION ON DELETE CASCADE)",
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_read_receipts_thread_id` " +
+                        "ON `read_receipts` (`thread_id`)",
+                )
+            }
+        }
+
         fun build(context: Context): InstaDmDatabase =
             Room.databaseBuilder(context, InstaDmDatabase::class.java, NAME)
                 .addMigrations(
@@ -220,6 +257,8 @@ abstract class InstaDmDatabase : RoomDatabase() {
                     MIGRATION_10_11,
                     MIGRATION_11_12,
                     MIGRATION_12_13,
+                    MIGRATION_13_14,
+                    MIGRATION_14_15,
                 )
                 .addCallback(object : RoomDatabase.Callback() {
                     override fun onOpen(db: SupportSQLiteDatabase) {

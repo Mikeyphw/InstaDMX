@@ -4,9 +4,9 @@ The desktop protocol lab for the Instagram DM implementation: a CLI that validat
 exported Instagram cookies, lists DM threads, reads recent messages, sends text and
 images/files,
 adds/removes reactions, edits and unsends messages, marks threads read, downloads
-attachments, mutes/pins threads, manages group members (add, remove, leave), starts
-new DMs by recipient FBID, persists pending sends in a local outbox, and watches
-the DGW realtime stream.
+attachments, mutes/pins threads, manages group members and admins, creates groups,
+renames them, sets or removes group photos, starts new DMs by recipient FBID, persists
+pending sends in a local outbox, and watches the DGW realtime stream.
 
 The Android app embeds this core through the gomobile wrapper in `mobile/`, which
 `scripts/build-android-aar.sh` compiles into `app/libs/igcore.aar`.
@@ -171,6 +171,18 @@ go run ./cmd/igcli add-members <thread-id> <user-ig-id> [<user-ig-id>...] --cook
 go run ./cmd/igcli remove-member <thread-id> <user-ig-id> --cookies ~/.config/instadm/cookies.json
 go run ./cmd/igcli leave <thread-id> --cookies ~/.config/instadm/cookies.json
 
+# Create a group from at least two recipient FBIDs, optionally naming it
+go run ./cmd/igcli create-group <recipient-fbid> <recipient-fbid> [<recipient-fbid>...] --title "Design crew" --cookies ~/.config/instadm/cookies.json
+
+# Rename a group, set its photo from a local image, or clear the photo
+go run ./cmd/igcli edit-title <thread-id> "New name" --cookies ~/.config/instadm/cookies.json
+go run ./cmd/igcli edit-avatar <thread-id> ./group.png --cookies ~/.config/instadm/cookies.json
+go run ./cmd/igcli remove-avatar <thread-id> --cookies ~/.config/instadm/cookies.json
+
+# Grant or revoke admin permissions (by IG user ID); the viewer must be an admin
+go run ./cmd/igcli add-admins <thread-id> <user-ig-id> [<user-ig-id>...] --cookies ~/.config/instadm/cookies.json
+go run ./cmd/igcli remove-admins <thread-id> <user-ig-id> [<user-ig-id>...] --cookies ~/.config/instadm/cookies.json
+
 # Signal typing, then stopped typing
 go run ./cmd/igcli typing <thread-id> --cookies ~/.config/instadm/cookies.json
 go run ./cmd/igcli typing <thread-id> --off --cookies ~/.config/instadm/cookies.json
@@ -194,7 +206,8 @@ Flags:
 | `--limit <n>` | Thread messages to fetch, 1–100, default `20` |
 | `--after <cursor>` | `thread`: load older messages after this cursor |
 | `--reply-to <message-id>` | `send`, `send-media`: reply to an existing message |
-| `--otid <otid>` | `send`, `send-new`, `send-media`, `edit`: reuse a specific offline threading ID |
+| `--otid <otid>` | `send`, `send-new`, `send-media`, `edit`, `create-group`: reuse a specific offline threading ID |
+| `--title <title>` | `create-group`: apply a name after the group is created |
 | `--retry <n>` | `send`: retry transient failures with the same OTID, default `0` |
 | `--outbox <path>` | `send`, `send-media`: persist pending sends in this JSON file |
 | `--voice` | `send-media`: upload the audio file as a voice note |
@@ -392,8 +405,19 @@ short thread ID. `add-members` and `remove-member` take Instagram user IDs (`ig_
 from `search --json` or `thread --json`), not FBIDs. Instagram requires group admin
 permissions to remove another member. `thread --json` exposes `admin_user_ids`,
 `viewer_is_admin`, and each participant's `is_admin` flag from `IGDThreadDetailQuery`.
+
+`create-group` takes 2 to 250 recipient FBIDs, generates an OTID, and resolves the new
+thread through a mailbox reload. The create mutation has no title field, so `--title`
+runs a follow-up `EditGroupTitle`; if the rename fails after the group exists, the result
+keeps the new thread and reports `title_error` instead of inviting a duplicate create.
+`edit-title`, `edit-avatar`, `remove-avatar`, `add-admins`, and `remove-admins` use the
+short thread ID and require the viewer to be a group admin where Instagram enforces it.
+Admins are named by IG user ID, matching membership changes.
+
 `watch` emits `member.join`, `member.leave`, and `admin.change` deltas when group
-membership or admin permissions change.
+membership or admin permissions change. Renames and photo changes arrive as
+`thread.name` (`thread_title`) and `thread.image` (`thread_image_url`; the field is
+omitted when the photo was removed).
 
 `typing` sends one typing signal over the mqttbypass socket: `typing <thread-id>` marks
 you as typing and `--off` clears it. Instagram drops the state after a few seconds, so a
@@ -462,6 +486,12 @@ defer client.StopWatch()
 | `AddMembersJSON(threadID, userIGIDsJSON, timeoutSeconds)` | Add one or more accounts (JSON array of IG user IDs) to a group |
 | `RemoveMemberJSON(threadID, userIGID, timeoutSeconds)` | Remove one account (IG user ID) from a group; requires admin permissions |
 | `LeaveGroupJSON(threadID, timeoutSeconds)` | Leave a group thread |
+| `CreateGroupJSON(recipientFBIDsJSON, title, otid, timeoutSeconds)` | Create a group from a JSON array of 2–250 recipient FBIDs, with an optional title |
+| `EditGroupTitleJSON(threadID, title, timeoutSeconds)` | Rename a group thread |
+| `EditGroupAvatarJSON(threadID, avatar, timeoutSeconds)` | Set a group photo from `byte[]` |
+| `RemoveGroupAvatarJSON(threadID, timeoutSeconds)` | Clear a group photo |
+| `AddAdminsJSON(threadID, userIGIDsJSON, timeoutSeconds)` | Grant admin permissions to a JSON array of IG user IDs |
+| `RemoveAdminsJSON(threadID, userIGIDsJSON, timeoutSeconds)` | Revoke admin permissions from a JSON array of IG user IDs |
 | `SetTypingJSON(threadID, typing, timeoutSeconds)` | Typing signal result JSON; needs a running `StartWatch` on the same client |
 | `SendMediaJSON(threadID, filename, mimeType, data, replyTo, otid, timeoutSeconds)` | Upload/send in-memory bytes |
 | `SendVoiceJSON(threadID, filename, mimeType, data, waveformJSON, replyTo, otid, timeoutSeconds)` | Upload/send in-memory audio as a voice note |
@@ -512,6 +542,8 @@ The generated Java package is `com.goldrift.instadm.core.mobile`:
   `sendMediaJSON(...)`, `sendNewDMJSON(...)`, `editJSON(...)`, `unsendJSON(...)`,
   `reactJSON(...)`, `markReadJSON(...)`, `muteJSON(...)`, `pinJSON(...)`,
   `addMembersJSON(...)`, `removeMemberJSON(...)`, `leaveGroupJSON(...)`,
+  `createGroupJSON(...)`, `editGroupTitleJSON(...)`, `editGroupAvatarJSON(...)`,
+  `removeGroupAvatarJSON(...)`, `addAdminsJSON(...)`, `removeAdminsJSON(...)`,
   `setTypingJSON(...)`, and `downloadMediaJSON(...)` return JSON strings.
 - `Client.startWatch(callback)` accepts a `WatchCallback` with
   `onEvent(String eventJSON)`; `stopWatch()` cancels it. The callback runs on a Go-owned
@@ -531,6 +563,12 @@ directory. `GoBindingSmokeTest` now also waits for a `connected` watch event.
   by local tests.
 - Typing is untested against a real account: both directions need the two extra sockets
   and a second account to watch.
+- Group creation, rename, photo, and admin mutations are covered at the pure-helper
+  seams (request JSON, validation, result normalization). They have not been exercised
+  against a real account: creating a group, uploading a photo, and changing admins need
+  a test group with two or more participant accounts. The `thread.name` and
+  `thread.image` realtime cases use the pinned event structs but have not been observed
+  on a live socket.
 - `search` reached the real API and returned username, name, avatar, IG ID, and interop
   messaging FBID for each match, including accounts outside the viewer's contact list.
   Starting a conversation with one of those results (`send-new` to a recipient the

@@ -491,8 +491,99 @@ class DatabaseMigrationTest {
         }
     }
 
+    @Test
+    fun v14CreatesAndBackfillsMessageFts() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        context.deleteDatabase(TEST_DB)
+        val helper = FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(context)
+                .name(TEST_DB)
+                .callback(object : SupportSQLiteOpenHelper.Callback(13) {
+                    override fun onCreate(db: SupportSQLiteDatabase) {
+                        db.execSQL(V13_MESSAGES)
+                    }
+
+                    override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+                })
+                .build(),
+        )
+        try {
+            val db = helper.writableDatabase
+            db.execSQL(
+                "INSERT INTO messages (" +
+                    "id, thread_id, sender_fbid, sender_name, timestamp_ms, kind, text, " +
+                    "mentions_json, reply_to_id, reply_to_text, reply_to_sender, " +
+                    "reply_to_is_from_viewer, reply_to_kind, reply_to_media_count, otid, " +
+                    "is_from_viewer, status, seen, media_count, edited_at, " +
+                    "edit_history_json, deleted_at" +
+                    ") VALUES ('m1', 't1', 0, '', 0, 'text', 'the one with the string lights?', " +
+                    "'', '', '', '', 0, '', 0, '', 0, 'sent', 0, 0, 0, '', 0)",
+            )
+            InstaDmDatabase.MIGRATION_13_14.migrate(db)
+            db.query("SELECT text FROM messages_fts WHERE messages_fts MATCH 'lights*'")
+                .use { cursor ->
+                    assertTrue(cursor.moveToFirst())
+                    assertEquals("the one with the string lights?", cursor.getString(0))
+                }
+        } finally {
+            helper.close()
+            context.deleteDatabase(TEST_DB)
+        }
+    }
+
+    @Test
+    fun v15CreatesTheReadReceiptsTable() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        context.deleteDatabase(TEST_DB)
+        val helper = FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(context)
+                .name(TEST_DB)
+                .callback(object : SupportSQLiteOpenHelper.Callback(14) {
+                    override fun onCreate(db: SupportSQLiteDatabase) {
+                        db.execSQL("CREATE TABLE IF NOT EXISTS `threads` (`id` TEXT NOT NULL, PRIMARY KEY(`id`))")
+                        db.execSQL("INSERT INTO `threads`(`id`) VALUES ('t1')")
+                    }
+
+                    override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+                })
+                .build(),
+        )
+        try {
+            val db = helper.writableDatabase
+            InstaDmDatabase.MIGRATION_14_15.migrate(db)
+            db.execSQL(
+                "INSERT INTO `read_receipts`(`thread_id`, `participant_fbid`, `watermark_ms`) " +
+                    "VALUES ('t1', 222, 1700000000600)",
+            )
+            db.query("SELECT watermark_ms FROM read_receipts WHERE participant_fbid = 222")
+                .use { cursor ->
+                    assertTrue(cursor.moveToFirst())
+                    assertEquals(1_700_000_000_600L, cursor.getLong(0))
+                }
+        } finally {
+            helper.close()
+            context.deleteDatabase(TEST_DB)
+        }
+    }
+
     private companion object {
         const val TEST_DB = "instadm-migration-test"
+        const val V13_MESSAGES =
+            "CREATE TABLE IF NOT EXISTS `messages` (" +
+                "`id` TEXT NOT NULL, `local_id` TEXT, `thread_id` TEXT NOT NULL, " +
+                "`sender_fbid` INTEGER NOT NULL, `sender_name` TEXT NOT NULL, " +
+                "`timestamp_ms` INTEGER NOT NULL, `kind` TEXT NOT NULL, `text` TEXT NOT NULL, " +
+                "`mentions_json` TEXT NOT NULL, `reply_to_id` TEXT NOT NULL, " +
+                "`reply_to_text` TEXT NOT NULL, `reply_to_sender` TEXT NOT NULL, " +
+                "`reply_to_is_from_viewer` INTEGER NOT NULL, `reply_to_kind` TEXT NOT NULL, " +
+                "`reply_to_media_count` INTEGER NOT NULL, `otid` TEXT NOT NULL, " +
+                "`is_from_viewer` INTEGER NOT NULL, `status` TEXT NOT NULL, " +
+                "`seen` INTEGER NOT NULL, `media_count` INTEGER NOT NULL, " +
+                "`edited_at` INTEGER NOT NULL, `edit_history_json` TEXT NOT NULL, " +
+                "`deleted_at` INTEGER NOT NULL, PRIMARY KEY(`id`), " +
+                "FOREIGN KEY(`thread_id`) REFERENCES `threads`(`id`) " +
+                "ON UPDATE NO ACTION ON DELETE CASCADE )"
+
         const val V6_THREADS =
             "CREATE TABLE IF NOT EXISTS `threads` (" +
                 "`id` TEXT NOT NULL, `oldest_cursor` TEXT NOT NULL, " +

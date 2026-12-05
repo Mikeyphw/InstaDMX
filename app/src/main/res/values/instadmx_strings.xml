@@ -102,4 +102,10 @@
     <string name="idmx_inbox_no_loaded_unread">No unread conversations in the loaded inbox.</string>
     <string name="idmx_inbox_load_older">Load older conversations</string>
     <string name="idmx_inbox_filter_preview">All · Unread</string>
+    <string name="instadmx_sync_adaptive">Adaptive</string>
+    <string name="instadmx_sync_adaptive_summary">Live while you use the app. New messages extend the activity window; when quiet, return to standby checks.</string>
+    <string name="instadmx_sync_standby">Standby check interval</string>
+    <string name="instadmx_sync_quiet">Conversation inactivity timeout</string>
+    <string name="instadmx_sync_minutes">%1$d min</string>
+    <string name="instadmx_sync_android_note">Android may delay background checks. If a live connection cannot start in the background, Adaptive uses faster checks while activity continues.</string>
 </resources>

@@ -176,6 +176,8 @@ dependencies {
     implementation(libs.androidx.emoji2.emojipicker)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.media3.exoplayer)
+    implementation(libs.androidx.media3.effect)
+    implementation(libs.androidx.media3.transformer)
     implementation(libs.androidx.media3.ui.compose)
     implementation(libs.androidx.navigation.compose)
     implementation(libs.androidx.navigationevent.compose)

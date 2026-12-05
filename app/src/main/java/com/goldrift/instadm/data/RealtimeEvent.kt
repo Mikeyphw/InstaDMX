@@ -25,6 +25,8 @@ data class RealtimeEvent(
     val participants: List<RealtimeParticipant> = emptyList(),
     val adminUserIds: List<String> = emptyList(),
     val threadTitle: String = "",
+    /** Group photo URL from `thread.image`; empty means the photo was removed. */
+    val threadImageUrl: String = "",
 ) {
     companion object {
         fun fromJson(raw: String): RealtimeEvent? = runCatching {
@@ -80,6 +82,7 @@ data class RealtimeEvent(
                 participants = parseParticipants(json.optJSONArray("participants")),
                 adminUserIds = stringList(json.optJSONArray("admin_user_ids")),
                 threadTitle = json.optString("thread_title"),
+                threadImageUrl = json.optString("thread_image_url"),
             )
         }.getOrNull()
 
