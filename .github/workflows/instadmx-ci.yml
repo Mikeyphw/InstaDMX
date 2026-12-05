@@ -29,6 +29,12 @@ jobs:
         run: python3 -B scripts/instadmx_compat.py source --ci
       - name: Fork regressions
         run: python3 -B -m unittest discover -s tests -v
+      - name: Historical synchronization replay and rollback
+        id: historical_replay
+        env:
+          GIT_CONFIG_NOSYSTEM: "1"
+          GIT_CONFIG_GLOBAL: /dev/null
+        run: python3 -B scripts/instadmx_replay.py --report "$RUNNER_TEMP/instadmx-historical-replay.json"
       - name: Set up JDK 25
         uses: actions/setup-java@v4
         with:
@@ -117,4 +123,11 @@ jobs:
         with:
           name: instadmx-demo
           path: app/build/outputs/apk/demo/*.apk
+          if-no-files-found: error
+      - name: Retain historical replay receipt
+        if: always() && steps.historical_replay.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: instadmx-historical-replay
+          path: ${{ runner.temp }}/instadmx-historical-replay.json
           if-no-files-found: error
