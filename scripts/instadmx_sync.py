@@ -1,16 +1,15 @@
-#!/usr/bin/env python3
 """Prepare an exact upstream merge without rewriting either repository's history."""
 import argparse
 import base64
 import hashlib
 import json
 import os
-from pathlib import Path
 import re
 import stat
 import subprocess
 import sys
 import tempfile
+from pathlib import Path
 
 REPO = "Mikeyphw/InstaDMX"
 UPSTREAM = "GoldRift/InstaDM"
@@ -29,6 +28,48 @@ class SyncError(RuntimeError):
     def __init__(self, message, *, status=None):
         super().__init__(message)
         self.status = status
+
+
+class PushFailure(SyncError):
+    """A fixed diagnostic, never a raw provider message or command environment."""
+    def __init__(self, reason, exit_code, *, rejected):
+        super().__init__(f"Git push failed: {reason} ({exit_code})", status="INFRASTRUCTURE_FAILURE")
+        self.reason = reason
+        self.exit_code = exit_code
+        self.rejected = rejected
+
+
+def classify_push_failure(result, ref):
+    # Only an exact porcelain rejection for the requested destination is
+    # evidence that the provider rejected the update. Never retain the text.
+    rejected = False
+    status = ""
+    for line in result.stdout.splitlines():
+        fields = line.split("\t", 2)
+        if (len(fields) == 3 and fields[0] == "!"
+                and fields[1].endswith(":" + ref)
+                and fields[2].startswith(("[rejected]", "[remote rejected]"))):
+            rejected = True
+            status = fields[2].lower()
+            break
+    error = result.stderr.lower() + "\n" + status
+    reason = "REMOTE_REJECTED" if rejected else "UNCLASSIFIED_PUSH_FAILURE"
+    if rejected:
+        if ("refusing to allow" in error and "workflow" in error
+                and "permission" in error):
+            reason = "WORKFLOW_PERMISSION_REQUIRED"
+        elif "non-fast-forward" in status or "fetch first" in status:
+            reason = "NON_FAST_FORWARD"
+        elif "gh006" in error or "gh013" in error or "protected branch" in error:
+            reason = "REPOSITORY_RULE_REJECTED"
+    elif ("authentication failed" in error or "returned error: 401" in error
+          or "returned error: 403" in error or "write access to repository not granted" in error):
+        # Authentication messages are diagnostic only, not proof that the
+        # remote did not accept an update before a transport error.
+        reason = "AUTHORIZATION_REJECTED"
+    elif "could not resolve host" in error:
+        reason = "DNS_FAILURE"
+    return PushFailure(reason, result.returncode, rejected=rejected)
 
 
 FAILURES = (SyncError, OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError)
@@ -133,12 +174,14 @@ class ReviewReceipt:
 
 def run(cwd, *args, allowed=(0,), env=None, binary=False):
     operation = f"{args[0]} {args[1]}"
+    push_ref = args[-1].rsplit(":", 1)[-1] if operation == "git push" and "--porcelain" in args else None
     if env is None:
         env = os.environ.copy()
     if args[0] == "git":
         env = env.copy()
-        for key in ("GH_TOKEN", "INSTADMX_MIRROR_TOKEN", "GITHUB_TOKEN"):
-            env.pop(key, None)
+        for key in tuple(env):
+            if key.startswith("GIT_TRACE") or key in ("GIT_CURL_VERBOSE", "GH_TOKEN", "INSTADMX_MIRROR_TOKEN", "GITHUB_TOKEN"):
+                env.pop(key, None)
         env["GIT_TERMINAL_PROMPT"] = "0"
         env["GIT_NO_REPLACE_OBJECTS"] = "1"
         # Repository-controlled operations must not execute local Git hooks.
@@ -151,8 +194,15 @@ def run(cwd, *args, allowed=(0,), env=None, binary=False):
         env.pop("GH_DEBUG", None)
         env["GH_HOST"] = "github.com"
         env["GH_PROMPT_DISABLED"] = "1"
-    result = subprocess.run(args, cwd=cwd, text=not binary, capture_output=True, timeout=120, env=env)
+    try:
+        result = subprocess.run(args, check=False, cwd=cwd, text=not binary, capture_output=True, timeout=120, env=env)
+    except subprocess.TimeoutExpired:
+        if push_ref is not None:
+            raise PushFailure("TRANSPORT_TIMEOUT", 124, rejected=False) from None
+        raise
     if result.returncode not in allowed:
+        if push_ref is not None:
+            raise classify_push_failure(result, push_ref)
         # Never print credentials, command arguments or raw subprocess output.
         raise SyncError(f"{operation} failed ({result.returncode})", status="INFRASTRUCTURE_FAILURE")
     return result
@@ -228,12 +278,12 @@ def git_execution_preflight(cwd):
                  "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE",
                  "GIT_CONFIG", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT", "GIT_EXTERNAL_DIFF",
                  "GIT_EXEC_PATH", "GIT_SSH", "GIT_SSH_COMMAND", "GIT_PROXY_COMMAND",
-                 "GIT_ATTR_SOURCE", "GIT_CONFIG_SYSTEM", "GIT_SSL_NO_VERIFY"}
+                 "GIT_ATTR_SOURCE", "GIT_CONFIG_SYSTEM", "GIT_SSL_NO_VERIFY", "GIT_CURL_VERBOSE"}
     if any(key in forbidden or key.startswith(("GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_", "GIT_TRACE"))
            for key in os.environ):
         raise SyncError("Inherited Git execution overrides refused")
     config = run(cwd, "git", "config", "--name-only", "--get-regexp",
-                 r"^(merge\..*\.driver|merge\.default|filter\..*\.(smudge|clean|process)|core\.(fsmonitor|attributesfile|worktree)|remote\..*\.(uploadpack|receivepack)|credential(\..*)?\.helper|diff\..*\.(command|textconv)|http(\..*)?\.(extraheader|sslverify))$",
+                 r"^(trace2\..*|merge\..*\.driver|merge\.default|filter\..*\.(smudge|clean|process)|core\.(fsmonitor|attributesfile|worktree)|remote\..*\.(uploadpack|receivepack)|credential(\..*)?\.helper|diff\..*\.(command|textconv)|http(\..*)?\.(extraheader|sslverify))$",
                  allowed=(0, 1))
     if config.returncode != 1 or config.stdout:
         raise SyncError("Custom merge/checkout drivers refused (or unsafe Git execution configuration)")
@@ -596,9 +646,36 @@ def authenticated_push(cwd, head, ref, *, mirror):
     for i, (key, value) in enumerate(settings):
         env[f"GIT_CONFIG_KEY_{i}"] = key
         env[f"GIT_CONFIG_VALUE_{i}"] = value
-    run(cwd, "git", "push", "--no-follow-tags", "--recurse-submodules=no", "origin", f"{head}:{ref}", env=env)
+    run(cwd, "git", "push", "--porcelain", "--no-follow-tags", "--recurse-submodules=no", "origin", f"{head}:{ref}", env=env)
     if remote_ref(cwd, ref) != head:
         raise SyncError("Remote push readback differs from intended commit")
+
+
+def publish_ref(cwd, receipt, head, ref, *, mirror, before):
+    action = receipt.begin_action("publish_mirror" if mirror else "publish_candidate", ref=ref, head=head)
+    try:
+        authenticated_push(cwd, head, ref, mirror=mirror)
+    except PushFailure as error:
+        action.update(reason=error.reason, push_exit=error.exit_code)
+        try:
+            observed = remote_ref(cwd, ref)
+        except FAILURES:
+            action["readback"] = "UNAVAILABLE"
+            receipt.checkpoint()
+            raise error from None
+        action["observed_head"] = observed
+        if observed == head:
+            action["readback"] = "MATCHED_AFTER_FAILURE"
+            receipt.verify_action(action)
+            return
+        action["readback"] = "UNCHANGED" if observed == before else "DIFFERENT"
+        if observed == before and error.rejected:
+            action["state"] = "REJECTED"
+            receipt.checkpoint()
+            raise SyncError(f"Git push rejected: {error.reason}", status="MIRROR_PUSH_REJECTED" if mirror else "CANDIDATE_PUSH_REJECTED") from None
+        receipt.checkpoint()
+        raise
+    receipt.verify_action(action)
 
 
 def verify_pr(cwd, number, branch, head, base, *, expected_state="open"):
@@ -741,9 +818,7 @@ def _synchronize(cwd, check_only, receipt):
             raise SyncError("Upstream mirror moved or was rewritten; no force push")
     if not check_only and previous_mirror != mirror:
         ensure_current_base(cwd, base)
-        action = receipt.begin_action("publish_mirror", ref=MIRROR_REF, head=mirror)
-        authenticated_push(cwd, mirror, MIRROR_REF, mirror=True)
-        receipt.verify_action(action)
+        publish_ref(cwd, receipt, mirror, MIRROR_REF, mirror=True, before=previous_mirror)
     if integrated:
         review.update(tree=review["base_tree"], status="ALREADY_SYNCHRONIZED", review_required=False)
         return
@@ -807,9 +882,7 @@ def _synchronize(cwd, check_only, receipt):
                 if existing:
                     raise SyncError("Open PR has no matching branch")
                 ensure_current_base(cwd, base)
-                action = receipt.begin_action("publish_candidate", ref=ref, head=head)
-                authenticated_push(cwd, head, ref, mirror=False)
-                receipt.verify_action(action)
+                publish_ref(cwd, receipt, head, ref, mirror=False, before=published)
             review["candidate"] = head
             ensure_current_base(cwd, base)
             if remote_ref(cwd, ref) != head:
@@ -845,22 +918,85 @@ def _synchronize(cwd, check_only, receipt):
                 review["cleanup"] = "VERIFIED"
 
 
+def seed_mirror(cwd, *, report_path):
+    """Create the missing raw mirror once, from the already reviewed stable ancestor."""
+    seed = "0b0234eb4745afe7614d478a62a1016050fdea21"
+    tree = "fc279a14477b9c8379bf68d3092adece8b2d1434"
+    workflow = "100644 blob 8ad1d9584c7454444aa2471a6d8ae27b2e8961f3\t.github/workflows/release.yml"
+    report = {"schema": "instadmx.sync-review.v1", "mode": "seed-mirror",
+              "stage": "credential_preflight", "status": "IN_PROGRESS", "complete": False,
+              "publication_authorized": False, "remote_actions": [], "seed": seed, "seed_tree": tree}
+    if report_path is None:
+        raise SyncError("Mirror seed requires a new report path")
+    with ReviewReceipt(report_path, report) as receipt:
+        # Use only the owner's locally authenticated gh account, never either
+        # automated synchronization credential or a hosted workflow context.
+        if any(key in os.environ for key in ("GITHUB_ACTIONS", "GITHUB_REPOSITORY", "GH_TOKEN",
+                                             "GITHUB_TOKEN", "INSTADMX_MIRROR_TOKEN", "GH_ENTERPRISE_TOKEN")):
+            raise SyncError("Mirror seed requires the local owner login without token overrides", status="CREDENTIAL_REFUSED")
+        if json.loads(gh(cwd, "api", "user")).get("login") != "Mikeyphw":
+            raise SyncError("Mirror seed requires the exact owner login", status="CREDENTIAL_REFUSED")
+        identity = json.loads(gh(cwd, "api", f"repos/{REPO}"))
+        if (identity.get("id") != FORK_ID or (identity.get("parent") or {}).get("id") != UPSTREAM_ID
+                or identity.get("default_branch") != "main" or (identity.get("permissions") or {}).get("push") is not True):
+            raise SyncError("Mirror seed fork identity or push permission not verified", status="CREDENTIAL_REFUSED")
+        receipt.stage("source_preflight")
+        git_execution_preflight(cwd)
+        graph_check(cwd)
+        verify_origin(cwd)
+        base = remote_ref(cwd, MAIN_REF)
+        expected = {"repository": UPSTREAM, "tag": "v1.16.0", "commit": seed, "tree": tree}
+        if (base is None or recorded_provenance(cwd, base) != expected or not ancestor(cwd, seed, base)
+                or git(cwd, "rev-parse", seed + "^{tree}") != tree):
+            raise SyncError("Mirror seed stable ancestry or provenance differs; owner review required")
+        # The pinned release workflow only triggers for v* tags or explicit
+        # dispatch. No tag, candidate, workflow file or main update is requested.
+        if git(cwd, "ls-tree", "-r", seed, "--", ".github/workflows", ".github/actions") != workflow:
+            raise SyncError("Mirror seed workflow inventory differs; owner review required")
+        report.update(base=base, seed_workflow_blob=workflow.split()[2], mirror_seed_authorized=True)
+        receipt.stage("mirror_reconciliation")
+        observed = remote_ref(cwd, MIRROR_REF)
+        report["previous_mirror"] = observed
+        if observed == seed:
+            report["status"] = "MIRROR_SEED_ALREADY_PRESENT"
+            return report
+        if observed is not None:
+            raise SyncError("Mirror already exists at another commit; no update authorized", status="MIRROR_SEED_REVIEW_REQUIRED")
+        ensure_current_base(cwd, base)
+        action = receipt.begin_action("seed_mirror", ref=MIRROR_REF, head=seed)
+        # GitHub create-ref is create-only; it cannot rewind an existing branch.
+        # Read back after success or a lost response, never retry the POST.
+        try:
+            gh(cwd, "api", "--method", "POST", f"repos/{REPO}/git/refs", "-f", f"ref={MIRROR_REF}", "-f", f"sha={seed}")
+        except FAILURES:
+            if remote_ref(cwd, MIRROR_REF) != seed:
+                raise
+        else:
+            if remote_ref(cwd, MIRROR_REF) != seed:
+                raise SyncError("Mirror seed readback differs from exact reviewed commit")
+        receipt.verify_action(action)
+        report["status"] = "MIRROR_SEED_VERIFIED"
+    return report
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo", type=Path, default=Path.cwd())
-    parser.add_argument("--check-only", action="store_true", help="Rehearse the stable upstream merge without publishing anything")
-    parser.add_argument("--inspect-reviewed-merge", nargs=5, metavar=("BASE", "UPSTREAM", "TAG", "COMMIT", "TREE"),
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--check-only", action="store_true", help="Rehearse the stable upstream merge without publishing anything")
+    modes.add_argument("--seed-mirror", action="store_true", help="Owner-only creation of the missing mirror from the pinned, already integrated v1.16.0 commit")
+    modes.add_argument("--inspect-reviewed-merge", nargs=5, metavar=("BASE", "UPSTREAM", "TAG", "COMMIT", "TREE"),
                         help="Inspect an exact owner-resolved merge without publishing or changing the checkout")
     parser.add_argument("--report", type=Path, help="Write the immutable review report to a new local file")
     args = parser.parse_args()
     try:
-        if args.inspect_reviewed_merge:
+        if args.seed_mirror:
+            seed_mirror(args.repo.resolve(), report_path=args.report)
+        elif args.inspect_reviewed_merge:
             report = {"schema": "instadmx.sync-review.v1", "mode": "inspect-reviewed-merge",
                       "stage": "reviewed_merge", "status": "IN_PROGRESS", "complete": False,
                       "remote_actions": [], "publication_authorized": False}
             with ReviewReceipt(args.report, report):
-                if args.check_only:
-                    raise SyncError("Select only one read-only mode")
                 report.update(inspect_reviewed_merge(args.repo.resolve(), *args.inspect_reviewed_merge))
         else:
             synchronize(args.repo.resolve(), check_only=args.check_only, report_path=args.report)
