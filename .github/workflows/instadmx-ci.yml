@@ -96,7 +96,8 @@ jobs:
       - name: Verify generated bridge before Android compilation
         run: python3 -B scripts/instadmx_compat.py bridge --receipt "$RUNNER_TEMP/instadmx-bridge.json"
       - name: Android unit tests and isolated build variants
-        run: ./gradlew :app:testDebugUnitTest :app:assembleDebug :app:assembleDev :app:assembleDemo :app:assembleDebugAndroidTest
+        # Serialize memory-intensive Android tasks; R8 and lint share the Gradle heap.
+        run: ./gradlew --no-daemon --no-parallel --max-workers=1 '-Dorg.gradle.jvmargs=-Xmx6144m -Dfile.encoding=UTF-8' -Pkotlin.daemon.jvmargs=-Xmx2048m :app:testDebugUnitTest :app:assembleDebug :app:assembleDev :app:assembleDemo :app:assembleDebugAndroidTest
       - name: Verify built APK identities, ABIs, signatures and demo isolation
         run: >-
           python3 -B scripts/instadmx_compat.py build --build-tools "$ANDROID_HOME/build-tools/$BUILD_TOOLS"

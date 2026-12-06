@@ -1,14 +1,13 @@
-#!/usr/bin/env python3
 """Fork release versioning, exact APK verification and immutable publication."""
 import hashlib
+import importlib.util
 import json
 import os
-from pathlib import Path
 import re
 import shutil
 import subprocess
 import sys
-import importlib.util
+from pathlib import Path
 
 # Resolve the sibling compatibility verifier by path, including when tests load this
 # module via importlib rather than executing it as a script.
@@ -70,7 +69,7 @@ def verify_release_badging(text, version, code, abi):
 
 
 def signer_digest(text):
-    digests = re.findall(r"^Signer #\d+ certificate SHA-256 digest: ([0-9a-fA-F]{64})\s*$", text, re.M)
+    digests = re.findall(r"^Signer #\d+ certificate SHA-256 digest: ([0-9a-fA-F]{64})\s*$", text, re.MULTILINE)
     if len(digests) != 1:
         raise ValueError("Expected exactly one APK signer certificate")
     return digests[0].lower()
@@ -140,7 +139,9 @@ def build_signed(root, version, code, receipt_path):
     if not key.is_absolute() or not key.is_file() or key.is_symlink():
         raise ValueError("Unsafe signing key path")
     subprocess.run([str(root / "gradlew"), ":app:assembleRelease", "-Pinstadm.abiSplits=true",
-                    "--no-daemon", "--no-configuration-cache", f"-PversionCode={code}",
+                    "--no-daemon", "--no-configuration-cache", "--no-parallel", "--max-workers=1",
+                    "-Dorg.gradle.jvmargs=-Xmx6144m -Dfile.encoding=UTF-8",
+                    "-Pkotlin.daemon.jvmargs=-Xmx2048m", f"-PversionCode={code}",
                     f"-PversionName={version}"], cwd=root, check=True, timeout=2400)
     if compat.bridge_receipt(root, head) != receipt or receipt_path.read_bytes() != raw:
         raise ValueError("Bridge receipt changed during signed build")

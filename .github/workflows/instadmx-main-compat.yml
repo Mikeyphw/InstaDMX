@@ -178,7 +178,8 @@ jobs:
         id: android_build
         if: steps.rehearsal.outputs.build == 'true'
         working-directory: ${{ runner.temp }}/instadmx-main-candidate
-        run: ./gradlew :app:testDebugUnitTest :app:assembleDebug :app:assembleDev :app:assembleDemo :app:assembleDebugAndroidTest
+        # Serialize memory-intensive Android tasks; R8 and lint share the Gradle heap.
+        run: ./gradlew --no-daemon --no-parallel --max-workers=1 '-Dorg.gradle.jvmargs=-Xmx6144m -Dfile.encoding=UTF-8' -Pkotlin.daemon.jvmargs=-Xmx2048m :app:testDebugUnitTest :app:assembleDebug :app:assembleDev :app:assembleDemo :app:assembleDebugAndroidTest
       - name: Verify built APK identities, ABIs, signatures and demo isolation
         id: verify_apk
         if: steps.rehearsal.outputs.build == 'true'

@@ -3,12 +3,12 @@ import contextlib
 import json
 import os
 import tempfile
-from pathlib import Path
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 from tests import test_release_foundation as foundation
-from tests.test_release_foundation import VERSION, CODE, SIGNER, release
+from tests.test_release_foundation import CODE, SIGNER, VERSION, release
 
 
 class ReleaseEvidenceTests(unittest.TestCase):
@@ -120,6 +120,10 @@ class ReleaseBuildRouteTests(unittest.TestCase):
                 self.assertEqual(kwargs['cwd'], work)
                 self.assertIn('--no-daemon', args)
                 self.assertIn('--no-configuration-cache', args)
+                self.assertIn('--no-parallel', args)
+                self.assertIn('--max-workers=1', args)
+                self.assertIn('-Dorg.gradle.jvmargs=-Xmx6144m -Dfile.encoding=UTF-8', args)
+                self.assertIn('-Pkotlin.daemon.jvmargs=-Xmx2048m', args)
                 self.assertIn('-PversionCode=' + str(CODE), args)
                 out = work / 'app/build/outputs/apk/release'
                 out.mkdir(parents=True)
@@ -133,9 +137,8 @@ class ReleaseBuildRouteTests(unittest.TestCase):
                     release.build_signed(work, VERSION, CODE, receipt)
                 self.assertEqual(calls, [])
                 receipt.write_text(json.dumps(bound))
-                with patch.dict(os.environ, {'GITHUB_ACTIONS': 'false'}):
-                    with self.assertRaisesRegex(ValueError, 'hosted'):
-                        release.build_signed(work, VERSION, CODE, receipt)
+                with patch.dict(os.environ, {'GITHUB_ACTIONS': 'false'}), self.assertRaisesRegex(ValueError, 'hosted'):
+                    release.build_signed(work, VERSION, CODE, receipt)
                 self.assertEqual(calls, [])
                 release.build_signed(work, VERSION, CODE, receipt)
                 self.assertEqual(len(calls), 1)
