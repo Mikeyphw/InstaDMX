@@ -14,6 +14,7 @@ OWNED = {
               'ConversationMedia', 'ConversationMediaSheet', 'MediaExport'],
     'settings': ['BoundedDocument', 'ForkSettings', 'ForkPreferences'],
     'integration': ['ForkSettingsPort', 'ForkPreferenceCodec'],
+    'sync': ['AdaptiveSyncPolicy', 'AdaptiveSyncCoordinator', 'AdaptiveSyncOptions'],
     'updater': ['UpdateHttp', 'UpdateSecurity'],
 }
 
@@ -65,11 +66,11 @@ class ForkIsolationTests(unittest.TestCase):
         classes = {}
         for p in (ROOT / 'app/src/test/java').rglob('*.kt'):
             src = p.read_text()
-            package = re.search(r'^package (\S+)', src, re.M)
+            package = re.search(r'^package (\S+)', src, re.MULTILINE)
             if package:
-                for name in re.findall(r'^class (\w+Test)\b', src, re.M):
+                for name in re.findall(r'^class (\w+Test)\b', src, re.MULTILINE):
                     classes[package[1] + '.' + name] = p
         required = compat.REQUIRED_JVM_SUITES
         self.assertFalse(required - classes.keys(), required - classes.keys())
-        self.assertEqual(len(required), 12)
-        self.assertEqual(sum(n.startswith('io.github.mikeyphw.instadmx.') for n in required), 8)
+        self.assertEqual(len(required), 23)
+        self.assertEqual(sum(n.startswith('io.github.mikeyphw.instadmx.') for n in required), 9)

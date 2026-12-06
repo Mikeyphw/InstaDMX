@@ -44,6 +44,7 @@ import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SystemUpdate
@@ -52,6 +53,8 @@ import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -167,11 +170,13 @@ fun InboxScreen(
     onUpdateSeen: () -> Unit = {},
     onInstallUpdate: () -> Unit = {},
     onSearch: () -> Unit = {},
+    onNewChat: () -> Unit = {},
     onSettings: () -> Unit = {},
     onLogout: () -> Unit = {},
     isTyping: (String) -> Boolean = { false },
     typingParticipants: (String) -> List<ConversationParticipant> = { emptyList() },
     onDismissError: (() -> Unit)? = null,
+    onViewAvatar: (String) -> Unit = {},
     /** Space for a player bar floating over the bottom of the list. */
     listBottomInset: Dp = 0.dp,
 ) {
@@ -210,6 +215,7 @@ fun InboxScreen(
                     AccountMenu(
                         viewerName = viewerName,
                         viewerAvatarUrl = viewerAvatarUrl,
+                        onViewAvatar = onViewAvatar,
                         pendingUpdate = pendingUpdate,
                         showUpdateBadge = showUpdateBadge,
                         updateState = updateState,
@@ -225,6 +231,24 @@ fun InboxScreen(
                     titleContentColor = MaterialTheme.colorScheme.onSurface,
                     actionIconContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                 ),
+            )
+        },
+        floatingActionButton = {
+            ExtendedFloatingActionButton(
+                onClick = onNewChat,
+                icon = {
+                    Icon(
+                        imageVector = Icons.Rounded.PersonAdd,
+                        contentDescription = null,
+                    )
+                },
+                text = { Text(stringResource(R.string.inbox_new_chat)) },
+                shape = FloatingActionButtonDefaults.extendedFabShape,
+                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier
+                    .testTag("new_chat_fab")
+                    .padding(bottom = listBottomInset + 16.dp),
             )
         },
     ) { innerPadding ->
@@ -412,6 +436,7 @@ fun InboxScreen(
                                     typing = isTyping(conversation.id),
                                     typingSenders = typingParticipants(conversation.id),
                                     onClick = { onConversationClick(conversation.id) },
+                                    onViewAvatar = onViewAvatar,
                                 )
                             }
                             if (filtering && visibleConversations.isEmpty()) {
@@ -547,6 +572,7 @@ internal fun ConversationRow(
     typingSenders: List<ConversationParticipant>,
     onClick: () -> Unit,
     interactive: Boolean = true,
+    onViewAvatar: (String) -> Unit = {},
 ) {
     val appearance = LocalChatAppearance.current.inbox
     val lastMessage = conversation.messages.lastOrNull()
@@ -576,6 +602,9 @@ internal fun ConversationRow(
     val motion = MaterialTheme.motionScheme
     val rowShape = RoundedCornerShape(20.dp)
 
+    val photoLabel = stringResource(R.string.profile_contact_photo, conversation.contact.name)
+    val viewAvatar = { onViewAvatar(conversation.contact.avatarUrl) }
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -596,12 +625,24 @@ internal fun ConversationRow(
         verticalAlignment = if (appearance.previews || typing) Alignment.Top else Alignment.CenterVertically,
     ) {
         if (appearance.avatars) {
-            ConversationAvatar(
-                contact = conversation.contact,
-                isGroup = conversation.isGroup,
-                participants = conversation.participants,
-                size = appearance.density.avatarDp.dp,
-            )
+            Box(
+                modifier = Modifier
+                    .size(appearance.density.avatarDp.dp)
+                    .clip(CircleShape)
+                    .then(if (interactive) Modifier.clickable(
+                        role = Role.Button,
+                        onClickLabel = stringResource(R.string.profile_view_avatar),
+                        onClick = viewAvatar,
+                    ) else Modifier)
+                    .semantics { contentDescription = photoLabel },
+            ) {
+                ConversationAvatar(
+                    contact = conversation.contact,
+                    isGroup = conversation.isGroup,
+                    participants = conversation.participants,
+                    size = appearance.density.avatarDp.dp,
+                )
+            }
             Spacer(Modifier.width(appearance.density.gapDp.dp))
         }
         Column(Modifier.weight(1f)) {
@@ -685,6 +726,7 @@ internal fun ConversationRow(
 private fun AccountMenu(
     viewerName: String,
     viewerAvatarUrl: String,
+    onViewAvatar: (String) -> Unit,
     pendingUpdate: UpdateState.Available?,
     showUpdateBadge: Boolean,
     updateState: UpdateState,
@@ -751,6 +793,7 @@ private fun AccountMenu(
             AccountSheetContent(
                 viewerName = viewerName,
                 viewerAvatarUrl = viewerAvatarUrl,
+                onViewAvatar = onViewAvatar,
                 pendingUpdate = pendingUpdate,
                 onUpdate = {
                     expanded = false
@@ -801,6 +844,7 @@ private fun AccountMenu(
 private fun AccountSheetContent(
     viewerName: String,
     viewerAvatarUrl: String,
+    onViewAvatar: (String) -> Unit,
     pendingUpdate: UpdateState.Available?,
     onUpdate: () -> Unit,
     onSettings: () -> Unit,
@@ -812,16 +856,33 @@ private fun AccountSheetContent(
             .padding(bottom = 24.dp),
     ) {
         val haptic = LocalHapticFeedback.current
+        val photoLabel = stringResource(
+            R.string.profile_contact_photo,
+            viewerName.ifBlank { stringResource(R.string.account_default_name) },
+        )
+        val viewAvatar = { onViewAvatar(viewerAvatarUrl) }
         Row(
             modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Avatar(
-                initials = initialsOf(viewerName),
-                size = 48.dp,
-                imageUrl = viewerAvatarUrl,
-                colorSeed = viewerName,
-            )
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .clickable(
+                        role = Role.Button,
+                        onClickLabel = stringResource(R.string.profile_view_avatar),
+                        onClick = viewAvatar,
+                    )
+                    .semantics { contentDescription = photoLabel },
+            ) {
+                Avatar(
+                    initials = initialsOf(viewerName),
+                    size = 48.dp,
+                    imageUrl = viewerAvatarUrl,
+                    colorSeed = viewerName,
+                )
+            }
             Spacer(Modifier.width(16.dp))
             Column {
                 Text(

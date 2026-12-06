@@ -75,6 +75,32 @@ class RealtimeRecorderTest {
     }
 
     @Test
+    fun threadNameAndImageDeltasUpdateTheStoredThread() = runBlocking {
+        recorder.apply(
+            RealtimeEvent(
+                type = "thread.name",
+                threadId = "thread-1",
+                threadTitle = "Design crew",
+            ),
+        )
+        recorder.apply(
+            RealtimeEvent(
+                type = "thread.image",
+                threadId = "thread-1",
+                threadImageUrl = "https://cdn.example.invalid/group.jpg",
+            ),
+        )
+
+        val renamed = db.threads().thread("thread-1")!!
+        assertEquals("Design crew", renamed.title)
+        assertEquals("https://cdn.example.invalid/group.jpg", renamed.avatarUrl)
+
+        recorder.apply(RealtimeEvent(type = "thread.image", threadId = "thread-1"))
+
+        assertEquals("", db.threads().thread("thread-1")!!.avatarUrl)
+    }
+
+    @Test
     fun messageForAnUnknownThreadFetchesTheMailbox() = runBlocking {
         recorder.apply(
             RealtimeEvent(

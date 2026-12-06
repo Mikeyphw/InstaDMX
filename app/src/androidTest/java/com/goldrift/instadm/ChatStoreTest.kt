@@ -103,6 +103,46 @@ class ChatStoreTest {
     }
 
     @Test
+    fun receiptForUnknownThreadDoesNotViolateForeignKey() = runBlocking {
+        store.markParticipantSeen("unknown", 222L, 1_700_000_000_900L)
+        assertTrue(store.observeReadReceipts("unknown").first().isEmpty())
+    }
+
+    @Test
+    fun threadStoresEachParticipantsWatermarkForSeenAvatars() = runBlocking {
+        store.ingestMailbox(JSONObject(MAILBOX))
+        store.ingestThread(JSONObject(THREAD))
+
+        val receipts = store.observeReadReceipts("thread-1").first()
+        assertEquals(2, receipts.size)
+        assertEquals(
+            1_700_000_000_000L,
+            receipts.first { it.participantFbid == 111L }.watermarkMs,
+        )
+        assertEquals(
+            1_700_000_000_600L,
+            receipts.first { it.participantFbid == 222L }.watermarkMs,
+        )
+
+        store.markParticipantSeen("thread-1", 222L, 1_700_000_000_900L)
+        store.markParticipantSeen("thread-1", 222L, 1_700_000_000_500L)
+        assertEquals(
+            1_700_000_000_900L,
+            store.observeReadReceipts("thread-1").first()
+                .first { it.participantFbid == 222L }.watermarkMs,
+        )
+
+        // A thread-detail snapshot captured before the socket receipt must not
+        // rewind it when the fetch completes later.
+        store.ingestThread(JSONObject(THREAD))
+        assertEquals(
+            1_700_000_000_900L,
+            store.observeReadReceipts("thread-1").first()
+                .first { it.participantFbid == 222L }.watermarkMs,
+        )
+    }
+
+    @Test
     fun ingestingTheSameThreadDoesNotDuplicateMessages() = runBlocking {
         store.ingestMailbox(JSONObject(MAILBOX))
         store.ingestThread(JSONObject(THREAD))

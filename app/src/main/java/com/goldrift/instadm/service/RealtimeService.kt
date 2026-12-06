@@ -25,6 +25,7 @@ import com.goldrift.instadm.data.SessionStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -73,13 +74,19 @@ class RealtimeService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val controller = (application as? InstaDmApplication)?.backgroundSync
         if (intent?.action == ACTION_STOP) {
+            controller?.onRealtimeServiceUserStopped()
             keepStatusOnDestroy = false
             if (!foregroundWatchOwnsStatus()) RealtimeBus.setStatus(RealtimeStatus.Stopped)
             stopSelf()
             return START_NOT_STICKY
         }
 
+        if (controller?.acceptsRealtimeServiceStart() == false) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
         keepStatusOnDestroy = false
         val initialStatus = RealtimeBus.status.value
         val initialText = if (initialStatus == RealtimeStatus.Stopped) {
@@ -93,10 +100,11 @@ class RealtimeService : Service() {
         } else {
             requestWatch()
         }
-        return START_STICKY
+        return if (controller?.adaptive?.selected == true) START_NOT_STICKY else START_STICKY
     }
 
     override fun onDestroy() {
+        retiring.incrementAndGet()
         destroyed = true
         serviceScope.cancel()
         stopWatch()
@@ -108,6 +116,11 @@ class RealtimeService : Service() {
         }
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         Log.i(TAG, "service destroyed")
+        val controller = (application as? InstaDmApplication)?.backgroundSync
+        serviceScope.coroutineContext[Job]!!.invokeOnCompletion {
+            retiring.decrementAndGet()
+            controller?.onRealtimeServiceQuiescent()
+        }
         super.onDestroy()
     }
 
@@ -266,10 +279,14 @@ class RealtimeService : Service() {
             else -> when (event.type) {
                 "message.new", "message.admin" -> {
                     RealtimeBus.publish(event)
+                    if (event.type == "message.new") {
+                        event.message?.id?.let { (application as? InstaDmApplication)?.backgroundSync?.onMessageActivity(it) }
+                    }
                 }
 
                 "message.edit", "message.delete", "read.receipt", "mark.read",
                 "reaction.add", "reaction.remove", "typing",
+                "member.join", "member.leave", "admin.change", "thread.name", "thread.image",
                 -> {
                     RealtimeBus.publish(event)
                 }
@@ -389,7 +406,12 @@ class RealtimeService : Service() {
         @Volatile
         private var active: RealtimeService? = null
 
+        private val retiring = AtomicInteger()
+
         val isRunning: Boolean
             get() = active != null
+
+        internal val isBusy: Boolean
+            get() = isRunning || retiring.get() != 0
     }
 }

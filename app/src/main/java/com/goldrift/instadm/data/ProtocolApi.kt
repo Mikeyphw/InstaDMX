@@ -25,6 +25,9 @@ interface ProtocolApi {
     /** Finds Instagram accounts by username or name. */
     suspend fun searchUsers(query: String): JSONObject
 
+    /** Fetches an account profile by its Instagram profile ID. */
+    suspend fun profile(igid: String): JSONObject
+
     /**
      * Sends the first message of a conversation with [recipientFbid] and
      * returns the thread it landed in. Instagram creates the thread on send.
@@ -84,6 +87,23 @@ interface ProtocolApi {
     suspend fun removeMember(threadId: String, userIgId: String): JSONObject
 
     suspend fun leaveGroup(threadId: String): JSONObject
+
+    /** Creates a group with at least two recipients and an optional title. */
+    suspend fun createGroup(
+        recipientFbids: List<String>,
+        title: String,
+        otid: String = "",
+    ): JSONObject
+
+    suspend fun editGroupTitle(threadId: String, title: String): JSONObject
+
+    suspend fun editGroupAvatar(threadId: String, avatar: ByteArray): JSONObject
+
+    suspend fun removeGroupAvatar(threadId: String): JSONObject
+
+    suspend fun addAdmins(threadId: String, userIgIds: List<String>): JSONObject
+
+    suspend fun removeAdmins(threadId: String, userIgIds: List<String>): JSONObject
 
     suspend fun downloadMedia(
         threadId: String,

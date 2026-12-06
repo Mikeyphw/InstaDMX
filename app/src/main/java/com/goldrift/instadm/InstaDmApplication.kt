@@ -88,6 +88,8 @@ open class InstaDmApplication : Application(), ImageLoaderFactory {
             mediaCacheDir = sessionStore.mediaCacheDir,
             scope = appScope,
             cacheLimitBytes = { settings.current.mediaCacheLimit.bytes },
+            activityGeneration = backgroundSync::activityGeneration,
+            onMessageSent = backgroundSync::onSentMessageActivity,
         )
     }
     val inboxState by lazy {

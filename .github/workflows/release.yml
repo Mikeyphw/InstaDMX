@@ -156,7 +156,8 @@ jobs:
           python3 -B scripts/instadmx_release.py build || exit 1
 
       - name: JVM unit tests and instrumentation compilation
-        run: ./gradlew :app:testDebugUnitTest :app:assembleDebugAndroidTest
+        # Serialize memory-intensive Android tasks; R8 and lint share the Gradle heap.
+        run: ./gradlew --no-daemon --no-parallel --max-workers=1 '-Dorg.gradle.jvmargs=-Xmx6144m -Dfile.encoding=UTF-8' -Pkotlin.daemon.jvmargs=-Xmx2048m :app:testDebugUnitTest :app:assembleDebugAndroidTest
 
       - name: Verify APKs
         env:

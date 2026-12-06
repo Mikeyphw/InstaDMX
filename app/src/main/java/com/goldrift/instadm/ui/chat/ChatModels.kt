@@ -49,6 +49,8 @@ data class Conversation(
     val isGroup: Boolean = false,
     /** Other members, excluding the viewer; used for the group avatar collage. */
     val participants: List<ConversationParticipant> = emptyList(),
+    /** Participant FBID to read watermark, used for the group seen avatars. */
+    val seenWatermarks: Map<Long, Long> = emptyMap(),
     /** True when the logged-in account has admin permissions in this group. */
     val viewerIsAdmin: Boolean = false,
     val messagesLoaded: Boolean = false,
@@ -93,6 +95,37 @@ fun Conversation.canManageMembership(): Boolean =
  * admin permissions for removals and requires the target's IG user ID.
  */
 fun canRemoveMember(
+    isGroup: Boolean,
+    viewerIsAdmin: Boolean,
+    target: ConversationParticipant,
+): Boolean = isGroup && viewerIsAdmin && target.igId.isNotBlank()
+
+/** Instagram creates a group only with at least two other accounts. */
+internal const val GROUP_MIN_RECIPIENTS = 2
+
+/** Instagram's cap on accounts picked while creating a group. */
+internal const val GROUP_MAX_RECIPIENTS = 250
+
+/** True when a group creation pick has enough recipients and stays under Instagram's cap. */
+fun isGroupRecipientCountValid(count: Int): Boolean =
+    count in GROUP_MIN_RECIPIENTS..GROUP_MAX_RECIPIENTS
+
+/**
+ * True when the caller asked for a group name but Instagram did not store it.
+ * [titleApplied] is null when the response omits the field, which is not a failure.
+ */
+fun groupTitleWasRejected(
+    requestedTitle: String,
+    titleApplied: Boolean?,
+    titleError: String,
+): Boolean = requestedTitle.isNotBlank() &&
+    (titleError.isNotBlank() || titleApplied == false)
+
+/**
+ * True when the viewer can promote or demote [target] in a group. Instagram
+ * enforces admin permissions and needs the target's IG user ID.
+ */
+fun canChangeAdminRole(
     isGroup: Boolean,
     viewerIsAdmin: Boolean,
     target: ConversationParticipant,
@@ -153,6 +186,50 @@ fun Conversation.withAddedParticipants(
         contact
     }
     return copy(contact = nextContact, participants = merged.values.toList())
+}
+
+/** Admin IG user IDs for a group, including the viewer when they are an admin. */
+fun Conversation.adminIgIds(viewerIgId: String): List<String> {
+    val ids = LinkedHashSet<String>()
+    for (participant in participants) {
+        if (participant.isAdmin && participant.igId.isNotBlank()) ids += participant.igId
+    }
+    val viewer = viewerIgId.trim()
+    if (viewerIsAdmin && viewer.isNotEmpty()) ids += viewer
+    return ids.toList()
+}
+
+/**
+ * Outcome of a group creation request. A non-blank [threadId] means the group
+ * exists; [error] then describes a problem such as a rejected title. With no
+ * thread ID, [error] is the failure that stopped creation.
+ */
+data class GroupCreationResult(
+    val threadId: String = "",
+    val error: String = "",
+)
+
+/** Returns a copy of this conversation renamed to [title]. */
+fun Conversation.withTitle(title: String): Conversation {
+    val trimmed = title.trim()
+    if (trimmed.isEmpty() || trimmed == contact.name) return this
+    return copy(contact = contact.copy(name = trimmed, initials = initialsOf(trimmed)))
+}
+
+/** Returns a copy of this conversation with one participant's admin flag changed. */
+fun Conversation.withParticipantAdmin(igId: String, isAdmin: Boolean): Conversation {
+    val trimmed = igId.trim()
+    if (trimmed.isEmpty()) return this
+    var changed = false
+    val updated = participants.map { participant ->
+        if (participant.igId == trimmed && participant.isAdmin != isAdmin) {
+            changed = true
+            participant.copy(isAdmin = isAdmin)
+        } else {
+            participant
+        }
+    }
+    return if (changed) copy(participants = updated) else this
 }
 
 /** A message pinned in a DM, shown in the pinned messages sheet. */

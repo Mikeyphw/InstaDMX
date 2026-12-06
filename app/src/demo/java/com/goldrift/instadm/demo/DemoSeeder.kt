@@ -17,9 +17,17 @@ internal class DemoSeeder(private val chatStore: ChatStore) {
     /** Threads the demo created on demand for a search result, by thread ID. */
     private val created = mutableMapOf<String, DemoPerson>()
 
+    /** Groups the demo created on demand, with the members picked for each. */
+    private val createdGroups = mutableMapOf<String, JSONObject>()
+    private val createdGroupMembers = mutableMapOf<String, List<DemoPerson>>()
+    private var groupCounter = 0
+
     suspend fun reset() {
         mutex.withLock {
             created.clear()
+            createdGroups.clear()
+            createdGroupMembers.clear()
+            groupCounter = 0
             chatStore.clear()
             seedLocked()
         }
@@ -47,7 +55,8 @@ internal class DemoSeeder(private val chatStore: ChatStore) {
 
     suspend fun thread(threadId: String): JSONObject {
         ensureSeeded()
-        return checkNotNull(seed).metaThreads[threadId]
+        return createdGroups[threadId]
+            ?: checkNotNull(seed).metaThreads[threadId]
             ?: throw IllegalArgumentException("unknown demo thread $threadId")
     }
 
@@ -58,13 +67,17 @@ internal class DemoSeeder(private val chatStore: ChatStore) {
 
     suspend fun replyPerson(threadId: String): DemoPerson? {
         ensureSeeded()
-        return created[threadId] ?: checkNotNull(seed).replies[threadId]
+        return created[threadId]
+            ?: createdGroupMembers[threadId]?.firstOrNull()
+            ?: checkNotNull(seed).replies[threadId]
     }
 
     /** Other members of a thread, in participant order. */
     suspend fun otherPeople(threadId: String): List<DemoPerson> {
         ensureSeeded()
-        return created[threadId]?.let { listOf(it) } ?: checkNotNull(seed).others[threadId].orEmpty()
+        return created[threadId]?.let { listOf(it) }
+            ?: createdGroupMembers[threadId]
+            ?: checkNotNull(seed).others[threadId].orEmpty()
     }
 
     /** Demo accounts matching [query], for the offline search screen. */
@@ -115,6 +128,103 @@ internal class DemoSeeder(private val chatStore: ChatStore) {
         return threadId
     }
 
+    /** Creates an offline group and lists it in the demo mailbox. */
+    suspend fun createGroup(title: String, people: List<DemoPerson>): String {
+        ensureSeeded()
+        val threadId = "demo_group_${++groupCounter}"
+        val group = DemoData.newGroup(threadId, title, people)
+        createdGroups[threadId] = group
+        createdGroupMembers[threadId] = people.filterNot { it.isViewer }
+        mutex.withLock {
+            val current = seed ?: return threadId
+            val threads = current.mailbox.optJSONArray("threads") ?: org.json.JSONArray().also {
+                current.mailbox.put("threads", it)
+            }
+            threads.put(group.getJSONObject("thread"))
+        }
+        return threadId
+    }
+
+    /** Applies a name change to the demo snapshots that later refreshes read. */
+    suspend fun renameGroup(threadId: String, title: String) {
+        if (threadId.isBlank() || title.isBlank()) return
+        ensureSeeded()
+        mutex.withLock {
+            val current = seed ?: return@withLock
+            updateThreadField(current.metaThreads[threadId]?.optJSONObject("thread"), "title", title)
+            updateThreadField(findMailboxThread(current.mailbox, threadId), "title", title)
+            updateThreadField(createdGroups[threadId]?.optJSONObject("thread"), "title", title)
+        }
+    }
+
+    /** Applies a group photo change; a blank URL removes it. */
+    suspend fun setGroupAvatar(threadId: String, avatarUrl: String) {
+        if (threadId.isBlank()) return
+        ensureSeeded()
+        mutex.withLock {
+            val current = seed ?: return@withLock
+            updateThreadField(
+                current.metaThreads[threadId]?.optJSONObject("thread"),
+                "avatar_url",
+                avatarUrl,
+            )
+            updateThreadField(findMailboxThread(current.mailbox, threadId), "avatar_url", avatarUrl)
+            updateThreadField(createdGroups[threadId]?.optJSONObject("thread"), "avatar_url", avatarUrl)
+        }
+    }
+
+    /** Adds admins and returns the resulting list. */
+    suspend fun addAdmins(threadId: String, userIgIds: List<String>): List<String> {
+        ensureSeeded()
+        return mutex.withLock {
+            val current = seed ?: return@withLock emptyList()
+            val next = (adminIdsFor(current, threadId) + userIgIds)
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .distinct()
+            applyAdmins(current, threadId, next)
+            next
+        }
+    }
+
+    /** Removes admins and returns the resulting list. */
+    suspend fun removeAdmins(threadId: String, userIgIds: List<String>): List<String> {
+        ensureSeeded()
+        val removed = userIgIds.map { it.trim() }.toSet()
+        return mutex.withLock {
+            val current = seed ?: return@withLock emptyList()
+            val next = adminIdsFor(current, threadId).filterNot { it in removed }
+            applyAdmins(current, threadId, next)
+            next
+        }
+    }
+
+    private fun adminIdsFor(current: DemoSeed, threadId: String): List<String> {
+        // ChatStore reads admin fields from the response root, next to `thread`.
+        val root = current.metaThreads[threadId] ?: createdGroups[threadId] ?: return emptyList()
+        val array = root.optJSONArray("admin_user_ids") ?: return emptyList()
+        return buildList {
+            for (index in 0 until array.length()) {
+                val id = array.optString(index).trim()
+                if (id.isNotEmpty()) add(id)
+            }
+        }
+    }
+
+    private fun applyAdmins(current: DemoSeed, threadId: String, adminIds: List<String>) {
+        val viewerIsAdmin = DemoData.viewerFbid.toString() in adminIds
+        val array = org.json.JSONArray().apply { adminIds.forEach(::put) }
+        val targets = listOf(
+            current.metaThreads[threadId],
+            createdGroups[threadId],
+        )
+        for (target in targets) {
+            if (target == null) continue
+            target.put("admin_user_ids", array)
+            target.put("viewer_is_admin", viewerIsAdmin)
+        }
+    }
+
     /** Updates in-memory demo snapshots after adding members so later refreshes keep them. */
     suspend fun addMembers(threadId: String, added: List<DemoPerson>) {
         if (added.isEmpty()) return
@@ -123,6 +233,7 @@ internal class DemoSeeder(private val chatStore: ChatStore) {
             val current = seed ?: return@withLock
             updateParticipantsInThreadJson(current.metaThreads[threadId]?.optJSONObject("thread"), add = added)
             updateParticipantsInThreadJson(findMailboxThread(current.mailbox, threadId), add = added)
+            updateParticipantsInThreadJson(createdGroups[threadId]?.optJSONObject("thread"), add = added)
         }
     }
 
@@ -132,10 +243,23 @@ internal class DemoSeeder(private val chatStore: ChatStore) {
         ensureSeeded()
         mutex.withLock {
             val current = seed ?: return@withLock
-            val meta = current.metaThreads[threadId]
-            updateParticipantsInThreadJson(meta?.optJSONObject("thread"), removeIgId = userIgId)
-            removeFromJsonArray(meta?.optJSONArray("admin_user_ids"), userIgId)
-            updateParticipantsInThreadJson(findMailboxThread(current.mailbox, threadId), removeIgId = userIgId)
+            updateParticipantsInThreadJson(
+                current.metaThreads[threadId]?.optJSONObject("thread"),
+                removeIgId = userIgId,
+            )
+            updateParticipantsInThreadJson(
+                findMailboxThread(current.mailbox, threadId),
+                removeIgId = userIgId,
+            )
+            updateParticipantsInThreadJson(
+                createdGroups[threadId]?.optJSONObject("thread"),
+                removeIgId = userIgId,
+            )
+            applyAdmins(
+                current,
+                threadId,
+                adminIdsFor(current, threadId).filterNot { it == userIgId },
+            )
         }
     }
 
@@ -143,6 +267,8 @@ internal class DemoSeeder(private val chatStore: ChatStore) {
     suspend fun leaveGroup(threadId: String) {
         if (threadId.isBlank()) return
         ensureSeeded()
+        createdGroups.remove(threadId)
+        createdGroupMembers.remove(threadId)
         mutex.withLock {
             val current = seed ?: return@withLock
             val threads = current.mailbox.optJSONArray("threads") ?: return@withLock
@@ -153,6 +279,10 @@ internal class DemoSeeder(private val chatStore: ChatStore) {
             }
             current.mailbox.put("threads", kept)
         }
+    }
+
+    private fun updateThreadField(threadJson: JSONObject?, field: String, value: String) {
+        threadJson?.put(field, value)
     }
 
     private fun findMailboxThread(mailbox: JSONObject, threadId: String): JSONObject? {
@@ -195,13 +325,6 @@ internal class DemoSeeder(private val chatStore: ChatStore) {
             }
         }
         threadJson.put("participants", updated)
-    }
-
-    private fun removeFromJsonArray(array: org.json.JSONArray?, value: String) {
-        if (array == null || value.isBlank()) return
-        for (index in array.length() - 1 downTo 0) {
-            if (array.optString(index) == value) array.remove(index)
-        }
     }
 
     private suspend fun seedLocked() {

@@ -6,6 +6,7 @@ import io.github.mikeyphw.instadmx.integration.ForkPreferenceCodec
 import io.github.mikeyphw.instadmx.integration.ForkSettingsPort
 import io.github.mikeyphw.instadmx.integration.ForkSettingsSnapshot
 import io.github.mikeyphw.instadmx.settings.ForkPreferences
+import io.github.mikeyphw.instadmx.sync.AdaptiveSyncSettings
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.compose.runtime.Stable
@@ -66,7 +67,14 @@ class SettingsStore(
         update { it.copy(showNotificationPreviews = value) }
 
     fun setBackgroundSyncMode(value: BackgroundSyncMode) =
-        update { it.copy(backgroundSyncMode = value) }
+        update { it.copy(backgroundSyncMode = value, adaptiveSync = it.adaptiveSync.copy(enabled = false)) }
+
+    fun setAdaptiveSyncSettings(value: AdaptiveSyncSettings) = update {
+        it.copy(
+            backgroundSyncMode = if (value.enabled) BackgroundSyncMode.Periodic else it.backgroundSyncMode,
+            adaptiveSync = value,
+        )
+    }
 
     fun setVoiceBackgroundPlayback(value: Boolean) =
         update { it.copy(voiceBackgroundPlayback = value) }
@@ -144,6 +152,7 @@ class SettingsStore(
                     defaults.voiceBackgroundPlayback,
                 ),
                 mediaCacheLimit = fork.cacheLimit,
+                adaptiveSync = ForkPreferences.loadAdaptiveSync(prefs),
                 autoCheckUpdates = prefs.booleanOr(
                     KEY_AUTO_CHECK_UPDATES,
                     defaults.autoCheckUpdates,
@@ -160,6 +169,7 @@ class SettingsStore(
         private fun save(prefs: SharedPreferences, settings: AppSettings, revision: Long) {
             prefs.edit {
                 ForkPreferences.save(this, settings.forkSettingsSnapshot(revision))
+                ForkPreferences.saveAdaptiveSync(this, settings.adaptiveSync)
                 putString(KEY_THEME_MODE, settings.themeMode.storedValue)
                 putBoolean(KEY_DYNAMIC_COLOR, settings.dynamicColor)
                 putString(KEY_DOUBLE_TAP_EMOJI, settings.doubleTapEmoji)

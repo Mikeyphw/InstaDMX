@@ -20,8 +20,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import io.github.mikeyphw.instadmx.appearance.appearanceAttachmentCorner
-import io.github.mikeyphw.instadmx.appearance.LocalChatAppearance
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Place
@@ -56,6 +54,8 @@ import com.goldrift.instadm.R
 import com.goldrift.instadm.data.LiveLocation
 import com.goldrift.instadm.data.MessageMedia
 import com.goldrift.instadm.data.parseLiveLocation
+import io.github.mikeyphw.instadmx.appearance.LocalChatAppearance
+import io.github.mikeyphw.instadmx.appearance.appearanceAttachmentCorner
 import java.net.URI
 import kotlin.math.roundToInt
 
@@ -119,6 +119,8 @@ fun ShareCard(
     media: MessageMedia,
     onOpenReel: () -> Unit,
     onLongClick: (() -> Unit)? = null,
+    fillWidth: Boolean = false,
+    shape: Shape = RoundedCornerShape(appearanceAttachmentCorner(LocalChatAppearance.current.bubbleRadius).dp),
     modifier: Modifier = Modifier,
 ) {
     val shareUrl = media.shareUrl
@@ -144,21 +146,22 @@ fun ShareCard(
     }
 
     Column(
-        modifier = modifier.then(
-            // A reel cover is portrait, so a fixed width keeps the link
-            // line from widening the card past the cover.
-            if (media.isReel) {
-                Modifier.width(180.dp)
-            } else {
-                Modifier.widthIn(min = 180.dp, max = 260.dp)
-            },
-        ),
+        modifier = modifier
+            .then(
+                when {
+                    // A reel cover is portrait, so a fixed width keeps the link
+                    // line from widening the card past the cover.
+                    media.isReel -> Modifier.width(ReelCoverWidth)
+                    fillWidth -> Modifier.fillMaxWidth()
+                    else -> Modifier.widthIn(min = 180.dp, max = 260.dp)
+                },
+            )
+            .clip(shape),
     ) {
         if (hasPreview) {
             if (media.isReel) {
                 ReelCover(
                     media = media,
-                    hasLink = hasLink,
                     longClickLabel = longClickLabel,
                     onLongClick = onLongClick,
                     onOpen = onOpenReel,
@@ -166,7 +169,6 @@ fun ShareCard(
             } else {
                 LinkPreview(
                     media = media,
-                    hasLink = hasLink,
                     longClickLabel = longClickLabel,
                     onLongClick = onLongClick,
                     onOpen = openLink,
@@ -178,7 +180,6 @@ fun ShareCard(
             LinkTargetRow(
                 url = shareUrl,
                 openable = openable,
-                hasPreview = hasPreview,
                 longClickLabel = longClickLabel,
                 onLongClick = onLongClick,
                 onOpen = openLink,
@@ -198,6 +199,8 @@ fun LocationCard(
     senderName: String,
     fromViewer: Boolean = false,
     onLongClick: (() -> Unit)? = null,
+    fillWidth: Boolean = false,
+    shape: Shape = RoundedCornerShape(appearanceAttachmentCorner(LocalChatAppearance.current.bubbleRadius).dp),
     modifier: Modifier = Modifier,
 ) {
     val location = parseLiveLocation(media.url.ifBlank { media.targetUrl }) ?: return
@@ -214,9 +217,15 @@ fun LocationCard(
 
     Column(
         modifier = modifier
-            .widthIn(min = 180.dp, max = 260.dp)
+            .then(
+                if (fillWidth) {
+                    Modifier.fillMaxWidth()
+                } else {
+                    Modifier.widthIn(min = 180.dp, max = 260.dp)
+                },
+            )
             // Rounding all corners matches a preview without a link strip.
-            .clip(shareShape(hasLink = false))
+            .clip(shape)
             .background(MaterialTheme.colorScheme.surfaceContainerHighest)
             .combinedClickable(
                 onClickLabel = stringResource(R.string.chat_location_open),
@@ -279,12 +288,20 @@ fun LocationEndedCard(
     senderName: String,
     fromViewer: Boolean = false,
     onLongClick: (() -> Unit)? = null,
+    fillWidth: Boolean = false,
+    shape: Shape = RoundedCornerShape(appearanceAttachmentCorner(LocalChatAppearance.current.bubbleRadius).dp),
     modifier: Modifier = Modifier,
 ) {
     Column(
         modifier = modifier
-            .widthIn(min = 180.dp, max = 260.dp)
-            .clip(shareShape(hasLink = false))
+            .then(
+                if (fillWidth) {
+                    Modifier.fillMaxWidth()
+                } else {
+                    Modifier.widthIn(min = 180.dp, max = 260.dp)
+                },
+            )
+            .clip(shape)
             .background(MaterialTheme.colorScheme.surfaceContainerHighest)
             .combinedClickable(
                 onLongClickLabel = stringResource(R.string.chat_message_actions),
@@ -358,7 +375,6 @@ private fun Modifier.clampedAspectRatio(ratio: Float, maxHeight: Dp): Modifier =
 @Composable
 private fun LinkPreview(
     media: MessageMedia,
-    hasLink: Boolean,
     longClickLabel: String,
     onLongClick: (() -> Unit)?,
     onOpen: () -> Unit,
@@ -369,7 +385,6 @@ private fun LinkPreview(
         modifier = Modifier
             .fillMaxWidth()
             .clampedAspectRatio(media.aspectRatio, MaxPreviewHeight)
-            .clip(shareShape(hasLink))
             .background(MaterialTheme.colorScheme.surfaceContainerHighest)
             .combinedClickable(
                 onClickLabel = stringResource(R.string.chat_link_open),
@@ -386,7 +401,6 @@ private fun LinkPreview(
 @Composable
 private fun ReelCover(
     media: MessageMedia,
-    hasLink: Boolean,
     longClickLabel: String,
     onLongClick: (() -> Unit)?,
     onOpen: () -> Unit,
@@ -396,7 +410,6 @@ private fun ReelCover(
             .fillMaxWidth()
             .heightIn(max = 320.dp)
             .aspectRatio(media.aspectRatio)
-            .clip(shareShape(hasLink))
             .background(MaterialTheme.colorScheme.surfaceContainerHighest)
             .combinedClickable(
                 onLongClickLabel = longClickLabel,
@@ -468,7 +481,6 @@ private fun SharePreviewImage(media: MessageMedia) {
 private fun LinkTargetRow(
     url: String,
     openable: Boolean,
-    hasPreview: Boolean,
     longClickLabel: String,
     onLongClick: (() -> Unit)?,
     onOpen: () -> Unit,
@@ -480,7 +492,6 @@ private fun LinkTargetRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(linkShape(hasPreview))
             .background(contentColor.copy(alpha = 0.14f))
             .combinedClickable(
                 onClickLabel = if (openable) stringResource(R.string.chat_link_open) else null,
@@ -508,29 +519,12 @@ private fun LinkTargetRow(
 }
 
 /**
- * Concentric with the bubble: its corner radius minus the attachment inset, so
- * the preview and link strip sit inside the bubble without a clashing curve.
+ * Default solo-bubble corner for a share card. The chat passes the per-corner
+ * attachment shape so clustered bubbles stay concentric too.
  */
-@Composable
-private fun shareCorner(): Dp = appearanceAttachmentCorner(LocalChatAppearance.current.bubbleRadius).dp
 
 /** Tallest inline preview; portrait covers are clamped to this for links. */
 private val MaxPreviewHeight = 200.dp
 
-/** Rounds only the top of a preview that has a link strip beneath it. */
-@Composable
-private fun shareShape(hasLink: Boolean): Shape =
-    if (hasLink) {
-        RoundedCornerShape(topStart = shareCorner(), topEnd = shareCorner())
-    } else {
-        RoundedCornerShape(shareCorner())
-    }
-
-/** Rounds only the bottom of a link strip that sits under a preview. */
-@Composable
-private fun linkShape(hasPreview: Boolean): Shape =
-    if (hasPreview) {
-        RoundedCornerShape(bottomStart = shareCorner(), bottomEnd = shareCorner())
-    } else {
-        RoundedCornerShape(shareCorner())
-    }
+/** Fixed width of a reel cover, which keeps its portrait aspect. */
+internal val ReelCoverWidth = 180.dp

@@ -29,7 +29,8 @@ class DemoTwoPaneScreenshotTest {
         session.capture("01-two-pane-empty-light")
 
         session.tap("Maya Chen")
-        session.awaitText("8pm?")
+        session.awaitText("🔥🔥🔥")
+        session.scrollTranscriptToMessage("demo_maya_9")
         session.awaitText("Maya pinned a message.")
         session.capture("02-two-pane-chat-light")
     }

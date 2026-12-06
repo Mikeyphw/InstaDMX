@@ -9,11 +9,17 @@ import com.goldrift.instadm.data.parseAdminUserIds
 import com.goldrift.instadm.ui.chat.Conversation
 import com.goldrift.instadm.ui.chat.ConversationParticipant
 import com.goldrift.instadm.ui.chat.Contact
+import com.goldrift.instadm.ui.chat.adminIgIds
+import com.goldrift.instadm.ui.chat.canChangeAdminRole
 import com.goldrift.instadm.ui.chat.canManageMembership
 import com.goldrift.instadm.ui.chat.canRemoveMember
+import com.goldrift.instadm.ui.chat.groupTitleWasRejected
 import com.goldrift.instadm.ui.chat.isAlreadyGroupMember
+import com.goldrift.instadm.ui.chat.isGroupRecipientCountValid
 import com.goldrift.instadm.ui.chat.toConversation
 import com.goldrift.instadm.ui.chat.withAddedParticipants
+import com.goldrift.instadm.ui.chat.withParticipantAdmin
+import com.goldrift.instadm.ui.chat.withTitle
 import com.goldrift.instadm.ui.chat.withoutParticipant
 import com.goldrift.instadm.ui.search.SearchUser
 import org.junit.Assert.assertEquals
@@ -226,5 +232,124 @@ class GroupMembershipTest {
         val afterAdd = afterRemove.withAddedParticipants(listOf(jo), title = "Design + Jo")
         assertEquals(listOf(maya, jo), afterAdd.participants)
         assertEquals("Design + Jo", afterAdd.contact.name)
+    }
+
+    @Test
+    fun groupCreationNeedsTwoToTwoHundredFiftyRecipients() {
+        assertFalse(isGroupRecipientCountValid(0))
+        assertFalse(isGroupRecipientCountValid(1))
+        assertTrue(isGroupRecipientCountValid(2))
+        assertTrue(isGroupRecipientCountValid(250))
+        assertFalse(isGroupRecipientCountValid(251))
+    }
+
+    @Test
+    fun onlyAnAdminViewerOfAGroupCanChangeAnotherMembersRole() {
+        val member = ConversationParticipant(
+            fbid = 201L,
+            name = "Maya",
+            initials = "M",
+            igId = "ig-maya",
+        )
+        val admin = member.copy(isAdmin = true)
+        val noIgId = member.copy(igId = "")
+
+        assertTrue(canChangeAdminRole(isGroup = true, viewerIsAdmin = true, target = member))
+        assertTrue(canChangeAdminRole(isGroup = true, viewerIsAdmin = true, target = admin))
+        assertFalse(canChangeAdminRole(isGroup = true, viewerIsAdmin = false, target = member))
+        assertFalse(canChangeAdminRole(isGroup = false, viewerIsAdmin = true, target = member))
+        assertFalse(canChangeAdminRole(isGroup = true, viewerIsAdmin = true, target = noIgId))
+    }
+
+    @Test
+    fun conversationHelpersApplyRenamesAndAdminRoleChangesImmediately() {
+        val maya = ConversationParticipant(
+            fbid = 201L,
+            name = "Maya",
+            initials = "M",
+            igId = "ig-maya",
+        )
+        val group = Conversation(
+            id = "g1",
+            contact = Contact("g1", "Design crew", "DC"),
+            isGroup = true,
+            participants = listOf(maya),
+            viewerIsAdmin = true,
+        )
+
+        val renamed = group.withTitle("Design guild")
+        assertEquals("Design guild", renamed.contact.name)
+        assertEquals("DG", renamed.contact.initials)
+
+        val promoted = renamed.withParticipantAdmin("ig-maya", isAdmin = true)
+        assertTrue(promoted.participants.single().isAdmin)
+        assertEquals(listOf("ig-maya", "ig-viewer"), promoted.adminIgIds("ig-viewer"))
+        val demoted = promoted.withParticipantAdmin("ig-maya", isAdmin = false)
+        assertFalse(demoted.participants.single().isAdmin)
+        assertEquals(listOf("ig-viewer"), demoted.adminIgIds("ig-viewer"))
+    }
+
+    @Test
+    fun groupTitleFailureIsOnlyReportedWhenInstagramRejectedARequestedName() {
+        assertTrue(groupTitleWasRejected("Design crew", titleApplied = false, titleError = ""))
+        assertTrue(
+            groupTitleWasRejected(
+                "Design crew",
+                titleApplied = true,
+                titleError = "Title not allowed",
+            ),
+        )
+        assertFalse(groupTitleWasRejected("Design crew", titleApplied = true, titleError = ""))
+        assertFalse(groupTitleWasRejected("", titleApplied = false, titleError = ""))
+        assertFalse(groupTitleWasRejected("Design crew", titleApplied = null, titleError = ""))
+    }
+
+    @Test
+    fun realtimeEventParsesThreadNameAndImageChanges() {
+        val renamed = RealtimeEvent.fromJson(
+            """
+            {
+              "type": "thread.name",
+              "thread_id": "7001",
+              "seq_id": 103,
+              "raw_type": "SlideUQPPThreadName",
+              "timestamp_ms": 1700000003000,
+              "thread_title": "Design crew"
+            }
+            """.trimIndent(),
+        )
+        assertNotNull(renamed)
+        assertEquals("thread.name", renamed!!.type)
+        assertEquals("7001", renamed.threadId)
+        assertEquals("Design crew", renamed.threadTitle)
+
+        val image = RealtimeEvent.fromJson(
+            """
+            {
+              "type": "thread.image",
+              "thread_id": "7001",
+              "seq_id": 104,
+              "raw_type": "SlideUQPPThreadImage",
+              "timestamp_ms": 1700000003000,
+              "thread_image_url": "https://cdn.example.invalid/group.jpg"
+            }
+            """.trimIndent(),
+        )
+        assertNotNull(image)
+        assertEquals("thread.image", image!!.type)
+        assertEquals("https://cdn.example.invalid/group.jpg", image.threadImageUrl)
+
+        val removed = RealtimeEvent.fromJson(
+            """
+            {
+              "type": "thread.image",
+              "thread_id": "7001",
+              "seq_id": 105,
+              "raw_type": "SlideUQPPThreadImage"
+            }
+            """.trimIndent(),
+        )
+        assertNotNull(removed)
+        assertEquals("", removed!!.threadImageUrl)
     }
 }

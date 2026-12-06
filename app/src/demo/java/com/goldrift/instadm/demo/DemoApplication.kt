@@ -50,4 +50,14 @@ class DemoApplication : InstaDmApplication() {
     suspend fun simulateIncoming(threadId: String, text: String) {
         (repository as DemoProtocol).simulateIncoming(threadId, text)
     }
+
+    /** Applies a group rename delivered by another admin, offline. */
+    suspend fun simulateThreadName(threadId: String, title: String) {
+        (repository as DemoProtocol).simulateThreadName(threadId, title)
+    }
+
+    /** Applies a group photo change delivered by another admin, offline. */
+    suspend fun simulateThreadImage(threadId: String, imageUrl: String) {
+        (repository as DemoProtocol).simulateThreadImage(threadId, imageUrl)
+    }
 }

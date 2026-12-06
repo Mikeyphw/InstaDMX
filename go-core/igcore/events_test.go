@@ -1,6 +1,8 @@
 package igcore
 
 import (
+	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -276,6 +278,87 @@ func TestHandleDeltaDegradedAIMessageSetsNeedsSync(t *testing.T) {
 	msg := (*events)[0].Message
 	if msg.Kind != "ai" || msg.Text != "Short preview" || !msg.NeedsSync {
 		t.Errorf("message = %+v, want kind=ai text=%q needs_sync=true", msg, "Short preview")
+	}
+}
+
+func TestHandleDeltaThreadNameAndImage(t *testing.T) {
+	client, events := newEventCapture()
+	ts := jsontime.UnixMilliString{Time: time.UnixMilli(1_700_000_003_000)}
+
+	client.handleEvent(&slidetypes.Delta{
+		TypeName:   "SlideUQPPThreadName",
+		ThreadIGID: "group-1",
+		UQSeqID:    103,
+		Data: &slidetypes.UpdateThreadNameEvent{
+			ThreadName: "Design crew",
+			Message: &slidetypes.Message{
+				MessageID:   "mid.name",
+				SenderFBID:  222,
+				ThreadFBID:  "group-1",
+				TimestampMS: ts,
+				Content: slidetypes.MessageContentWrapper{
+					TypeName: "SlideMessageAdminText",
+					Content:  &slidetypes.MessageContentText{TextBody: "Maya renamed the group."},
+				},
+			},
+		},
+	})
+
+	image := &slidetypes.UpdateThreadImageEvent{
+		Message: &slidetypes.Message{
+			MessageID:   "mid.image",
+			SenderFBID:  222,
+			ThreadFBID:  "group-1",
+			TimestampMS: ts,
+			Content: slidetypes.MessageContentWrapper{
+				TypeName: "SlideMessageAdminText",
+				Content:  &slidetypes.MessageContentText{TextBody: "Maya changed the group photo."},
+			},
+		},
+	}
+	image.ThreadImage.URI = "https://cdn.example.invalid/group.jpg"
+	client.handleEvent(&slidetypes.Delta{
+		TypeName:   "SlideUQPPThreadImage",
+		ThreadIGID: "group-1",
+		UQSeqID:    104,
+		Data:       image,
+	})
+
+	if len(*events) != 2 {
+		t.Fatalf("emitted %d events, want 2", len(*events))
+	}
+
+	name := (*events)[0]
+	if name.Type != "thread.name" || name.ThreadID != "group-1" || name.SeqID != 103 {
+		t.Errorf("name event = %+v", name)
+	}
+	if name.ThreadTitle != "Design crew" || name.Message == nil || name.Message.ID != "mid.name" {
+		t.Errorf("name payload = %+v", name)
+	}
+	if name.TimestampMS != 1_700_000_003_000 {
+		t.Errorf("name timestamp = %d", name.TimestampMS)
+	}
+
+	imageEvent := (*events)[1]
+	if imageEvent.Type != "thread.image" || imageEvent.ThreadID != "group-1" || imageEvent.SeqID != 104 {
+		t.Errorf("image event = %+v", imageEvent)
+	}
+	if imageEvent.ThreadImageURL != "https://cdn.example.invalid/group.jpg" {
+		t.Errorf("thread_image_url = %q", imageEvent.ThreadImageURL)
+	}
+	if imageEvent.Message == nil || imageEvent.Message.ID != "mid.image" {
+		t.Errorf("image message = %+v", imageEvent.Message)
+	}
+
+	raw, err := json.Marshal(imageEvent)
+	if err != nil {
+		t.Fatalf("marshal image event: %v", err)
+	}
+	if !strings.Contains(string(raw), `"thread_image_url":"https://cdn.example.invalid/group.jpg"`) {
+		t.Errorf("image event JSON = %s", raw)
+	}
+	if strings.Contains(string(raw), `"thread_image_url":""`) {
+		t.Errorf("empty image URL serialized: %s", raw)
 	}
 }
 

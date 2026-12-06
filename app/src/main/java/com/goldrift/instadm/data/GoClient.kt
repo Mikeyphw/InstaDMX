@@ -40,6 +40,10 @@ class GoClient(cookiesJson: String) : Closeable {
     fun searchUsers(query: String, timeoutSeconds: Int = 30): JSONObject =
         JSONObject(client.searchUsersJSON(query, timeoutSeconds))
 
+    /** Fetches an account profile by its Instagram profile ID. */
+    fun profile(igid: String, timeoutSeconds: Int = 90): JSONObject =
+        JSONObject(client.profileJSON(igid, timeoutSeconds))
+
     fun sendText(
         threadId: String,
         text: String,
@@ -182,6 +186,52 @@ class GoClient(cookiesJson: String) : Closeable {
         threadId: String,
         timeoutSeconds: Int = 90,
     ): JSONObject = JSONObject(client.leaveGroupJSON(threadId, timeoutSeconds))
+
+    /** Creates a group with at least two recipients and an optional title. */
+    fun createGroup(
+        recipientFbids: List<String>,
+        title: String,
+        otid: String = "",
+        timeoutSeconds: Int = 90,
+    ): JSONObject {
+        val idsJson = org.json.JSONArray(recipientFbids).toString()
+        return JSONObject(client.createGroupJSON(idsJson, title, otid, timeoutSeconds))
+    }
+
+    fun editGroupTitle(
+        threadId: String,
+        title: String,
+        timeoutSeconds: Int = 90,
+    ): JSONObject = JSONObject(client.editGroupTitleJSON(threadId, title, timeoutSeconds))
+
+    fun editGroupAvatar(
+        threadId: String,
+        avatar: ByteArray,
+        timeoutSeconds: Int = 120,
+    ): JSONObject = JSONObject(client.editGroupAvatarJSON(threadId, avatar, timeoutSeconds))
+
+    fun removeGroupAvatar(
+        threadId: String,
+        timeoutSeconds: Int = 90,
+    ): JSONObject = JSONObject(client.removeGroupAvatarJSON(threadId, timeoutSeconds))
+
+    fun addAdmins(
+        threadId: String,
+        userIgIds: List<String>,
+        timeoutSeconds: Int = 90,
+    ): JSONObject {
+        val idsJson = org.json.JSONArray(userIgIds).toString()
+        return JSONObject(client.addAdminsJSON(threadId, idsJson, timeoutSeconds))
+    }
+
+    fun removeAdmins(
+        threadId: String,
+        userIgIds: List<String>,
+        timeoutSeconds: Int = 90,
+    ): JSONObject {
+        val idsJson = org.json.JSONArray(userIgIds).toString()
+        return JSONObject(client.removeAdminsJSON(threadId, idsJson, timeoutSeconds))
+    }
 
     /**
      * Signals typing in [threadId]. Instagram drops the state after a few

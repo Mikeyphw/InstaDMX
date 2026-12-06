@@ -5,6 +5,7 @@ import com.goldrift.instadm.data.completedMediaMessage
 import com.goldrift.instadm.data.db.AttachmentEntity
 import com.goldrift.instadm.data.db.MessageEntity
 import com.goldrift.instadm.data.db.MessageStatus
+import com.goldrift.instadm.data.ParsedReadReceipt
 import com.goldrift.instadm.data.parseReadReceipts
 import com.goldrift.instadm.data.parseThreadMessages
 import com.goldrift.instadm.data.planServerMessageUpsert
@@ -129,6 +130,35 @@ class ChatStoreBatchTest {
         )
         assertEquals(2500L, receipts.viewerWatermark)
         assertEquals(1800L, receipts.otherWatermark)
+    }
+
+    @Test
+    fun parseReadReceiptsKeepsEveryParticipantsWatermark() {
+        val receipts = parseReadReceipts(
+            JSONArray(
+                """
+                [
+                  { "participant_fbid": 900, "watermark_ms": 1000, "from_viewer": true },
+                  { "participant_fbid": 111, "watermark_ms": 2500 },
+                  { "participant_fbid": 222, "watermark_ms": 1800 },
+                  { "participant_fbid": 333, "watermark_ms": 0 },
+                  { "watermark_ms": 4000 }
+                ]
+                """.trimIndent(),
+            ),
+        )
+
+        assertEquals(1000L, receipts.viewerWatermark)
+        // The fbid-less receipt still counts towards the single seen flag.
+        assertEquals(4000L, receipts.otherWatermark)
+        assertEquals(
+            listOf(
+                ParsedReadReceipt(900, 1000, fromViewer = true),
+                ParsedReadReceipt(111, 2500),
+                ParsedReadReceipt(222, 1800),
+            ),
+            receipts.participants,
+        )
     }
 
     @Test

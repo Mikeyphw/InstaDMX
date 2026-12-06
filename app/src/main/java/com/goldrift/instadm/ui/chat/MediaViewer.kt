@@ -4,6 +4,7 @@ import io.github.mikeyphw.instadmx.media.openInstagramInbox
 import android.content.Context
 import android.net.Uri
 import androidx.annotation.StringRes
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -29,6 +30,7 @@ import androidx.compose.material.icons.rounded.BrokenImage
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material3.CircularWavyProgressIndicator
 import androidx.compose.material3.ContainedLoadingIndicator
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
@@ -36,6 +38,7 @@ import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.WavyProgressIndicatorDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -50,12 +53,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onVisibilityChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
@@ -88,6 +96,14 @@ import java.util.Locale
 typealias MediaLoader =
     suspend (threadId: String, messageId: String, media: MessageMedia) -> File
 
+/** Widest and tallest an inline visual renders; the height cap narrows portraits. */
+internal val MediaVisualMaxWidth = 260.dp
+internal val MediaVisualMaxHeight = 320.dp
+
+/** Width [aspectRatio] needs under both caps above. */
+internal fun naturalVisualWidth(aspectRatio: Float): Dp =
+    minOf(MediaVisualMaxWidth, MediaVisualMaxHeight * aspectRatio)
+
 /**
  * Inline bubble attachment. Images and videos use the signed CDN preview;
  * GIFs download and autoplay while their row is visible. Tapping any attachment
@@ -101,6 +117,8 @@ fun MediaThumbnail(
     loadMedia: MediaLoader?,
     onClick: () -> Unit,
     onLongClick: (() -> Unit)? = null,
+    processingProgress: Float? = null,
+    shape: Shape = MaterialTheme.shapes.medium,
     modifier: Modifier = Modifier,
 ) {
     if (media.isSticker) {
@@ -115,10 +133,10 @@ fun MediaThumbnail(
     val longClickLabel = stringResource(R.string.chat_message_actions)
     Box(
         modifier = modifier
-            .widthIn(max = 260.dp)
-            .heightIn(max = 320.dp)
+            .widthIn(max = MediaVisualMaxWidth)
+            .heightIn(max = MediaVisualMaxHeight)
             .aspectRatio(media.aspectRatio)
-            .clip(MaterialTheme.shapes.medium)
+            .clip(shape)
             .background(MaterialTheme.colorScheme.surfaceContainerHighest)
             .combinedClickable(
                 onLongClickLabel = longClickLabel,
@@ -150,11 +168,13 @@ fun MediaThumbnail(
                             ),
                         ),
                 )
-                MediaPlayBadge(
-                    contentDescription = stringResource(
-                        if (media.isReel) R.string.chat_reel_play else R.string.chat_video_play,
-                    ),
-                )
+                if (processingProgress == null) {
+                    MediaPlayBadge(
+                        contentDescription = stringResource(
+                            if (media.isReel) R.string.chat_reel_play else R.string.chat_video_play,
+                        ),
+                    )
+                }
                 if (media.isReel) {
                     MediaOverlayPill(
                         text = stringResource(R.string.chat_reel_badge),
@@ -171,6 +191,77 @@ fun MediaThumbnail(
                             .padding(8.dp),
                     )
                 }
+            }
+            if (processingProgress != null) {
+                MediaProcessingOverlay(
+                    progress = processingProgress,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun MediaProcessingOverlay(
+    progress: Float,
+    modifier: Modifier = Modifier,
+) {
+    val label = if (progress >= 0f) {
+        val percent = (progress * 100f).toInt().coerceIn(0, 100)
+        stringResource(R.string.chat_media_compressing_percent, percent)
+    } else {
+        stringResource(R.string.chat_media_compressing)
+    }
+    Box(
+        modifier = modifier.background(Color.Black.copy(alpha = 0.45f)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Surface(
+            shape = CircleShape,
+            color = Color.Black.copy(alpha = 0.72f),
+            contentColor = Color.White,
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (progress >= 0f) {
+                    val animatedProgress = animateFloatAsState(
+                        targetValue = progress.coerceIn(0f, 1f),
+                        animationSpec = WavyProgressIndicatorDefaults.ProgressAnimationSpec,
+                        label = "mediaCompressionProgress",
+                    )
+                    val density = LocalDensity.current
+                    val stroke = remember(density) {
+                        Stroke(
+                            width = with(density) { 2.5.dp.toPx() },
+                            cap = StrokeCap.Round,
+                        )
+                    }
+                    CircularWavyProgressIndicator(
+                        progress = { animatedProgress.value },
+                        modifier = Modifier.size(24.dp),
+                        color = Color.White,
+                        trackColor = Color.White.copy(alpha = 0.28f),
+                        stroke = stroke,
+                        trackStroke = stroke,
+                        gapSize = 2.dp,
+                        wavelength = 10.dp,
+                    )
+                } else {
+                    LoadingIndicator(
+                        modifier = Modifier.size(22.dp),
+                        color = Color.White,
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = Color.White,
+                )
             }
         }
     }
@@ -537,6 +628,8 @@ private fun MediaPlaceholder(isLoading: Boolean) {
 fun ViewOnceNotice(
     media: MessageMedia,
     onLongClick: (() -> Unit)? = null,
+    fillWidth: Boolean = false,
+    shape: Shape = MaterialTheme.shapes.medium,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -545,6 +638,8 @@ fun ViewOnceNotice(
         text = stringResource(viewOnceNoticeText(media)),
         onLongClick = onLongClick,
         onClick = { openInstagramInbox(context) },
+        fillWidth = fillWidth,
+        shape = shape,
         modifier = modifier,
     )
 }
@@ -558,12 +653,16 @@ fun ViewOnceNotice(
 fun UnavailableShareNotice(
     text: String,
     onLongClick: (() -> Unit)? = null,
+    fillWidth: Boolean = false,
+    shape: Shape = MaterialTheme.shapes.medium,
     modifier: Modifier = Modifier,
 ) {
     NoticeCard(
         icon = Icons.Rounded.VisibilityOff,
         text = text,
         onLongClick = onLongClick,
+        fillWidth = fillWidth,
+        shape = shape,
         modifier = modifier,
     )
 }
@@ -573,14 +672,22 @@ private fun NoticeCard(
     icon: ImageVector,
     text: String,
     onLongClick: (() -> Unit)? = null,
+    fillWidth: Boolean = false,
+    shape: Shape = MaterialTheme.shapes.medium,
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
 ) {
     val longClickLabel = stringResource(R.string.chat_message_actions)
     Row(
         modifier = modifier
-            .widthIn(max = 260.dp)
-            .clip(MaterialTheme.shapes.medium)
+            .then(
+                if (fillWidth) {
+                    Modifier.fillMaxWidth()
+                } else {
+                    Modifier.widthIn(max = 260.dp)
+                },
+            )
+            .clip(shape)
             .background(MaterialTheme.colorScheme.surfaceContainerHighest)
             .combinedClickable(
                 onLongClickLabel = longClickLabel,
@@ -625,12 +732,14 @@ internal fun viewOnceNoticeText(media: MessageMedia): Int {
 fun LocalMediaThumbnail(
     media: PendingMedia,
     onLongClick: (() -> Unit)? = null,
+    shape: Shape = MaterialTheme.shapes.medium,
     modifier: Modifier = Modifier,
 ) {
     when (media.kind) {
         "image", "video" -> LocalVisualThumbnail(
             media = media,
             onLongClick = onLongClick,
+            shape = shape,
             modifier = modifier,
         )
 
@@ -646,15 +755,16 @@ fun LocalMediaThumbnail(
 private fun LocalVisualThumbnail(
     media: PendingMedia,
     onLongClick: (() -> Unit)?,
+    shape: Shape = MaterialTheme.shapes.medium,
     modifier: Modifier = Modifier,
 ) {
     val longClickLabel = stringResource(R.string.chat_message_actions)
     Box(
         modifier = modifier
-            .widthIn(max = 260.dp)
-            .heightIn(max = 320.dp)
+            .widthIn(max = MediaVisualMaxWidth)
+            .heightIn(max = MediaVisualMaxHeight)
             .aspectRatio(media.aspectRatio)
-            .clip(MaterialTheme.shapes.medium)
+            .clip(shape)
             .background(MaterialTheme.colorScheme.surfaceContainerHighest)
             .combinedClickable(
                 onLongClickLabel = longClickLabel,

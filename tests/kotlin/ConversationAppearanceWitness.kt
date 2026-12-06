@@ -6,23 +6,18 @@ import io.github.mikeyphw.instadmx.appearance.MessageDensity
 import io.github.mikeyphw.instadmx.appearance.SwipeReplyDrag
 import io.github.mikeyphw.instadmx.appearance.appearanceAttachmentCorner
 import io.github.mikeyphw.instadmx.appearance.appearanceBubblePadding
-import io.github.mikeyphw.instadmx.appearance.appearanceQuoteCorner
 import com.goldrift.instadm.data.*
 
 fun main() {
     // Independent expected values preserve upstream padding and cover edit/attachment precedence.
-    check(appearanceBubblePadding(false, false) == BubblePadding(14, 9, 9, 9))
-    check(appearanceBubblePadding(false, true) == BubblePadding(14, 9, 14, 9))
+    check(appearanceBubblePadding(false, false) == BubblePadding(14, 9, 9, 4))
+    check(appearanceBubblePadding(false, true) == BubblePadding(14, 9, 14, 4))
     for (edited in listOf(false, true)) check(appearanceBubblePadding(true, edited) == BubblePadding(4, 4, 4, 4))
     for (radius in 0..32) {
         check(appearanceAttachmentCorner(radius) == if (radius < 4) 0 else radius - 4)
-        check(appearanceQuoteCorner(radius) == if (radius < 8) 0 else radius - 8)
     }
-    check(appearanceQuoteCorner(24) == 16)
     check(runCatching { appearanceAttachmentCorner(-1) }.isFailure)
     check(runCatching { appearanceAttachmentCorner(33) }.isFailure)
-    check(runCatching { appearanceQuoteCorner(-1) }.isFailure)
-    check(runCatching { appearanceQuoteCorner(33) }.isFailure)
     var cases = 0
     for (density in listOf(0.75f, 1f, 2f, 3f, 4f)) {
         val threshold = 56f * density
@@ -50,5 +45,5 @@ fun main() {
         val profile = AppearanceProfile(chat = ChatAppearance(wallpaper = wallpaper, density = density, swipeReply = swipe, doubleTapReaction = tap, bubbleRadius = 0, fontPercent = 150))
         check(AppearanceProfile.decode(profile.encode()) == profile)
     }
-    println("PASS: 4 padding routes, 66 nested radius cases, 4 invalid radii, $cases gesture threshold/direction/cancellation/disabled cases at 5 densities, 48 wallpaper/density/gesture profile round trips")
+    println("PASS: 4 padding routes, 33 attachment radius cases, 2 invalid radii; quote geometry covered by AttachmentShapeTest, $cases gesture threshold/direction/cancellation/disabled cases at 5 densities, 48 wallpaper/density/gesture profile round trips")
 }

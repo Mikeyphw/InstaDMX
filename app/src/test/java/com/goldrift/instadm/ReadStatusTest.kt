@@ -5,6 +5,7 @@ import com.goldrift.instadm.ui.chat.ADMIN_KIND
 import com.goldrift.instadm.ui.chat.ADMIN_RESTRICTED_KIND
 import com.goldrift.instadm.ui.chat.CALL_KIND
 import com.goldrift.instadm.ui.chat.ChatMessage
+import com.goldrift.instadm.ui.chat.ConversationParticipant
 import com.goldrift.instadm.ui.chat.MessageSender
 import com.goldrift.instadm.ui.chat.applyReadReceiptToMessages
 import com.goldrift.instadm.ui.chat.canMarkRead
@@ -13,6 +14,7 @@ import com.goldrift.instadm.ui.chat.readReceiptOwnerId
 import com.goldrift.instadm.ui.chat.readReceiptTarget
 import com.goldrift.instadm.ui.chat.publishesReadReceipt
 import com.goldrift.instadm.ui.chat.requestReadWatermark
+import com.goldrift.instadm.ui.chat.seenByParticipants
 import com.goldrift.instadm.ui.chat.shouldMarkReadOnView
 import com.goldrift.instadm.ui.chat.shouldPublishReadReceipt
 import com.goldrift.instadm.ui.chat.showsReadReceipt
@@ -59,6 +61,41 @@ class ReadStatusTest {
         assertTrue(updated[1].seen)
         assertFalse(updated[2].seen)
         assertFalse(updated[3].seen)
+    }
+
+    @Test
+    fun seenByListsOnlyMembersWhoseWatermarkCoversTheMessage() {
+        val maya = ConversationParticipant(fbid = 111, name = "Maya", initials = "M")
+        val dev = ConversationParticipant(fbid = 222, name = "Dev", initials = "D")
+        val sofia = ConversationParticipant(fbid = 333, name = "Sofia", initials = "S")
+        val outgoing = message("mid.out", MessageSender.Me, 2_000)
+        val watermarks = mapOf(111L to 2_500L, 222L to 1_000L, 333L to 0L)
+
+        assertEquals(
+            listOf(maya),
+            seenByParticipants(outgoing, listOf(maya, dev, sofia), watermarks),
+        )
+    }
+
+    @Test
+    fun seenByKeepsParticipantOrderAndIgnoresUndatedMessages() {
+        val maya = ConversationParticipant(fbid = 111, name = "Maya", initials = "M")
+        val dev = ConversationParticipant(fbid = 222, name = "Dev", initials = "D")
+        val watermarks = mapOf(111L to 3_000L, 222L to 4_000L)
+        val outgoing = message("mid.out", MessageSender.Me, 2_000)
+
+        assertEquals(
+            listOf(dev, maya),
+            seenByParticipants(outgoing, listOf(dev, maya), watermarks),
+        )
+        assertEquals(
+            emptyList<ConversationParticipant>(),
+            seenByParticipants(
+                message("mid.undated", MessageSender.Me, 0),
+                listOf(maya),
+                watermarks,
+            ),
+        )
     }
 
     @Test

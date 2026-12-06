@@ -11,6 +11,7 @@ import com.goldrift.instadm.data.db.InstaDmDatabase
 import com.goldrift.instadm.data.db.MessageEntity
 import com.goldrift.instadm.data.db.MessageStatus
 import com.goldrift.instadm.data.db.MessageWithMedia
+import com.goldrift.instadm.data.db.ReadReceiptEntity
 import com.goldrift.instadm.data.db.ParticipantEntity
 import com.goldrift.instadm.data.db.PinnedMessageEntity
 import com.goldrift.instadm.data.db.ReactionEntity
@@ -108,6 +109,7 @@ class ChatStore(
     private val threadDao = db.threads()
     private val messageDao = db.messages()
     private val pinnedMessageDao = db.pinnedMessages()
+    private val readReceiptDao = db.readReceipts()
     private val metaDao = db.appMeta()
 
     @Volatile
@@ -180,8 +182,18 @@ class ChatStore(
     fun observeThreadWindow(threadId: String, limit: Int): Flow<List<MessageWithMedia>> =
         messageDao.observeThreadWindowDesc(threadId, limit)
 
+    suspend fun searchMessages(matchQuery: String, limit: Int): List<MessageWithMedia> =
+        messageDao.searchMessages(matchQuery, limit)
+
+    suspend fun searchMessagesLike(needle: String, limit: Int): List<MessageWithMedia> =
+        messageDao.searchMessagesLike(needle, limit)
+
     fun observePinnedMessages(threadId: String): Flow<List<PinnedMessageEntity>> =
         pinnedMessageDao.observeThread(threadId)
+
+    /** Per-participant read watermarks, used for the group seen avatars. */
+    fun observeReadReceipts(threadId: String): Flow<List<ReadReceiptEntity>> =
+        readReceiptDao.observeThread(threadId)
 
     fun observeThreadMeta(threadId: String): Flow<ThreadWithParticipants?> =
         threadDao.observeThread(threadId)
@@ -485,6 +497,69 @@ class ChatStore(
                 viewerIsAdmin = viewerIg.isNotBlank() && viewerIg in cleaned,
                 now = now,
             )
+        }
+    }
+
+    /** Renames a group thread, for a local edit or a realtime `thread.name` delta. */
+    suspend fun updateTitle(threadId: String, title: String) {
+        val trimmed = title.trim()
+        if (threadId.isBlank() || trimmed.isEmpty()) return
+        val now = clock()
+        db.withTransaction {
+            if (threadDao.thread(threadId) == null) return@withTransaction
+            threadDao.updateTitle(threadId, trimmed, now)
+        }
+    }
+
+    /**
+     * Sets a group photo, for a local edit or a realtime `thread.image` delta.
+     * An empty URL removes the photo.
+     */
+    suspend fun updateAvatar(threadId: String, avatarUrl: String) {
+        if (threadId.isBlank()) return
+        val now = clock()
+        db.withTransaction {
+            if (threadDao.thread(threadId) == null) return@withTransaction
+            threadDao.updateAvatar(threadId, avatarUrl.trim(), now)
+        }
+    }
+
+    /**
+     * Inserts the group a create call just made, so the chat opens before the
+     * inbox page is fetched again. An existing row is left untouched.
+     */
+    suspend fun insertCreatedGroup(
+        threadId: String,
+        title: String,
+        participants: List<ParticipantEntity>,
+        adminUserIds: List<String>,
+        viewerIsAdmin: Boolean,
+        threadFbid: String = "",
+    ) {
+        if (threadId.isBlank()) return
+        val now = clock()
+        db.withTransaction {
+            if (threadDao.thread(threadId) != null) return@withTransaction
+            threadDao.upsert(
+                ThreadEntity(
+                    id = threadId,
+                    threadFbid = threadFbid,
+                    isGroup = true,
+                    subtype = "IG_GROUP",
+                    title = title.trim(),
+                    lastActivityMs = now,
+                    adminUserIds = encodeAdminUserIds(adminUserIds),
+                    viewerIsAdmin = viewerIsAdmin,
+                    updatedAt = now,
+                ),
+            )
+            val normalized = participants.mapNotNull { participant ->
+                val igId = participant.igUserId.trim()
+                if (igId.isEmpty()) null else participant.copy(threadId = threadId, igUserId = igId)
+            }
+            if (normalized.isNotEmpty()) {
+                threadDao.upsertParticipants(normalized)
+            }
         }
     }
 
@@ -1169,6 +1244,39 @@ class ChatStore(
         if (receipts.otherWatermark > 0) {
             messageDao.markSeen(threadId, receipts.otherWatermark)
         }
+        // Watermarks only advance. A thread-detail response is a snapshot taken
+        // when the request started, so it can arrive after a newer socket receipt.
+        for (receipt in receipts.participants) {
+            upsertReceiptIfNewer(threadId, receipt.participantFbid, receipt.watermarkMs)
+        }
+    }
+
+    /** Records a live read receipt from one group member without a full refetch. */
+    suspend fun markParticipantSeen(
+        threadId: String,
+        participantFbid: Long,
+        watermarkMs: Long,
+    ) {
+        if (threadId.isBlank() || watermarkMs <= 0) return
+        db.withTransaction {
+            // Receipts can arrive before a new conversation is stored or after its removal.
+            if (threadDao.thread(threadId) == null) return@withTransaction
+            upsertReceiptIfNewer(threadId, participantFbid, watermarkMs)
+            // A receipt without a participant FBID still proves the message was read.
+            markMessagesSeen(threadId, watermarkMs)
+        }
+    }
+
+    private suspend fun upsertReceiptIfNewer(
+        threadId: String,
+        participantFbid: Long,
+        watermarkMs: Long,
+    ) {
+        if (participantFbid <= 0 || watermarkMs <= 0) return
+        val existing = readReceiptDao.receipt(threadId, participantFbid)
+        if (existing == null || existing.watermarkMs < watermarkMs) {
+            readReceiptDao.upsert(ReadReceiptEntity(threadId, participantFbid, watermarkMs))
+        }
     }
 }
 
@@ -1207,9 +1315,17 @@ internal inline fun <T> chunkedForEach(
     }
 }
 
+internal data class ParsedReadReceipt(
+    val participantFbid: Long,
+    val watermarkMs: Long,
+    val fromViewer: Boolean = false,
+)
+
 internal data class ParsedReadReceipts(
     val viewerWatermark: Long = 0L,
     val otherWatermark: Long = 0L,
+    /** Every receipt with a participant FBID, so groups can show who read what. */
+    val participants: List<ParsedReadReceipt> = emptyList(),
 )
 
 private data class ParsedMailboxPayload(
@@ -1641,17 +1757,27 @@ internal fun parseReadReceipts(receipts: JSONArray?): ParsedReadReceipts {
     if (receipts == null) return ParsedReadReceipts()
     var viewerWatermark = 0L
     var otherWatermark = 0L
+    val participants = ArrayList<ParsedReadReceipt>(receipts.length())
     for (index in 0 until receipts.length()) {
         val receipt = receipts.optJSONObject(index) ?: continue
         val watermark = receipt.optLong("watermark_ms")
         if (watermark <= 0) continue
-        if (receipt.optBoolean("from_viewer")) {
+        val fromViewer = receipt.optBoolean("from_viewer")
+        if (fromViewer) {
             viewerWatermark = maxOf(viewerWatermark, watermark)
         } else {
             otherWatermark = maxOf(otherWatermark, watermark)
         }
+        val participantFbid = receipt.optLong("participant_fbid")
+        if (participantFbid > 0) {
+            participants += ParsedReadReceipt(participantFbid, watermark, fromViewer)
+        }
     }
-    return ParsedReadReceipts(viewerWatermark = viewerWatermark, otherWatermark = otherWatermark)
+    return ParsedReadReceipts(
+        viewerWatermark = viewerWatermark,
+        otherWatermark = otherWatermark,
+        participants = participants,
+    )
 }
 
 internal fun parseThreadMessages(messages: JSONArray?): List<ParsedServerMessage> {

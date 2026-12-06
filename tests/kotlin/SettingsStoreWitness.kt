@@ -3,6 +3,7 @@ import android.content.SharedPreferences
 import com.goldrift.instadm.data.*
 import io.github.mikeyphw.instadmx.appearance.*
 import io.github.mikeyphw.instadmx.integration.ForkSettingsPort
+import io.github.mikeyphw.instadmx.sync.AdaptiveSyncSettings
 
 private class Preferences : SharedPreferences {
     val values = mutableMapOf<String, Any?>()
@@ -48,7 +49,7 @@ fun main() {
     store.setBackgroundSyncMode(BackgroundSyncMode.Live)
     check(port.forkSnapshot.appearanceRevision == 7L)
     check(port.applyAppearanceDraft(draft) && !port.applyAppearanceDraft(draft))
-    check(prefs.writes.size == 3 && prefs.writes.all { it.size == 12 })
+    check(prefs.writes.size == 3 && prefs.writes.all { it.size == 15 })
     check(prefs.values["theme_mode"] == "light" && prefs.values["appearance_revision"] == 8L && prefs.values["media_cache_limit_mib"] == 1024)
     check(prefs.values["foreign_key"] == "keep")
     val reload = SettingsStore.create(context)
@@ -82,5 +83,20 @@ fun main() {
     appearanceReset.reset()
     check(SettingsStore.create(context).current == AppSettings() && prefs.values["appearance_revision"] == 10L)
     check(prefs.values["foreign_key"] == "keep" && prefs.writes.size == 5)
-    println("PASS: production SettingsStore/codec with controlled JVM preference fixture; five atomic editor writes, reload, stale drafts, reset and corruption isolation")
+    val adaptiveStore = SettingsStore.create(context)
+    check(!adaptiveStore.current.usesAdaptiveSync)
+    val revision = adaptiveStore.appearanceRevision
+    adaptiveStore.setAdaptiveSyncSettings(AdaptiveSyncSettings(true, 30, 10))
+    check(adaptiveStore.current.usesAdaptiveSync && adaptiveStore.current.backgroundSyncMode == BackgroundSyncMode.Periodic)
+    check(SettingsStore.create(context).current == adaptiveStore.current)
+    check(adaptiveStore.appearanceRevision == revision && prefs.writes.last().size == 15)
+    adaptiveStore.setBackgroundSyncMode(BackgroundSyncMode.Live)
+    check(!adaptiveStore.current.usesAdaptiveSync && adaptiveStore.current.adaptiveSync == AdaptiveSyncSettings(false, 30, 10))
+    adaptiveStore.setBackgroundSyncMode(BackgroundSyncMode.Periodic)
+    check(!adaptiveStore.current.usesAdaptiveSync)
+    prefs.values["instadmx_adaptive_sync_enabled"] = "corrupt"
+    prefs.values["instadmx_adaptive_sync_standby_minutes"] = -1
+    prefs.values["instadmx_adaptive_sync_quiet_minutes"] = "corrupt"
+    check(SettingsStore.create(context).current.adaptiveSync == AdaptiveSyncSettings())
+    println("PASS: production SettingsStore/codec with controlled JVM preference fixture; atomic editor writes, reload, stale drafts, reset, adaptive mode independence and corruption isolation")
 }

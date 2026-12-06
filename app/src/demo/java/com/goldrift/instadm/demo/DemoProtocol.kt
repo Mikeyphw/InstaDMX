@@ -96,11 +96,30 @@ internal class DemoProtocol(
                             .put("ig_id", person.fbid.toString())
                             .put("fbid", person.fbid)
                             .put("username", person.username)
-                            .put("name", person.name),
+                            .put("name", person.name)
+                            .put("avatar_url", profilePhotoUrl(person))
+                            .put("is_verified", person.verified),
                     )
                 }
             },
         )
+
+    override suspend fun profile(igid: String): JSONObject {
+        val id = igid.trim()
+        val person = seeder.personForIgId(id)
+            ?: throw IllegalArgumentException("unknown demo account $id")
+        return JSONObject()
+            .put("protocol_version", "1")
+            .put("ig_id", id)
+            .put("fbid", person.fbid)
+            .put("username", person.username)
+            .put("name", person.name)
+            .put("avatar_url", profilePhotoUrl(person))
+            .put("is_verified", person.verified)
+            .put("following", person.following)
+            .put("blocking", person.blocking)
+            .put("is_restricted", person.restricted)
+    }
 
     override suspend fun sendNewDm(recipientFbid: String, text: String, otid: String): JSONObject {
         val fbid = recipientFbid.toLongOrNull() ?: 0
@@ -220,6 +239,94 @@ internal class DemoProtocol(
             .put("thread_id", threadId)
     }
 
+    override suspend fun createGroup(
+        recipientFbids: List<String>,
+        title: String,
+        otid: String,
+    ): JSONObject {
+        val people = recipientFbids.mapNotNull { fbid ->
+            seeder.personForFbid(fbid.trim().toLongOrNull() ?: 0L)
+        }
+        if (people.size != recipientFbids.size) {
+            throw IllegalArgumentException("unknown demo recipients $recipientFbids")
+        }
+        val threadId = seeder.createGroup(title, people)
+        val displayTitle = title.ifBlank { people.joinToString(", ") { it.name } }
+        val participants = JSONArray().apply {
+            people.forEach { person ->
+                put(
+                    JSONObject()
+                        .put("ig_id", person.fbid.toString())
+                        .put("fbid", person.fbid)
+                        .put("username", person.username)
+                        .put("name", person.name)
+                        .put("avatar_url", "")
+                        .put("is_viewer", false),
+                )
+            }
+        }
+        scheduleReply(threadId)
+        return JSONObject()
+            .put("protocol_version", "1")
+            .put("thread_id", threadId)
+            .put("thread_title", displayTitle)
+            .put("recipient_fbids", JSONArray(recipientFbids))
+            .put("offline_threading_id", otid)
+            .put("participants", participants)
+            .put("title_applied", true)
+    }
+
+    override suspend fun editGroupTitle(threadId: String, title: String): JSONObject {
+        seeder.renameGroup(threadId, title)
+        return JSONObject()
+            .put("protocol_version", "1")
+            .put("thread_id", threadId)
+            .put("title", title)
+    }
+
+    override suspend fun editGroupAvatar(threadId: String, avatar: ByteArray): JSONObject =
+        withContext(Dispatchers.IO) {
+            val file = groupAvatarFile(threadId)
+            file.parentFile?.mkdirs()
+            file.writeBytes(avatar)
+            seeder.setGroupAvatar(threadId, file.toURI().toString())
+            JSONObject()
+                .put("protocol_version", "1")
+                .put("thread_id", threadId)
+        }
+
+    override suspend fun removeGroupAvatar(threadId: String): JSONObject =
+        withContext(Dispatchers.IO) {
+            groupAvatarFile(threadId).delete()
+            seeder.setGroupAvatar(threadId, "")
+            JSONObject()
+                .put("protocol_version", "1")
+                .put("thread_id", threadId)
+        }
+
+    private fun groupAvatarFile(threadId: String): File = File(
+        context.cacheDir,
+        "demo-group-avatar-${threadId.replace(Regex("[^A-Za-z0-9._-]"), "_")}.jpg",
+    )
+
+    override suspend fun addAdmins(threadId: String, userIgIds: List<String>): JSONObject {
+        val admins = seeder.addAdmins(threadId, userIgIds)
+        return JSONObject()
+            .put("protocol_version", "1")
+            .put("thread_id", threadId)
+            .put("added_user_ig_ids", JSONArray().apply { userIgIds.forEach(::put) })
+            .put("admin_user_ids", JSONArray().apply { admins.forEach(::put) })
+    }
+
+    override suspend fun removeAdmins(threadId: String, userIgIds: List<String>): JSONObject {
+        val admins = seeder.removeAdmins(threadId, userIgIds)
+        return JSONObject()
+            .put("protocol_version", "1")
+            .put("thread_id", threadId)
+            .put("removed_user_ig_ids", JSONArray().apply { userIgIds.forEach(::put) })
+            .put("admin_user_ids", JSONArray().apply { admins.forEach(::put) })
+    }
+
     override suspend fun downloadMedia(
         threadId: String,
         messageId: String,
@@ -292,6 +399,30 @@ internal class DemoProtocol(
         chatStore.ingestRealtimeMessage(threadId, message)
         RealtimeBus.publish(
             RealtimeEvent(type = "message.new", threadId = threadId, message = message),
+        )
+    }
+
+    /**
+     * Renames a demo group the way a `thread.name` delta from another admin
+     * would, so the realtime path can be shown without a socket.
+     */
+    suspend fun simulateThreadName(threadId: String, title: String) {
+        seeder.renameGroup(threadId, title)
+        chatStore.updateTitle(threadId, title)
+        RealtimeBus.publish(
+            RealtimeEvent(type = "thread.name", threadId = threadId, threadTitle = title),
+        )
+    }
+
+    /**
+     * Changes or removes a demo group photo through the same store calls a
+     * `thread.image` delta uses. A blank URL removes the photo.
+     */
+    suspend fun simulateThreadImage(threadId: String, imageUrl: String) {
+        seeder.setGroupAvatar(threadId, imageUrl)
+        chatStore.updateAvatar(threadId, imageUrl)
+        RealtimeBus.publish(
+            RealtimeEvent(type = "thread.image", threadId = threadId, threadImageUrl = imageUrl),
         )
     }
 

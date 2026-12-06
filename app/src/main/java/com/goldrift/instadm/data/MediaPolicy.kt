@@ -26,6 +26,23 @@ object MediaPolicy {
         "audio/x-wav",
     )
 
+    private val COMPRESSIBLE_IMAGE_MIME_TYPES = setOf(
+        "image/jpeg",
+        "image/png",
+        "image/webp",
+        "image/heic",
+        "image/heif",
+    )
+
+    private val TRANSCODABLE_VIDEO_MIME_TYPES = setOf(
+        "video/mp4",
+        "video/quicktime",
+        "video/webm",
+        "video/ogg",
+        "video/3gpp",
+        "video/x-matroska",
+    )
+
     private val MIME_ALIASES = mapOf(
         "image/jpg" to "image/jpeg",
         "image/pjpeg" to "image/jpeg",
@@ -42,11 +59,15 @@ object MediaPolicy {
         "png" to "image/png",
         "gif" to "image/gif",
         "webp" to "image/webp",
+        "heic" to "image/heic",
+        "heif" to "image/heif",
         "mp4" to "video/mp4",
         "m4v" to "video/mp4",
         "mov" to "video/quicktime",
         "webm" to "video/webm",
         "ogv" to "video/ogg",
+        "3gp" to "video/3gpp",
+        "mkv" to "video/x-matroska",
         "mp3" to "audio/mpeg",
         "m4a" to "audio/mp4",
         "wav" to "audio/wav",
@@ -76,6 +97,18 @@ object MediaPolicy {
     /** Documents are allowed because the Go core accepts any application MIME type. */
     fun isAllowed(mimeType: String): Boolean =
         mimeType in ALLOWED_MIME_TYPES || mimeType.startsWith("application/")
+
+    /** Static raster images that can be resized and re-encoded as JPEG on-device. */
+    fun isCompressibleImage(mimeType: String): Boolean =
+        mimeType in COMPRESSIBLE_IMAGE_MIME_TYPES
+
+    /** Videos that can be transcoded to H.264/AAC MP4 on-device. */
+    fun isTranscodableVideo(mimeType: String): Boolean =
+        mimeType in TRANSCODABLE_VIDEO_MIME_TYPES
+
+    /** Types the user can pick, including formats converted on-device before upload. */
+    fun isPickable(mimeType: String): Boolean =
+        isAllowed(mimeType) || isCompressibleImage(mimeType) || isTranscodableVideo(mimeType)
 
     /** The normalized message kind used by placeholders and preview cards. */
     fun kind(mimeType: String): String = when {

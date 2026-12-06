@@ -9,6 +9,19 @@ private const val HOUR = 60 * MINUTE
 private const val DAY = 24 * HOUR
 private const val ASSET = "file:///android_asset/demo/"
 
+/** Bundled photos used as fictional profile pictures; no CDN is reached. */
+private val PROFILE_PHOTOS = listOf(
+    "terrace.jpg",
+    "studio.jpg",
+    "street.jpg",
+    "post_cover.jpg",
+    "reel_cover.jpg",
+)
+
+/** Offline profile photo for a fictional account, stable across reseeds. */
+internal fun profilePhotoUrl(person: DemoPerson): String =
+    ASSET + PROFILE_PHOTOS[Math.floorMod(person.fbid.hashCode(), PROFILE_PHOTOS.size)]
+
 /** Cursor the demo inbox reports for its second page. */
 private const val OLDER_INBOX_CURSOR = "demo-inbox-older"
 
@@ -18,6 +31,10 @@ internal data class DemoPerson(
     val name: String,
     val username: String,
     val isViewer: Boolean = false,
+    val verified: Boolean = false,
+    val following: Boolean = true,
+    val blocking: Boolean = false,
+    val restricted: Boolean = false,
 )
 
 /** Everything the demo backend and seeder need for one process. */
@@ -41,6 +58,8 @@ private class ThreadSpec(
     val messages: List<JSONObject>,
     val viewerWatermarkMs: Long,
     val otherWatermarkMs: Long,
+    /** Per-member watermarks in groups; members missing here use [otherWatermarkMs]. */
+    val readBy: Map<Long, Long> = emptyMap(),
     val olderMessages: List<JSONObject> = emptyList(),
     val pinnedMessages: List<JSONObject> = emptyList(),
     val markedUnread: Boolean = false,
@@ -55,12 +74,25 @@ internal object DemoData {
     private const val VIEWER_FBID = 900_000_000_000_001L
 
     private val viewer = DemoPerson(VIEWER_FBID, "Alex Rivera", "alex.rivera", isViewer = true)
-    private val maya = DemoPerson(200_000_000_000_001L, "Maya Chen", "maya.chen")
+
+    /** The demo account whose session the UI acts as. */
+    internal val viewerFbid: Long get() = VIEWER_FBID
+    private val maya = DemoPerson(
+        200_000_000_000_001L, "Maya Chen", "maya.chen", verified = true,
+    )
     private val dev = DemoPerson(200_000_000_000_002L, "Dev Patel", "dev.patel")
-    private val sofia = DemoPerson(200_000_000_000_003L, "Sofia Rossi", "sofia.rossi")
+    private val sofia = DemoPerson(
+        200_000_000_000_003L,
+        "Sofia Rossi",
+        "sofia.rossi",
+        following = false,
+        restricted = true,
+    )
     private val priya = DemoPerson(200_000_000_000_004L, "Priya Raman", "priya.raman")
     private val marcus = DemoPerson(200_000_000_000_005L, "Marcus Lee", "marcus.lee")
-    private val noah = DemoPerson(200_000_000_000_006L, "Noah Kim", "noah.kim")
+    private val noah = DemoPerson(
+        200_000_000_000_006L, "Noah Kim", "noah.kim", following = false, blocking = true,
+    )
     private val elena = DemoPerson(200_000_000_000_007L, "Elena Duarte", "elena.duarte")
 
     /** Accounts the demo can find in search without having a conversation yet. */
@@ -89,6 +121,32 @@ internal object DemoData {
         .put("messages", JSONArray())
         .put("has_more_older", false)
         .put("oldest_cursor", "")
+
+    /** A group created from the demo picker, with the viewer as its only admin. */
+    fun newGroup(
+        threadId: String,
+        title: String,
+        people: List<DemoPerson>,
+    ): JSONObject {
+        val members = people.filterNot { it.isViewer }
+        val spec = ThreadSpec(
+            id = threadId,
+            longId = "17${threadId.hashCode().toLong().let { if (it < 0) -it else it }}",
+            title = title.ifBlank { members.joinToString(", ") { it.name } },
+            isGroup = true,
+            participants = listOf(viewer) + members,
+            messages = emptyList(),
+            viewerWatermarkMs = 0,
+            otherWatermarkMs = 0,
+            adminIds = listOf(viewer.fbid.toString()),
+        )
+        return JSONObject()
+            .put("thread", meta(spec))
+            .put("messages", JSONArray())
+            .put("has_more_older", false)
+            .put("oldest_cursor", "")
+            .applyAdminInfo(spec)
+    }
 
     fun build(now: Long): DemoSeed {
         val specs = listOf(
@@ -220,6 +278,7 @@ internal object DemoData {
             now - 80 * MINUTE,
             kind = "image",
             media = listOf(image("terrace.jpg", 1200, 1500)),
+            reply = quote(perfect),
         )
         val eight = message(
             "demo_maya_8",
@@ -241,6 +300,22 @@ internal object DemoData {
             now - 35 * MINUTE,
             kind = "audio",
             media = listOf(audio("voice_note.m4a", 4_200, waveform(34))),
+            reply = quote(perfect),
+        )
+        val voiceAgain = message(
+            "demo_maya_11",
+            maya,
+            now - 34 * MINUTE,
+            kind = "audio",
+            media = listOf(audio("voice_note.m4a", 5_600, waveform(40))),
+            reply = quote(perfect),
+        )
+        val fire = message(
+            "demo_maya_10",
+            maya,
+            now - 30 * MINUTE,
+            "🔥🔥🔥",
+            reply = quote(perfect),
         )
         val older = listOf(
             message("demo_maya_old_1", maya, now - 50 * HOUR, "still thinking about that place"),
@@ -252,7 +327,10 @@ internal object DemoData {
             title = "Maya Chen",
             isGroup = false,
             participants = listOf(viewer, maya),
-            messages = listOf(yesterday, again, tonight, found, lights, perfect, terrace, eight, pinned, voice),
+            messages = listOf(
+                yesterday, again, tonight, found, lights, perfect, terrace, eight, pinned,
+                voice, voiceAgain, fire,
+            ),
             viewerWatermarkMs = now - 50 * MINUTE,
             otherWatermarkMs = now,
             olderMessages = older,
@@ -285,6 +363,7 @@ internal object DemoData {
             now - 3 * HOUR,
             kind = "sticker",
             media = listOf(sticker("sticker_heart.webp", "heart sticker")),
+            reply = quote(deck),
         )
         val palette = message(
             "demo_design_4",
@@ -318,15 +397,26 @@ internal object DemoData {
             "Dev started a video call.",
             kind = "call",
         )
+        val wrap = message(
+            "demo_design_6",
+            viewer,
+            now - 110 * MINUTE,
+            "sounds good, I'll bring the deck",
+        )
         return ThreadSpec(
             id = "demo_design",
             longId = "17800000000000002",
             title = "Design crew",
             isGroup = true,
             participants = listOf(viewer, maya, dev, sofia),
-            messages = listOf(deck, skim, heart, palette, added, call, confetti),
+            messages = listOf(deck, skim, heart, palette, added, call, confetti, wrap),
             viewerWatermarkMs = now - 200 * MINUTE,
             otherWatermarkMs = now,
+            readBy = mapOf(
+                maya.fbid to now,
+                dev.fbid to now,
+                sofia.fbid to now - 180 * MINUTE,
+            ),
             adminIds = listOf(viewer.fbid.toString(), maya.fbid.toString()),
         )
     }
@@ -363,6 +453,7 @@ internal object DemoData {
             "this is the vibe",
             kind = "reel",
             media = listOf(reel("reel_cover.jpg", "DEMO123", "demo_reel_1", 1080, 1920)),
+            reply = quote(great),
         )
         val once = message(
             "demo_dev_5",
@@ -375,6 +466,7 @@ internal object DemoData {
                     .put("view_once", true)
                     .put("view_mode", "viewed"),
             ),
+            reply = quote(great),
         )
         val replayable = message(
             "demo_dev_replay",
@@ -395,6 +487,7 @@ internal object DemoData {
             now - 210 * MINUTE,
             kind = "music",
             media = listOf(music("Night Drive", "Demo Artist", "studio.jpg", "voice_note.m4a")),
+            reply = quote(great),
         )
         val here = message(
             "demo_dev_8",
@@ -402,6 +495,21 @@ internal object DemoData {
             now - 190 * MINUTE,
             kind = "link",
             media = listOf(location(12.34, 56.78, "map.png")),
+            reply = quote(great),
+        )
+        val shotList = message(
+            "demo_dev_9",
+            viewer,
+            now - 150 * MINUTE,
+            kind = "link",
+            media = listOf(link("https://example.com/shot-list", "terrace.jpg", 1200, 800)),
+        )
+        val moodboard = message(
+            "demo_dev_10",
+            viewer,
+            now - 149 * MINUTE,
+            kind = "link",
+            media = listOf(link("https://example.com/moodboard", "post_cover.jpg", 1200, 900)),
         )
         return ThreadSpec(
             id = "demo_dev",
@@ -409,7 +517,7 @@ internal object DemoData {
             title = "Dev Patel",
             isGroup = false,
             participants = listOf(viewer, dev),
-            messages = listOf(shots, great, clip, vibe, once, replayable, more, song, here),
+            messages = listOf(shots, great, clip, vibe, once, replayable, more, song, here, shotList, moodboard),
             viewerWatermarkMs = now,
             otherWatermarkMs = now,
         )
@@ -429,6 +537,7 @@ internal object DemoData {
             "design notes for the launch",
             kind = "link",
             media = listOf(link("https://example.com/design-notes", "post_cover.jpg", 1200, 800)),
+            reply = quote(photos),
         )
         val thanks = message(
             "demo_sofia_3",
@@ -571,12 +680,15 @@ internal object DemoData {
                     .put("from_viewer", true),
             )
         }
-        if (spec.otherWatermarkMs > 0) {
-            put(
-                JSONObject()
-                    .put("participant_fbid", spec.other.fbid)
-                    .put("watermark_ms", spec.otherWatermarkMs),
-            )
+        for (person in spec.participants.filterNot { it.isViewer }) {
+            val watermark = spec.readBy[person.fbid] ?: spec.otherWatermarkMs
+            if (watermark > 0) {
+                put(
+                    JSONObject()
+                        .put("participant_fbid", person.fbid)
+                        .put("watermark_ms", watermark),
+                )
+            }
         }
     }
 
@@ -591,7 +703,7 @@ internal object DemoData {
         .put("fbid", person.fbid)
         .put("username", person.username)
         .put("name", person.name)
-        .put("avatar_url", "")
+        .put("avatar_url", profilePhotoUrl(person))
         .put("is_viewer", person.isViewer)
 
     private fun lastMessage(message: JSONObject): JSONObject = JSONObject()

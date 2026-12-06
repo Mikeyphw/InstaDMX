@@ -44,6 +44,7 @@ import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -110,6 +111,15 @@ import com.goldrift.instadm.ui.components.showVoiceMiniPlayer
 import com.goldrift.instadm.ui.components.thresholdActivated
 import com.goldrift.instadm.ui.inbox.InboxScreen
 import com.goldrift.instadm.ui.login.LoginScreen
+import com.goldrift.instadm.ui.profile.AvatarViewerOverlay
+import com.goldrift.instadm.ui.profile.AvatarViewerRequest
+import com.goldrift.instadm.ui.profile.AvatarViewerRequestSaver
+import com.goldrift.instadm.ui.profile.ProfileSheet
+import com.goldrift.instadm.ui.profile.ProfileTarget
+import com.goldrift.instadm.ui.profile.ProfileTargetSaver
+import com.goldrift.instadm.ui.profile.toProfile
+import com.goldrift.instadm.ui.search.CreateGroupScreen
+import com.goldrift.instadm.ui.search.MessageSearchScreen
 import com.goldrift.instadm.ui.search.SearchScreen
 import com.goldrift.instadm.ui.search.toSearchUsers
 import com.goldrift.instadm.ui.settings.SettingsScreen
@@ -126,6 +136,8 @@ private object Routes {
     const val Inbox = "inbox"
     const val Chat = "chat"
     const val Search = "search"
+    const val MessageSearch = "message-search"
+    const val NewGroup = "group/new"
     const val Settings = "settings"
     const val ThreadIdArg = "threadId"
     const val ChatRoute = "$Chat/{$ThreadIdArg}"
@@ -193,6 +205,13 @@ fun InstaDmApp(
     }
     var cameraCaptureRequest by remember { mutableStateOf<CameraCaptureRequest?>(null) }
     var mediaPickerRequest by remember { mutableStateOf<MediaPickerRequest?>(null) }
+    // Sheet state rather than a route: the inbox keeps its two-pane selection.
+    var profileTarget by rememberSaveable(stateSaver = ProfileTargetSaver) {
+        mutableStateOf<ProfileTarget?>(null)
+    }
+    var avatarViewerRequest by rememberSaveable(stateSaver = AvatarViewerRequestSaver) {
+        mutableStateOf<AvatarViewerRequest?>(null)
+    }
     var handledShareId by rememberSaveable { mutableLongStateOf(0L) }
 
     // A message in another chat lands as a banner over the screen. The exit
@@ -378,6 +397,8 @@ fun InstaDmApp(
                         listBottomInset = listBottomInset,
                         selectedChatId = selectedChatId,
                         onSelectChat = { selectedChatId = it },
+                        onOpenProfile = { profileTarget = it },
+                        onViewAvatar = { avatarViewerRequest = AvatarViewerRequest(it) },
                         pendingUpdate = updates.pendingUpdate,
                         showUpdateBadge = hasUpdateBadge,
                         updateState = updateState,
@@ -392,7 +413,8 @@ fun InstaDmApp(
                             inboxState.clearError()
                             navController.navigate(Routes.chat(threadId))
                         },
-                        onSearch = { navController.navigate(Routes.Search) },
+                        onSearch = { navController.navigate(Routes.MessageSearch) },
+                        onNewChat = { navController.navigate(Routes.Search) },
                         onSettings = { navController.navigate(Routes.Settings) },
                         onOpenMedia = { mediaViewerRequest = it },
                         onOpenCamera = { cameraCaptureRequest = it },
@@ -429,6 +451,10 @@ fun InstaDmApp(
                         settingsState.setBackgroundSyncMode(mode)
                         application.backgroundSync.onModeChanged()
                     },
+                    onAdaptiveSyncChange = { options ->
+                        settingsState.setAdaptiveSyncSettings(options)
+                        application.backgroundSync.onModeChanged()
+                    },
                     onVoiceBackgroundPlaybackChange = { enabled ->
                         settingsState.setVoiceBackgroundPlayback(enabled)
                         if (!enabled) voicePlayer.stop()
@@ -452,6 +478,8 @@ fun InstaDmApp(
                 SearchScreen(
                     search = { query -> application.repository.searchUsers(query).toSearchUsers() },
                     onBack = { navController.popBackStack() },
+                    onViewAvatar = { avatarViewerRequest = AvatarViewerRequest(it) },
+                    onNewGroup = { navController.navigate(Routes.NewGroup) },
                     onPick = { user ->
                         // The first message creates the thread, so an account the
                         // inbox does not have yet gets a draft chat instead.
@@ -467,6 +495,37 @@ fun InstaDmApp(
                             launchSingleTop = true
                         }
                     },
+                )
+            }
+
+            composable(Routes.MessageSearch) {
+                MessageSearchScreen(
+                    search = inboxState::searchMessages,
+                    onPick = { result ->
+                        inboxState.clearError()
+                        focusMessage = result.threadId to result.messageId
+                        navController.navigate(Routes.chat(result.threadId)) {
+                            popUpTo(Routes.Inbox)
+                            launchSingleTop = true
+                        }
+                    },
+                    onBack = { navController.popBackStack() },
+                )
+            }
+
+            composable(Routes.NewGroup) {
+                CreateGroupScreen(
+                    search = { query -> application.repository.searchUsers(query).toSearchUsers() },
+                    viewerFbid = inboxState.viewerFbid,
+                    viewerIgId = inboxState.viewerIgId,
+                    onCreate = { recipients, title -> inboxState.createGroup(recipients, title) },
+                    onCreated = { threadId ->
+                        navController.navigate(Routes.chat(threadId)) {
+                            popUpTo(Routes.Inbox)
+                            launchSingleTop = true
+                        }
+                    },
+                    onBack = { navController.popBackStack() },
                 )
             }
 
@@ -502,6 +561,7 @@ fun InstaDmApp(
                             inboxState.clearError()
                             navController.popBackStack(Routes.Inbox, inclusive = false)
                         },
+                        onOpenProfile = { profileTarget = it },
                         onStarted = { startedThreadId ->
                             navController.navigate(Routes.chat(startedThreadId)) {
                                 popUpTo(Routes.Inbox)
@@ -593,6 +653,17 @@ fun InstaDmApp(
             request = mediaPickerRequest,
             onDismiss = { mediaPickerRequest = null },
         )
+
+        ProfileSheet(
+            target = profileTarget,
+            loadProfile = { igid -> application.repository.profile(igid).toProfile() },
+            onDismiss = { profileTarget = null },
+            onViewAvatar = { avatarViewerRequest = AvatarViewerRequest(it) },
+        )
+        AvatarViewerOverlay(
+            request = avatarViewerRequest,
+            onDismiss = { avatarViewerRequest = null },
+        )
     }
 
     LaunchedEffect(pendingShare?.id, currentRoute) {
@@ -607,6 +678,8 @@ fun InstaDmApp(
             mediaViewerRequest = null
             cameraCaptureRequest = null
             mediaPickerRequest = null
+            profileTarget = null
+            avatarViewerRequest = null
         }
         if (action.popToInbox && !navController.popBackStack(Routes.Inbox, inclusive = false)) {
             navController.navigate(Routes.Inbox) {
@@ -665,6 +738,8 @@ private fun MainPane(
     listBottomInset: Dp = 0.dp,
     selectedChatId: String?,
     onSelectChat: (String?) -> Unit,
+    onOpenProfile: (ProfileTarget) -> Unit,
+    onViewAvatar: (String) -> Unit,
     pendingUpdate: UpdateState.Available?,
     showUpdateBadge: Boolean,
     updateState: UpdateState,
@@ -674,6 +749,7 @@ private fun MainPane(
     onLogin: () -> Unit,
     onOpenChat: (String) -> Unit,
     onSearch: () -> Unit,
+    onNewChat: () -> Unit,
     onSettings: () -> Unit,
     onOpenMedia: (MediaViewerRequest) -> Unit,
     onOpenCamera: (CameraCaptureRequest) -> Unit,
@@ -701,11 +777,13 @@ private fun MainPane(
             onLoadMore = inboxState::loadMoreConversations,
             onRetryMore = inboxState::retryMoreConversations,
             onSearch = onSearch,
+            onNewChat = onNewChat,
             onSettings = onSettings,
             onLogout = onLogout,
             isTyping = inboxState::isTyping,
             typingParticipants = inboxState::typingParticipants,
             onDismissError = inboxState::clearError,
+            onViewAvatar = onViewAvatar,
             listBottomInset = listBottomInset,
         )
         return
@@ -741,11 +819,13 @@ private fun MainPane(
                 onLoadMore = inboxState::loadMoreConversations,
                 onRetryMore = inboxState::retryMoreConversations,
                 onSearch = onSearch,
+                onNewChat = onNewChat,
                 onSettings = onSettings,
                 onLogout = onLogout,
                 isTyping = inboxState::isTyping,
                 typingParticipants = inboxState::typingParticipants,
                 onDismissError = inboxState::clearError,
+                onViewAvatar = onViewAvatar,
                 listBottomInset = listBottomInset,
             )
             VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -784,6 +864,7 @@ private fun MainPane(
                     onFocusHandled = onFocusHandled,
                     onComposerHeight = onComposerHeight,
                     onBack = { onSelectChat(null) },
+                    onOpenProfile = onOpenProfile,
                     onOpenMedia = onOpenMedia,
                     onOpenCamera = onOpenCamera,
                     onOpenMediaPicker = onOpenMediaPicker,
@@ -944,6 +1025,7 @@ private fun ChatDestination(
     onFocusHandled: () -> Unit = {},
     onComposerHeight: (Dp) -> Unit = {},
     onBack: () -> Unit,
+    onOpenProfile: (ProfileTarget) -> Unit = {},
     onStarted: (String) -> Unit = {},
     onOpenMedia: (MediaViewerRequest) -> Unit = {},
     onOpenCamera: (CameraCaptureRequest) -> Unit = {},
@@ -966,8 +1048,10 @@ private fun ChatDestination(
         onDispose { if (!isDraft) inboxState.closeThread(threadId) }
     }
     val activeConversation = inboxState.withActiveMessages(conversation)
+    val mediaProcessingProgress by inboxState.mediaProcessingProgress.collectAsState()
     ChatScreen(
         conversation = activeConversation,
+        mediaProcessingProgress = mediaProcessingProgress,
         onSend = { text, reply, mentions ->
             if (isDraft) {
                 sendingDraft = true
@@ -1024,6 +1108,13 @@ private fun ChatDestination(
         onAddMembers = { users -> inboxState.addMembers(threadId, users) },
         onRemoveMember = { participant -> inboxState.removeMember(threadId, participant) },
         onLeaveGroup = { inboxState.leaveGroup(threadId) },
+        onRenameGroup = { title -> inboxState.renameGroup(threadId, title) },
+        onChangeGroupAvatar = { uri -> inboxState.editGroupAvatar(threadId, uri) },
+        onRemoveGroupAvatar = { inboxState.removeGroupAvatar(threadId) },
+        onSetGroupAdmin = { participant, admin ->
+            inboxState.setGroupAdmin(threadId, participant, admin)
+        },
+        onOpenProfile = onOpenProfile,
         attachmentsEnabled = !isDraft,
         viewerName = inboxState.viewerName,
         viewerAvatarUrl = inboxState.viewerAvatarUrl,

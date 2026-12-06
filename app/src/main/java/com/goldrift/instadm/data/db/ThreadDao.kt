@@ -145,6 +145,9 @@ interface ThreadDao {
     @Query("UPDATE threads SET title = :title, updated_at = :now WHERE id = :threadId")
     suspend fun updateTitle(threadId: String, title: String, now: Long)
 
+    @Query("UPDATE threads SET avatar_url = :avatarUrl, updated_at = :now WHERE id = :threadId")
+    suspend fun updateAvatar(threadId: String, avatarUrl: String, now: Long)
+
     @Query("DELETE FROM threads WHERE id = :threadId")
     suspend fun deleteThread(threadId: String)
 
