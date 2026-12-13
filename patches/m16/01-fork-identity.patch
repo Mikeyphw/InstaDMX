@@ -1,0 +1,104 @@
+diff --git a/.agents/reference.md b/.agents/reference.md
+index 20fbf61694dc5e8348ab7f7e1591797db28a09e5..80d43504f065dba1ca2cee28e9f024394a42e5d0 100644
+--- a/.agents/reference.md
++++ b/.agents/reference.md
+@@ -8,7 +8,7 @@ On-demand architecture and operational details. Read only when working on the re
+ - **Data flow**: Room is the UI source of truth (`data/ChatStore`, `data/db/InstaDmDatabase`), fed by `data/MailboxSync`. `data/ProtocolRepository` serializes `GoClient` calls on `Dispatchers.IO` and owns the client lifetime. `ui/chat/InboxState` holds Compose state and `ui/chat/ProtocolMapper` maps Go JSON to UI models.
+ - **Realtime**: Process-scoped `RealtimeRecorder` plus foreground `RealtimeService` (`dataSync|remoteMessaging`) persist deltas even when the UI was never opened. `RealtimeService.restart` reconnects only when the stored session changed.
+ - **Outbox**: Sends go through the Room `Outbox` (optimistic bubble plus durable row, same OTID on retry, up to 3 attempts, attachments copied into `filesDir/outbox`). Separate from the CLI file outbox.
+-- **Media cache**: Downloaded media uses a 250 MB LRU cache under `cacheDir/media`.
++- **Media cache**: Downloaded media uses a configurable 100/250/500/1024 MiB completed-file LRU target under `cacheDir/media` (default 250 MiB). Private staging files are excluded; the target is soft.
+ - **Paging**: Chat loads 30 messages per page (`THREAD_PAGE_SIZE`). Reaching the oldest bubble calls `InboxState.loadOlder`, which passes `Conversation.oldestCursor` to `GoClient.thread` and prepends through `ProtocolMapper.mapOlderPage`. `hasMoreOlder`, `oldestCursor`, `isLoadingOlder`, and `olderError` live on `Conversation`; a failed page pauses paging and shows a footer retry.
+ - **Smoke test**: `GoBindingSmokeTest` skips when the cookie file is missing. It loads the mailbox, the first thread, and an older page, then waits for a `connected` watch event.
+ 
+diff --git a/app/build.gradle.kts b/app/build.gradle.kts
+index 0f1be2eee5e4c64425866c71438dd0177cb6836b..14204b2c26193daf78910858f75cf8bbff04b03c 100644
+--- a/app/build.gradle.kts
++++ b/app/build.gradle.kts
+@@ -62,9 +62,10 @@ android {
+         version = release(37)
+     }
+     testBuildType = testBuildTypeName
++    sourceSets.getByName("main").assets.srcDir(rootProject.file("config/instadmx-assets"))
+ 
+     defaultConfig {
+-        applicationId = "com.goldrift.instadm"
++        applicationId = "io.github.mikeyphw.instadmx"
+         minSdk = 24
+         targetSdk = 37
+         versionCode = appVersionCode
+diff --git a/app/src/demo/res/values/strings.xml b/app/src/demo/res/values/strings.xml
+index afae3ea8e50cb5c36a13bcc30663003548cd0ba3..5f58e5094c0740cb0a3b17369a99ce14a880591d 100644
+--- a/app/src/demo/res/values/strings.xml
++++ b/app/src/demo/res/values/strings.xml
+@@ -1,4 +1,4 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <resources>
+-    <string name="app_name_demo">InstaDM Demo</string>
++    <string name="app_name_demo">InstaDMX Demo</string>
+ </resources>
+diff --git a/app/src/dev/res/values/strings.xml b/app/src/dev/res/values/strings.xml
+index daf1f9bcee199b12d0003376f990fdfca6298bfc..c6584345a1cf172fe01843148a28ea0170b380c0 100644
+--- a/app/src/dev/res/values/strings.xml
++++ b/app/src/dev/res/values/strings.xml
+@@ -1,4 +1,4 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <resources>
+-    <string name="app_name">InstaDM Dev</string>
++    <string name="app_name">InstaDMX Dev</string>
+ </resources>
+diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
+index a2d9a1f1f95762ae4b051c50061a694889f02909..aa078bc65dc8345c2b968c7b490887644adea7c5 100644
+--- a/app/src/main/AndroidManifest.xml
++++ b/app/src/main/AndroidManifest.xml
+@@ -20,9 +20,9 @@
+         android:allowBackup="true"
+         android:dataExtractionRules="@xml/data_extraction_rules"
+         android:fullBackupContent="@xml/backup_rules"
+-        android:icon="@mipmap/ic_launcher"
++        android:icon="@mipmap/instadmx_launcher"
+         android:label="@string/app_name"
+-        android:roundIcon="@mipmap/ic_launcher_round"
++        android:roundIcon="@mipmap/instadmx_launcher"
+         android:supportsRtl="true"
+         android:theme="@style/Theme.InstaDM">
+         <activity
+diff --git a/baselineprofile/src/main/java/com/goldrift/instadm/baselineprofile/BaselineProfileGenerator.kt b/baselineprofile/src/main/java/com/goldrift/instadm/baselineprofile/BaselineProfileGenerator.kt
+index e6b412eb0cb3950ddec8a8b1b7ea83173ff3600b..0af666a0542ca6ddb725d91fcb9a314bbdf43fb3 100644
+--- a/baselineprofile/src/main/java/com/goldrift/instadm/baselineprofile/BaselineProfileGenerator.kt
++++ b/baselineprofile/src/main/java/com/goldrift/instadm/baselineprofile/BaselineProfileGenerator.kt
+@@ -86,6 +86,6 @@ class BaselineProfileGenerator {
+ 
+         fun targetPackageName(): String =
+             InstrumentationRegistry.getArguments().getString("targetAppId")
+-                ?: "com.goldrift.instadm"
++                ?: "io.github.mikeyphw.instadmx"
+     }
+ }
+diff --git a/baselineprofile/src/main/java/com/goldrift/instadm/baselineprofile/StartupBenchmarks.kt b/baselineprofile/src/main/java/com/goldrift/instadm/baselineprofile/StartupBenchmarks.kt
+index d27af25b949702c6343403beece1c4fe45cb7f3a..e7cd705730ace9a49a986a42961aa56f23b5b9a9 100644
+--- a/baselineprofile/src/main/java/com/goldrift/instadm/baselineprofile/StartupBenchmarks.kt
++++ b/baselineprofile/src/main/java/com/goldrift/instadm/baselineprofile/StartupBenchmarks.kt
+@@ -28,7 +28,7 @@ class StartupBenchmarks {
+     private fun benchmark(compilationMode: CompilationMode) {
+         rule.measureRepeated(
+             packageName = InstrumentationRegistry.getArguments().getString("targetAppId")
+-                ?: "com.goldrift.instadm",
++                ?: "io.github.mikeyphw.instadmx",
+             metrics = listOf(StartupTimingMetric()),
+             compilationMode = compilationMode,
+             startupMode = StartupMode.COLD,
+diff --git a/settings.gradle.kts b/settings.gradle.kts
+index f06cc29c742b1e4a77dfe892db54ec5b7d73e4ae..d2c059b2aa897e8a55ad421dd42bef59cf5f970a 100644
+--- a/settings.gradle.kts
++++ b/settings.gradle.kts
+@@ -22,7 +22,7 @@ dependencyResolutionManagement {
+     }
+ }
+ 
+-rootProject.name = "InstaDM"
++rootProject.name = "InstaDMX"
+ include(":app")
+ include(":baselineprofile")
+  
+\ No newline at end of file

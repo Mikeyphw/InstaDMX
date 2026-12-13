@@ -1,0 +1,131 @@
+{
+  "control_plane_delta": [
+    ".github/workflows/instadmx-ci.yml",
+    ".github/workflows/release.yml"
+  ],
+  "documentation_delta": [
+    "docs/roadmaps/instadmx.md"
+  ],
+  "historical_fork": {
+    "commit": "9cd13f0388ec26c88a12c075252d6e7b41ab4c98",
+    "repository": "Mikeyphw/InstaDMX",
+    "tree": "e950d5d2286de83aff8ce4745b2ccd5b42f98fab"
+  },
+  "live_tree": "fe9c4210908bcc8aa238380e037ca11f86a4ba89",
+  "metadata": {
+    "inventory.json": {
+      "bytes": 81162,
+      "sha256": "3a6fae43f05a859e15fc020b25458b9c5dae93f0fa81ae50578c1be34d7faca8"
+    },
+    "patch-policy.json": {
+      "bytes": 1446,
+      "sha256": "73b250a436037754e9e5e1115619515ed6e7b12e0a7949b59416c4683e85eb52"
+    },
+    "retained-source.json": {
+      "bytes": 41644,
+      "sha256": "c6edde61ba1944c6520de33554bc995c9a65668d93d71ee7b7e1b5000993bc90"
+    },
+    "series.json": {
+      "bytes": 20323,
+      "sha256": "2c794c03890dab2a2d0d10919d4b1b0f4fc3abb278826153b30ee1a289794d19"
+    }
+  },
+  "patch_only_tree": "cfc4fb392411c318705e488f7fba13b4817b5f7d",
+  "patches": [
+    {
+      "bytes": 6356,
+      "file": "01-fork-identity.patch",
+      "id": "01-fork-identity",
+      "post_tree": "0cb575e95253eb5e9631da0822ae661108ae2181",
+      "pre_tree": "0d269484bab3d85509455d32aadced2d4e36a92a",
+      "sha256": "b702acb248ad7f2a6b05763a9754351eeb7af8409a5ed2489324bd3761de623f"
+    },
+    {
+      "bytes": 40149,
+      "file": "02-settings-host-integration.patch",
+      "id": "02-settings-host-integration",
+      "post_tree": "4c05a7ccf6b3adc01554b282c9b5c60eae1f627e",
+      "pre_tree": "0cb575e95253eb5e9631da0822ae661108ae2181",
+      "sha256": "12b90e41190cfb56d1cb82f70458d6a9c1b9cca6cc4e3fca0d550bf29f4944bd"
+    },
+    {
+      "bytes": 31267,
+      "file": "03-appearance-and-inbox.patch",
+      "id": "03-appearance-and-inbox",
+      "post_tree": "5a14f3b1109429f4dea7e4a48322aba8d0110baf",
+      "pre_tree": "4c05a7ccf6b3adc01554b282c9b5c60eae1f627e",
+      "sha256": "3856c3863b846b342a1774514e7b5594b55932731b5a9264e3e72c4653521ef0"
+    },
+    {
+      "bytes": 142105,
+      "file": "04-media-data-and-chat-integration.patch",
+      "id": "04-media-data-and-chat-integration",
+      "post_tree": "c44da3c61874a0bc9b9be2f7cc1c97abfc1b1ab4",
+      "pre_tree": "5a14f3b1109429f4dea7e4a48322aba8d0110baf",
+      "sha256": "3edfb413a6963fcf6c8def37ea538226af968ce341222b869188ecb56530a4ea"
+    },
+    {
+      "bytes": 19926,
+      "file": "05-adaptive-sync.patch",
+      "id": "05-adaptive-sync",
+      "post_tree": "16fedb5a5e3ca018ef0ea1692681b8a9522fa870",
+      "pre_tree": "c44da3c61874a0bc9b9be2f7cc1c97abfc1b1ab4",
+      "sha256": "1f2648a181ca76724d32446d2a136a96e633fe79a7bf7a83c1bff619f6b58b3b"
+    },
+    {
+      "bytes": 31861,
+      "file": "06-independent-updater.patch",
+      "id": "06-independent-updater",
+      "post_tree": "409dfd96089b57ac85a91c7aa3002e2832f066f5",
+      "pre_tree": "16fedb5a5e3ca018ef0ea1692681b8a9522fa870",
+      "sha256": "d7bcd5fcc9a688098e01262f133c313fef21f85f836d38c4ec50c5566ae5cb16"
+    },
+    {
+      "bytes": 15258,
+      "file": "07-release-and-build-controls.patch",
+      "id": "07-release-and-build-controls",
+      "post_tree": "f7bb52b1cdcad0798a014487d7a36d96e25e1622",
+      "pre_tree": "409dfd96089b57ac85a91c7aa3002e2832f066f5",
+      "sha256": "52b61bc8e3303331e0204f24ecfc450da8abfa77b2f40f941c8565cbfaf274c4"
+    },
+    {
+      "bytes": 25841,
+      "file": "08-documentation-and-screenshot-layout.patch",
+      "id": "08-documentation-and-screenshot-layout",
+      "post_tree": "2209f8f3ca67343047bcfd6f8f7d1fcdf2a87ff1",
+      "pre_tree": "f7bb52b1cdcad0798a014487d7a36d96e25e1622",
+      "sha256": "8a577e3566834ebdc7b661eb2de2fbcea799d83ce080446c1ab30e300a5a52b2"
+    },
+    {
+      "bytes": 1086334,
+      "file": "09-screenshot-dark-removals.patch",
+      "id": "09-screenshot-dark-removals",
+      "post_tree": "1ea9219968dd6b7eca4030bed0424137f134d988",
+      "pre_tree": "2209f8f3ca67343047bcfd6f8f7d1fcdf2a87ff1",
+      "sha256": "da64cc71555ea6358ba46133ba408ec0b9ff0f5d038be8792b01a4798770c3f4"
+    },
+    {
+      "bytes": 4006448,
+      "file": "10-screenshot-light-removals.patch",
+      "id": "10-screenshot-light-removals",
+      "post_tree": "9ce35cc8ef0eab7e4970911fe7872bedadb89ecf",
+      "pre_tree": "1ea9219968dd6b7eca4030bed0424137f134d988",
+      "sha256": "6df8c96fadc65471c359b976b0d1ba5f9d711f2d11a8bdc833798b1bd5d8a839"
+    },
+    {
+      "bytes": 391233,
+      "file": "11-screenshot-two-pane-removals.patch",
+      "id": "11-screenshot-two-pane-removals",
+      "post_tree": "cfc4fb392411c318705e488f7fba13b4817b5f7d",
+      "pre_tree": "9ce35cc8ef0eab7e4970911fe7872bedadb89ecf",
+      "sha256": "8bd95cb363926217cbf8465e76c44c00be798ca4d1ee8a5111b18acc52b5b304"
+    }
+  ],
+  "schema": "instadmx.patch-authority.v4",
+  "upstream": {
+    "commit": "edba8e1d7dbc0be20bb365083752855ef9c38fc7",
+    "repository": "GoldRift/InstaDM",
+    "tag": "v1.18.0",
+    "tree": "0d269484bab3d85509455d32aadced2d4e36a92a"
+  }
+}

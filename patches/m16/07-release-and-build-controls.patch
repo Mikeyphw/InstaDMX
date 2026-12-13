@@ -1,0 +1,352 @@
+diff --git a/.github/workflows/release.yml b/.github/workflows/release.yml
+index 8ad1d9584c7454444aa2471a6d8ae27b2e8961f3..7331fa090e525cc4b5a109a02741bf528d1d0c04 100644
+--- a/.github/workflows/release.yml
++++ b/.github/workflows/release.yml
+@@ -1,17 +1,17 @@
+-name: Release
++name: InstaDMX Release
+ 
+ on:
+   push:
+     tags:
+-      - "v*"
++      - "instadmx-v*"
+   workflow_dispatch:
+     inputs:
+       version:
+-        description: "Version for a signed dry run (MAJOR.MINOR.PATCH)"
++        description: "Version for a signed dry run (MAJOR.MINOR.PATCH-x.REVISION)"
+         required: true
+         type: string
+       publish:
+-        description: "Create or update the GitHub Release"
++        description: "Create a new immutable GitHub Release"
+         required: false
+         default: false
+         type: boolean
+@@ -20,7 +20,7 @@ permissions:
+   contents: write
+ 
+ concurrency:
+-  group: release-${{ github.ref }}
++  group: instadmx-release
+   cancel-in-progress: false
+ 
+ env:
+@@ -30,71 +30,35 @@ env:
+ 
+ jobs:
+   release:
++    if: github.repository == 'Mikeyphw/InstaDMX' && (github.ref == 'refs/heads/main' || github.ref_type == 'tag')
+     runs-on: ubuntu-latest
++    environment: instadmx-release
+     timeout-minutes: 60
+     steps:
+       - name: Check out
+         uses: actions/checkout@v4
+         with:
+           fetch-depth: 0
++          persist-credentials: false
+ 
+-      - name: Set up JDK 25
+-        uses: actions/setup-java@v4
+-        with:
+-          distribution: temurin
+-          java-version: "25"
++      - name: Verify release source
++        run: |
++          git fetch origin refs/heads/main:refs/remotes/origin/main &&
++          git merge-base --is-ancestor HEAD refs/remotes/origin/main &&
++          python3 -B scripts/instadmx_compat.py source --ci &&
++          python3 -B -m unittest discover -s tests -v
+ 
+       - name: Resolve version
+         id: version
+         env:
+           INPUT_VERSION: ${{ inputs.version }}
+-        run: |
+-          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+-            version="${GITHUB_REF_NAME#v}"
+-            tag="${GITHUB_REF_NAME}"
+-          else
+-            version="${INPUT_VERSION}"
+-            tag="v${version}"
+-          fi
+-          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+-            echo "::error::version must be MAJOR.MINOR.PATCH, got '$version'"
+-            exit 1
+-          fi
+-          IFS=. read -r major minor patch <<< "$version"
+-          code=$((10#$major * 10000 + 10#$minor * 100 + 10#$patch))
+-          {
+-            echo "version=$version"
+-            echo "version_code=$code"
+-            echo "tag=$tag"
+-          } >> "$GITHUB_OUTPUT"
++        run: python3 -B scripts/instadmx_release.py version
+ 
+-      - name: Configure signing
+-        env:
+-          KEYSTORE_BASE64: ${{ secrets.INSTADM_KEYSTORE_BASE64 }}
+-          KEYSTORE_PASSWORD: ${{ secrets.INSTADM_KEYSTORE_PASSWORD }}
+-          KEY_ALIAS: ${{ secrets.INSTADM_KEY_ALIAS }}
+-          KEY_PASSWORD: ${{ secrets.INSTADM_KEY_PASSWORD }}
+-        run: |
+-          missing=0
+-          for name in KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+-            if [[ -z "${!name:-}" ]]; then
+-              echo "::error::missing required secret $name"
+-              missing=1
+-            fi
+-          done
+-          if [[ "$missing" -ne 0 ]]; then
+-            exit 1
+-          fi
+-          umask 077
+-          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/instadm-release.jks"
+-          keytool -list -keystore "$RUNNER_TEMP/instadm-release.jks" \
+-            -storepass "$KEYSTORE_PASSWORD" -alias "$KEY_ALIAS" >/dev/null
+-          {
+-            echo "INSTADM_KEYSTORE=$RUNNER_TEMP/instadm-release.jks"
+-            echo "INSTADM_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD"
+-            echo "INSTADM_KEY_ALIAS=$KEY_ALIAS"
+-            echo "INSTADM_KEY_PASSWORD=$KEY_PASSWORD"
+-          } >> "$GITHUB_ENV"
++      - name: Set up JDK 25
++        uses: actions/setup-java@v4
++        with:
++          distribution: temurin
++          java-version: "25"
+ 
+       - name: Set up Go
+         uses: actions/setup-go@v5
+@@ -147,116 +111,85 @@ jobs:
+           go vet ./...
+           go test ./...
+ 
+-      - name: Build release APKs
+-        env:
+-          VERSION: ${{ steps.version.outputs.version }}
++      - name: Generate and seal release bridge
+         run: |
+-          ./scripts/build-release.sh \
+-            -PversionCode="${{ steps.version.outputs.version_code }}" \
+-            -PversionName="${{ steps.version.outputs.version }}"
+-
+-      - name: JVM unit tests
+-        run: ./gradlew :app:testDebugUnitTest
++          ABIS=armeabi-v7a,arm64-v8a,x86,x86_64 ./scripts/build-android-aar.sh &&
++          python3 -B scripts/instadmx_compat.py bridge --receipt "$RUNNER_TEMP/instadmx-release-bridge.json"
+ 
+-      - name: Verify APKs
++      - name: Build signed release APKs
++        id: signed_build
+         env:
++          INSTADMX_RELEASE_BRIDGE_RECEIPT: ${{ runner.temp }}/instadmx-release-bridge.json
+           VERSION: ${{ steps.version.outputs.version }}
+           VERSION_CODE: ${{ steps.version.outputs.version_code }}
++          KEYSTORE_BASE64: ${{ secrets.INSTADMX_KEYSTORE_BASE64 }}
++          SIGNER_PIN: ${{ vars.INSTADMX_SIGNER_SHA256 }}
++          INSTADM_KEYSTORE_PASSWORD: ${{ secrets.INSTADMX_KEYSTORE_PASSWORD }}
++          INSTADM_KEY_ALIAS: ${{ secrets.INSTADMX_KEY_ALIAS }}
++          INSTADM_KEY_PASSWORD: ${{ secrets.INSTADMX_KEY_PASSWORD }}
+         run: |
+-          set -euo pipefail
+-          apksigner="${ANDROID_HOME}/build-tools/${BUILD_TOOLS}/apksigner"
+-          zipalign="${ANDROID_HOME}/build-tools/${BUILD_TOOLS}/zipalign"
+-          aapt2="${ANDROID_HOME}/build-tools/${BUILD_TOOLS}/aapt2"
+-          count=0
+-          for abi in arm64-v8a armeabi-v7a x86_64 x86; do
+-            apk="build/dist/instadm-${VERSION}-${abi}.apk"
+-            if [[ ! -f "$apk" ]]; then
+-              echo "::error::missing $apk"
++          for name in KEYSTORE_BASE64 INSTADM_KEYSTORE_PASSWORD INSTADM_KEY_ALIAS INSTADM_KEY_PASSWORD; do
++            if [[ -z "${!name:-}" ]]; then
++              echo "::error::missing required signing secret $name"
+               exit 1
+             fi
+-            "$apksigner" verify --min-sdk-version 24 "$apk" >/dev/null
+-            "$zipalign" -c -P 16 -v 4 "$apk" >/dev/null
+-            "$aapt2" dump badging "$apk" | grep -q "versionCode='${VERSION_CODE}'"
+-            "$aapt2" dump badging "$apk" | grep -q "versionName='${VERSION}'"
+-            "$aapt2" dump badging "$apk" | grep -q "native-code: '${abi}'"
+-            count=$((count + 1))
+           done
+-          test "$count" -eq 4
+-          (cd build/dist && sha256sum -c SHA256SUMS >/dev/null)
++          umask 077
++          signing_dir=$(mktemp -d "$RUNNER_TEMP/instadmx-signing.XXXXXXXX") || exit 1
++          trap 'rm -rf -- "$signing_dir"' EXIT
++          export INSTADM_KEYSTORE="$signing_dir/release.jks"
++          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$INSTADM_KEYSTORE" || exit 1
++          unset KEYSTORE_BASE64
++          keytool -exportcert -keystore "$INSTADM_KEYSTORE" \
++            -storepass:env INSTADM_KEYSTORE_PASSWORD -alias "$INSTADM_KEY_ALIAS" \
++            -file "$signing_dir/signer.der" >/dev/null || exit 1
++          signer=$(sha256sum "$signing_dir/signer.der") || exit 1
++          signer=${signer%% *}
++          [[ "$signer" =~ ^[0-9a-f]{64}$ ]] || exit 1
++          # The protected environment owns the stable public signing pin.
++          [[ "$SIGNER_PIN" =~ ^[0-9a-f]{64}$ && "$SIGNER_PIN" == "$signer" ]] || {
++            echo "::error::configured signing certificate does not match the protected fork pin"
++            exit 1
++          }
++          printf 'signer_sha256=%s\n' "$signer" >> "$GITHUB_OUTPUT" || exit 1
++          umask 022
++          python3 -B scripts/instadmx_release.py build || exit 1
+ 
+-      - name: Upload dry-run artifacts
+-        if: github.ref_type != 'tag' && inputs.publish != true
++      - name: JVM unit tests and instrumentation compilation
++        # Serialize memory-intensive Android tasks; R8 and lint share the Gradle heap.
++        run: ./gradlew --no-daemon --no-parallel --max-workers=1 '-Dorg.gradle.jvmargs=-Xmx6144m -Dfile.encoding=UTF-8' -Pkotlin.daemon.jvmargs=-Xmx2048m :app:testDebugUnitTest :app:assembleDebugAndroidTest
++
++      - name: Verify APKs
++        env:
++          INSTADMX_RELEASE_BRIDGE_RECEIPT: ${{ runner.temp }}/instadmx-release-bridge.json
++          VERSION: ${{ steps.version.outputs.version }}
++          VERSION_CODE: ${{ steps.version.outputs.version_code }}
++          INSTADMX_EXPECTED_SIGNER_SHA256: ${{ steps.signed_build.outputs.signer_sha256 }}
++        run: python3 -B scripts/instadmx_release.py verify
++
++      - name: Upload signed qualification artifacts
+         uses: actions/upload-artifact@v4
+         with:
+-          name: instadm-${{ steps.version.outputs.version }}
++          name: instadmx-${{ steps.version.outputs.version }}
+           path: build/dist/*
+           if-no-files-found: error
+ 
+-      - name: Publish GitHub Release
+-        if: github.ref_type == 'tag' || inputs.publish == true
+-        env:
+-          GH_TOKEN: ${{ github.token }}
+-          TAG: ${{ steps.version.outputs.tag }}
+-        run: |
+-          set -euo pipefail
+-          git fetch -q --force origin "+refs/tags/${TAG}:refs/tags/${TAG}" 2>/dev/null || true
+-          notes=(--generate-notes)
+-          if [[ "$(git cat-file -t "refs/tags/${TAG}" 2>/dev/null || true)" == "tag" ]]; then
+-            notes=(--notes-from-tag)
+-          fi
+-          if gh release view "$TAG" >/dev/null 2>&1; then
+-            gh release upload "$TAG" build/dist/* --clobber
+-            exit 0
+-          fi
+-          if [[ "${GITHUB_REF_TYPE}" == "tag" ]] ||
+-             gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${TAG}" >/dev/null 2>&1; then
+-            gh release create "$TAG" build/dist/* \
+-              --title "InstaDM ${TAG}" \
+-              "${notes[@]}"
+-          else
+-            gh release create "$TAG" build/dist/* \
+-              --title "InstaDM ${TAG}" \
+-              "${notes[@]}" \
+-              --target "$GITHUB_SHA"
+-          fi
++      - name: Upload release source and test evidence
++        uses: actions/upload-artifact@v4
++        with:
++          name: instadmx-release-evidence-${{ steps.version.outputs.version }}
++          path: |
++            ${{ runner.temp }}/instadmx-release-bridge.json
++            app/build/test-results/testDebugUnitTest/TEST-*.xml
++          if-no-files-found: error
+ 
+-      - name: Publish update manifest
++      - name: Publish complete immutable release
+         if: github.ref_type == 'tag' || inputs.publish == true
+         env:
+           GH_TOKEN: ${{ github.token }}
+           TAG: ${{ steps.version.outputs.tag }}
++          INSTADMX_RELEASE_BRIDGE_RECEIPT: ${{ runner.temp }}/instadmx-release-bridge.json
+           VERSION: ${{ steps.version.outputs.version }}
+           VERSION_CODE: ${{ steps.version.outputs.version_code }}
+-        run: |
+-          set -euo pipefail
+-          notes=""
+-          if [[ "$(git cat-file -t "refs/tags/${TAG}" 2>/dev/null || true)" == "tag" ]]; then
+-            # Signed tags append a signature block that the update dialog would
+-            # otherwise render as base64.
+-            notes="$(git tag -l --format='%(contents)' "$TAG" |
+-              sed '/^-----BEGIN [A-Z]* SIGNATURE-----$/,$d')"
+-          fi
+-          apks='{}'
+-          for abi in arm64-v8a armeabi-v7a x86_64 x86; do
+-            apk="build/dist/instadm-${VERSION}-${abi}.apk"
+-            if [[ ! -f "$apk" ]]; then
+-              echo "::error::missing $apk"
+-              exit 1
+-            fi
+-            apks="$(jq -c \
+-              --arg abi "$abi" \
+-              --arg url "https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/instadm-${VERSION}-${abi}.apk" \
+-              --arg size "$(stat -c %s "$apk")" \
+-              --arg sha256 "$(sha256sum "$apk" | cut -d' ' -f1)" \
+-              --argjson apks "$apks" \
+-              '$apks + {($abi): {url: $url, size: ($size | tonumber), sha256: $sha256}}' <<< '{}')"
+-          done
+-          jq -n \
+-            --arg version "$VERSION" \
+-            --argjson versionCode "$VERSION_CODE" \
+-            --arg notes "$notes" \
+-            --argjson apks "$apks" \
+-            '{version: $version, versionCode: $versionCode, notes: $notes, apks: $apks}' \
+-            > build/dist/latest.json
+-          # Uploaded last, so the manifest never advertises an APK that is not there yet.
+-          gh release upload "$TAG" build/dist/latest.json --clobber
++          INSTADMX_EXPECTED_SIGNER_SHA256: ${{ steps.signed_build.outputs.signer_sha256 }}
++        run: python3 -B scripts/instadmx_release.py publish
+diff --git a/scripts/build-dev.sh b/scripts/build-dev.sh
+index c2b17200b9533c348642abdbc9d4dc8c6a2821e4..e40f3f99087922212706d3bbf4a121c4d3ca7cd7 100755
+--- a/scripts/build-dev.sh
++++ b/scripts/build-dev.sh
+@@ -1,5 +1,5 @@
+ #!/usr/bin/env bash
+-# Builds a release-parity, side-by-side dev APK (com.goldrift.instadm.dev) for a
++# Builds a release-parity, side-by-side dev APK (io.github.mikeyphw.instadmx.dev) for a
+ # single ABI, signed with the local debug keystore. Optional --serve hosts the
+ # APK over LAN with a terminal QR code; --install pushes it over adb.
+ set -euo pipefail
+@@ -16,7 +16,7 @@ usage() {
+   cat <<'EOF'
+ Usage: scripts/build-dev.sh [options]
+ 
+-Builds a signed, R8-optimized side-by-side APK (com.goldrift.instadm.dev) for a
++Builds a signed, R8-optimized side-by-side APK (io.github.mikeyphw.instadmx.dev) for a
+ single ABI (default: arm64-v8a) without needing the release keystore.
+ 
+ Options:
+@@ -162,7 +162,7 @@ if [[ "$install_adb" -eq 1 ]]; then
+   echo
+   echo "Installing on connected device..."
+   "$adb_bin" install -r "$out_apk"
+-  "$adb_bin" shell am start -n com.goldrift.instadm.dev/com.goldrift.instadm.MainActivity >/dev/null
++  "$adb_bin" shell am start -n io.github.mikeyphw.instadmx.dev/com.goldrift.instadm.MainActivity >/dev/null
+ fi
+ 
+ if [[ "$serve" -eq 1 ]]; then
+diff --git a/scripts/build-release.sh b/scripts/build-release.sh
+index b6923539d551734aa13f4c2934d0d52bd3554fe0..26590bd7f32f9e1f46da258bc68380434455b27b 100755
+--- a/scripts/build-release.sh
++++ b/scripts/build-release.sh
+@@ -3,8 +3,8 @@ set -euo pipefail
+ 
+ repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+ 
+-if [[ -n "${VERSION:-}" && ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+-  echo "error: VERSION must be MAJOR.MINOR.PATCH, got '$VERSION'" >&2
++if [[ -n "${VERSION:-}" && ! "$VERSION" =~ ^[0-9]+\.[0-9]{1,2}\.[0-9]{1,2}-x\.[0-9]{1,2}$ ]]; then
++  echo "error: VERSION must be MAJOR.MINOR.PATCH-x.REVISION, got '$VERSION'" >&2
+   exit 1
+ fi
+ 
+@@ -27,7 +27,7 @@ if [[ -n "${VERSION:-}" ]]; then
+     name="${name#app-}"
+     name="${name%-release-unsigned.apk}"
+     name="${name%-release.apk}"
+-    cp "$apk" "$dist/instadm-${VERSION}-${name}.apk"
++    cp "$apk" "$dist/instadmx-${VERSION}-${name}.apk"
+   done
+   apk_count="$(find "$dist" -maxdepth 1 -type f -name '*.apk' | wc -l)"
+   if [[ "$apk_count" -ne 4 ]]; then

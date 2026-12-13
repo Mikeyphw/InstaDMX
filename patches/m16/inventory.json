@@ -1,0 +1,2977 @@
+{
+  "fork": {
+    "commit": "9cd13f0388ec26c88a12c075252d6e7b41ab4c98",
+    "repository": "Mikeyphw/InstaDMX",
+    "tree": "e950d5d2286de83aff8ce4745b2ccd5b42f98fab"
+  },
+  "path_count": 224,
+  "records": [
+    {
+      "disposition": "patch",
+      "fork": {
+        "mode": "100644",
+        "oid": "80d43504f065dba1ca2cee28e9f024394a42e5d0",
+        "type": "blob"
+      },
+      "patch": "01-fork-identity",
+      "path": ".agents/reference.md",
+      "status": "M",
+      "upstream": {
+        "mode": "100644",
+        "oid": "20fbf61694dc5e8348ab7f7e1591797db28a09e5",
+        "type": "blob"
+      }
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "86eb47a6f6e752038d8e36ba1cd515f0c32bfa21",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": ".github/workflows/instadmx-ci.yml",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "c2a6bfe39a36d3a442e9d0a6260b9e16f240f732",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": ".github/workflows/instadmx-main-compat.yml",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "38f4d6333331a1e2649e32c4af849c32a4c85d02",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": ".github/workflows/instadmx-sync.yml",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "patch",
+      "fork": {
+        "mode": "100644",
+        "oid": "7331fa090e525cc4b5a109a02741bf528d1d0c04",
+        "type": "blob"
+      },
+      "patch": "07-release-and-build-controls",
+      "path": ".github/workflows/release.yml",
+      "status": "M",
+      "upstream": {
+        "mode": "100644",
+        "oid": "8ad1d9584c7454444aa2471a6d8ae27b2e8961f3",
+        "type": "blob"
+      }
+    },
+    {
+      "disposition": "patch",
+      "fork": {
+        "mode": "100644",
+        "oid": "7d86e60a0110e53c3dee63939fe743bb646ea52d",
+        "type": "blob"
+      },
+      "patch": "08-documentation-and-screenshot-layout",
+      "path": "AGENTS.md",
+      "status": "M",
+      "upstream": {
+        "mode": "100644",
+        "oid": "36bde67cb17cae0aa938d482a57c300fbb15c4a8",
+        "type": "blob"
+      }
+    },
+    {
+      "disposition": "patch",
+      "fork": {
+        "mode": "100644",
+        "oid": "d15523af5c0dce0a64c1b00925033fd78a6552f2",
+        "type": "blob"
+      },
+      "patch": "08-documentation-and-screenshot-layout",
+      "path": "README.md",
+      "status": "M",
+      "upstream": {
+        "mode": "100644",
+        "oid": "56febb868c0d21cde05aa639bfae4c48767b1271",
+        "type": "blob"
+      }
+    },
+    {
+      "disposition": "patch",
+      "fork": {
+        "mode": "100644",
+        "oid": "14204b2c26193daf78910858f75cf8bbff04b03c",
+        "type": "blob"
+      },
+      "patch": "01-fork-identity",
+      "path": "app/build.gradle.kts",
+      "status": "M",
+      "upstream": {
+        "mode": "100644",
+        "oid": "0f1be2eee5e4c64425866c71438dd0177cb6836b",
+        "type": "blob"
+      }
+    },
+    {
+      "disposition": "patch",
+      "fork": {
+        "mode": "100644",
+        "oid": "f40c676374244020f08079bafd6a0d5d9f56a563",
+        "type": "blob"
+      },
+      "patch": "04-media-data-and-chat-integration",
+      "path": "app/src/androidTest/java/com/goldrift/instadm/ChatStoreTest.kt",
+      "status": "M",
+      "upstream": {
+        "mode": "100644",
+        "oid": "ec71d31594dfb0083e9f54d6196be6f4aceda398",
+        "type": "blob"
+      }
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "e63630692490fec2026ab4d1d1fa25755bd9e4b7",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "app/src/androidTest/java/io/github/mikeyphw/instadmx/appearance/ConversationAppearanceUiTest.kt",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "98b2f6467cbeae968de2d50402dfebefec764421",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "app/src/androidTest/java/io/github/mikeyphw/instadmx/appearance/InboxAppearanceUiTest.kt",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "2b9519b54942c7de6936772d1bb9b504d7de7831",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "app/src/androidTest/java/io/github/mikeyphw/instadmx/appearance/VisualEditorUiTest.kt",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "4600ab784d4f5f4df4bc9badd3676aa03a5faf7b",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "app/src/androidTest/java/io/github/mikeyphw/instadmx/settings/ForkPreferencesInstrumentedTest.kt",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "bdd04e892f46a164f2c6f89faeecc8d8ec819b8a",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "app/src/androidTest/java/io/github/mikeyphw/instadmx/settings/InstaDmxIdentityInstrumentedTest.kt",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "patch",
+      "fork": {
+        "mode": "100644",
+        "oid": "9f8cfd78edfd4efc3e4b179f3289df58aeab5fdf",
+        "type": "blob"
+      },
+      "patch": "04-media-data-and-chat-integration",
+      "path": "app/src/demo/java/com/goldrift/instadm/demo/DemoData.kt",
+      "status": "M",
+      "upstream": {
+        "mode": "100644",
+        "oid": "b7bfefb89c8df90fc15da7b92ef8f96d82e1643e",
+        "type": "blob"
+      }
+    },
+    {
+      "disposition": "patch",
+      "fork": {
+        "mode": "100644",
+        "oid": "467b85219cd6640cd454fe3e6a628e7bf0f2ebc4",
+        "type": "blob"
+      },
+      "patch": "04-media-data-and-chat-integration",
+      "path": "app/src/demo/java/com/goldrift/instadm/demo/DemoProtocol.kt",
+      "status": "M",
+      "upstream": {
+        "mode": "100644",
+        "oid": "3645d18282e414e814aadeb760a4c3ed1fb7341b",
+        "type": "blob"
+      }
+    },
+    {
+      "disposition": "patch",
+      "fork": {
+        "mode": "100644",
+        "oid": "5f58e5094c0740cb0a3b17369a99ce14a880591d",
+        "type": "blob"
+      },
+      "patch": "01-fork-identity",
+      "path": "app/src/demo/res/values/strings.xml",
+      "status": "M",
+      "upstream": {
+        "mode": "100644",
+        "oid": "afae3ea8e50cb5c36a13bcc30663003548cd0ba3",
+        "type": "blob"
+      }
+    },
+    {
+      "disposition": "patch",
+      "fork": {
+        "mode": "100644",
+        "oid": "c6584345a1cf172fe01843148a28ea0170b380c0",
+        "type": "blob"
+      },
+      "patch": "01-fork-identity",
+      "path": "app/src/dev/res/values/strings.xml",
+      "status": "M",
+      "upstream": {
+        "mode": "100644",
+        "oid": "daf1f9bcee199b12d0003376f990fdfca6298bfc",
+        "type": "blob"
+      }
+    },
+    {
+      "disposition": "patch",
+      "fork": {
+        "mode": "100644",
+        "oid": "aa078bc65dc8345c2b968c7b490887644adea7c5",
+        "type": "blob"
+      },
+      "patch": "01-fork-identity",
+      "path": "app/src/main/AndroidManifest.xml",
+      "status": "M",
+      "upstream": {
+        "mode": "100644",
+        "oid": "a2d9a1f1f95762ae4b051c50061a694889f02909",
+        "type": "blob"
+      }
+    },
+    {
+      "disposition": "patch",
+      "fork": {
+        "mode": "100644",
+        "oid": "6769b57315bd5016a6dd922c1921065bb4f021ba",
+        "type": "blob"
+      },
+      "patch": "02-settings-host-integration",
+      "path": "app/src/main/java/com/goldrift/instadm/InstaDmApplication.kt",
+      "status": "M",
+      "upstream": {
+        "mode": "100644",
+        "oid": "a2816c58dc5ce6e8ab37dfeb31c8b36cd8660bc6",
+        "type": "blob"
+      }
+    },
+    {
+      "disposition": "patch",
+      "fork": {
+        "mode": "100644",
+        "oid": "098c29a77577c0427eea13de90bdd852b8895cc7",
+        "type": "blob"
+      },
+      "patch": "02-settings-host-integration",
+      "path": "app/src/main/java/com/goldrift/instadm/MainActivity.kt",
+      "status": "M",
+      "upstream": {
+        "mode": "100644",
+        "oid": "7eb43cc4c076926f2d98552d38c363b148821166",
+        "type": "blob"
+      }
+    },
+    {
+      "disposition": "patch",
+      "fork": {
+        "mode": "100644",
+        "oid": "907a2517940d1752544024c49b313eef598003cc",
+        "type": "blob"
+      },
+      "patch": "02-settings-host-integration",
+      "path": "app/src/main/java/com/goldrift/instadm/data/AppSettings.kt",
+      "status": "M",
+      "upstream": {
+        "mode": "100644",
+        "oid": "2cbf3a4e4e465a60e3e45b7f6ad511febce38746",
+        "type": "blob"
+      }
+    },
+    {
+      "disposition": "patch",
+      "fork": {
+        "mode": "100644",
+        "oid": "c7b7ee356e11899f98aed567acbcb4de6749a6f5",
+        "type": "blob"
+      },
+      "patch": "04-media-data-and-chat-integration",
+      "path": "app/src/main/java/com/goldrift/instadm/data/ChatStore.kt",
+      "status": "M",
+      "upstream": {
+        "mode": "100644",
+        "oid": "ae4998e90e6892cdcfa96dc01b256e2379206d1c",
+        "type": "blob"
+      }
+    },
+    {
+      "disposition": "patch",
+      "fork": {
+        "mode": "100644",
+        "oid": "ec5a7bd1328bd344f0b8fe33d9692863e8992f38",
+        "type": "blob"
+      },
+      "patch": "04-media-data-and-chat-integration",
+      "path": "app/src/main/java/com/goldrift/instadm/data/MediaModels.kt",
+      "status": "M",
+      "upstream": {
+        "mode": "100644",
+        "oid": "466fa26ee3dded0d0c5038ff755175dce3e45261",
+        "type": "blob"
+      }
+    },
+    {
+      "disposition": "patch",
+      "fork": {
+        "mode": "100644",
+        "oid": "650fa8b558ea8f73ccd753ddc8ad67344981d780",
+        "type": "blob"
+      },
+      "patch": "04-media-data-and-chat-integration",
+      "path": "app/src/main/java/com/goldrift/instadm/data/MessageMedia.kt",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "patch",
+      "fork": {
+        "mode": "100644",
+        "oid": "f935ca09155e7241fbedc94ea08233dc79f272c2",
+        "type": "blob"
+      },
+      "patch": "04-media-data-and-chat-integration",
+      "path": "app/src/main/java/com/goldrift/instadm/data/Outbox.kt",
+      "status": "M",
+      "upstream": {
+        "mode": "100644",
+        "oid": "996eddc692ed76b4c833c8facbbd6f6dc7d393ae",
+        "type": "blob"
+      }
+    },
+    {
+      "disposition": "patch",
+      "fork": {
+        "mode": "100644",
+        "oid": "4e7f473bd19cf42854b3ad2d47eeb9405eac29a5",
+        "type": "blob"
+      },
+      "patch": "04-media-data-and-chat-integration",
+      "path": "app/src/main/java/com/goldrift/instadm/data/ProtocolRepository.kt",
+      "status": "M",
+      "upstream": {
+        "mode": "100644",
+        "oid": "0663fbd6ff776db9dbb4e68d38de686e5a323df2",
+        "type": "blob"
+      }
+    },
+    {
+      "disposition": "patch",
+      "fork": {
+        "mode": "100644",
+        "oid": "1445771845b08727a18c155ae0a89da76fedc639",
+        "type": "blob"
+      },
+      "patch": "02-settings-host-integration",
+      "path": "app/src/main/java/com/goldrift/instadm/data/SettingsStore.kt",
+      "status": "M",
+      "upstream": {
+        "mode": "100644",
+        "oid": "c06fbf873442290824d02a630826b2012ec98250",
+        "type": "blob"
+      }
+    },
+    {
+      "disposition": "patch",
+      "fork": {
+        "mode": "100644",
+        "oid": "445054ff40ac0273c66c322a3ef8b41bbd09a603",
+        "type": "blob"
+      },
+      "patch": "04-media-data-and-chat-integration",
+      "path": "app/src/main/java/com/goldrift/instadm/data/db/AttachmentEntity.kt",
+      "status": "M",
+      "upstream": {
+        "mode": "100644",
+        "oid": "849887ae66ef3a3f5af3277d4e8e151d61c32097",
+        "type": "blob"
+      }
+    },
+    {
+      "disposition": "patch",
+      "fork": {
+        "mode": "100644",
+        "oid": "a292a465ceacf1616cd423f675030d0e6b1c013a",
+        "type": "blob"
+      },
+      "patch": "04-media-data-and-chat-integration",
+      "path": "app/src/main/java/com/goldrift/instadm/data/db/InstaDmDatabase.kt",
+      "status": "M",
+      "upstream": {
+        "mode": "100644",
+        "oid": "88c4dd32fa462ac9f5236e0045a89403dccdd16f",
+        "type": "blob"
+      }
+    },
+    {
+      "disposition": "patch",
+      "fork": {
+        "mode": "100644",
+        "oid": "da3c1a0e911a546ba21484513902c3c26bf4c319",
+        "type": "blob"
+      },
+      "patch": "04-media-data-and-chat-integration",
+      "path": "app/src/main/java/com/goldrift/instadm/data/db/MessageDao.kt",
+      "status": "M",
+      "upstream": {
+        "mode": "100644",
+        "oid": "d9fc53c8001c1e45ae142ce5b83084b02c5edf54",
+        "type": "blob"
+      }
+    },
+    {
+      "disposition": "patch",
+      "fork": {
+        "mode": "100644",
+        "oid": "c3e1e81eb075ccf41f9cbbbe4e648a9789f69e56",
+        "type": "blob"
+      },
+      "patch": "05-adaptive-sync",
+      "path": "app/src/main/java/com/goldrift/instadm/service/BackgroundSyncController.kt",
+      "status": "M",
+      "upstream": {
+        "mode": "100644",
+        "oid": "f3f2fc077dce36adc86a68c89a05f8ad3a10f301",
+        "type": "blob"
+      }
+    },
+    {
+      "disposition": "patch",
+      "fork": {
+        "mode": "100644",
+        "oid": "d95979c5afd575733297a2bd906a1808411ac534",
+        "type": "blob"
+      },
+      "patch": "05-adaptive-sync",
+      "path": "app/src/main/java/com/goldrift/instadm/service/ForegroundRealtimeWatch.kt",
+      "status": "M",
+      "upstream": {
+        "mode": "100644",
+        "oid": "46c4b38f620767e9e545fab6ca25872d495c6dd0",
+        "type": "blob"
+      }
+    },
+    {
+      "disposition": "patch",
+      "fork": {
+        "mode": "100644",
+        "oid": "71c218a6dbcf9bfc4cad5b7119df09554bf1aee8",
+        "type": "blob"
+      },
+      "patch": "05-adaptive-sync",
+      "path": "app/src/main/java/com/goldrift/instadm/service/PeriodicSyncRunner.kt",
+      "status": "M",
+      "upstream": {
+        "mode": "100644",
+        "oid": "41ea8d1117f85799c59870d0b514bfddbbafa40c",
+        "type": "blob"
+      }
+    },
+    {
+      "disposition": "patch",
+      "fork": {
+        "mode": "100644",
+        "oid": "24193769cd19d0c15bd7336a7daf08427ef8424f",
+        "type": "blob"
+      },
+      "patch": "05-adaptive-sync",
+      "path": "app/src/main/java/com/goldrift/instadm/service/PeriodicSyncWorker.kt",
+      "status": "M",
+      "upstream": {
+        "mode": "100644",
+        "oid": "bc89dc40f9e80b68eab83d2ab1b2ae51b2f7fd26",
+        "type": "blob"
+      }
+    },
+    {
+      "disposition": "patch",
+      "fork": {
+        "mode": "100644",
+        "oid": "bca4c7a81580e511b6ced5c20050da8f90a36322",
+        "type": "blob"
+      },
+      "patch": "05-adaptive-sync",
+      "path": "app/src/main/java/com/goldrift/instadm/service/RealtimeService.kt",
+      "status": "M",
+      "upstream": {
+        "mode": "100644",
+        "oid": "adbb4a9ef8bffdaf6fdadc78f63133ded16daba5",
+        "type": "blob"
+      }
+    },
+    {
+      "disposition": "patch",
+      "fork": {
+        "mode": "100644",
+        "oid": "495607ad3c7ee8c71fcaf64b98d8d6cf5aa7fa0d",
+        "type": "blob"
+      },
+      "patch": "02-settings-host-integration",
+      "path": "app/src/main/java/com/goldrift/instadm/ui/InstaDmApp.kt",
+      "status": "M",
+      "upstream": {
+        "mode": "100644",
+        "oid": "afa8f8e6c5fb9c0bc8a3330d594ff0ac175e5747",
+        "type": "blob"
+      }
+    },
+    {
+      "disposition": "patch",
+      "fork": {
+        "mode": "100644",
+        "oid": "abab116a323321d99396051d0a65bb5953006a47",
+        "type": "blob"
+      },
+      "patch": "04-media-data-and-chat-integration",
+      "path": "app/src/main/java/com/goldrift/instadm/ui/chat/ChatScreen.kt",
+      "status": "M",
+      "upstream": {
+        "mode": "100644",
+        "oid": "a615e1d36dc9f6da60c243f2a6c6602d692a9e99",
+        "type": "blob"
+      }
+    },
+    {
+      "disposition": "patch",
+      "fork": {
+        "mode": "100644",
+        "oid": "283322ff82064fdc38b2645bc172c5582fe56fea",
+        "type": "blob"
+      },
+      "patch": "04-media-data-and-chat-integration",
+      "path": "app/src/main/java/com/goldrift/instadm/ui/chat/InboxState.kt",
+      "status": "M",
+      "upstream": {
+        "mode": "100644",
+        "oid": "5643a99deb36a163e4d9f0b621eaa178938ab756",
+        "type": "blob"
+      }
+    },
+    {
+      "disposition": "patch",
+      "fork": {
+        "mode": "100644",
+        "oid": "a55cfd5d2f5b2e554e1c75e9b9af77709add33be",
+        "type": "blob"
+      },
+      "patch": "04-media-data-and-chat-integration",
+      "path": "app/src/main/java/com/goldrift/instadm/ui/chat/LinkPreview.kt",
+      "status": "M",
+      "upstream": {
+        "mode": "100644",
+        "oid": "2590253615de6de318789f701907b5596bfc86d3",
+        "type": "blob"
+      }
+    },
+    {
+      "disposition": "patch",
+      "fork": {
+        "mode": "100644",
+        "oid": "ecc3b66e0c005c20652f93792b835c6931c49dac",
+        "type": "blob"
+      },
+      "patch": "04-media-data-and-chat-integration",
+      "path": "app/src/main/java/com/goldrift/instadm/ui/chat/MediaPlayerMath.kt",
+      "status": "M",
+      "upstream": {
+        "mode": "100644",
+        "oid": "e986d3d45f443b19d7608245bde9ff9ee113ead1",
+        "type": "blob"
+      }
+    },
+    {
+      "disposition": "patch",
+      "fork": {
+        "mode": "100644",
+        "oid": "b94dd24e956650d87bb78cf65805fb563b6c7592",
+        "type": "blob"
+      },
+      "patch": "04-media-data-and-chat-integration",
+      "path": "app/src/main/java/com/goldrift/instadm/ui/chat/MediaViewer.kt",
+      "status": "M",
+      "upstream": {
+        "mode": "100644",
+        "oid": "47f08962c7d851a23e601586bf4c4be2b96d1187",
+        "type": "blob"
+      }
+    },
+    {
+      "disposition": "patch",
+      "fork": {
+        "mode": "100644",
+        "oid": "2d8b9fdbef7df898f4463a01d1754d5d0fe08617",
+        "type": "blob"
+      },
+      "patch": "04-media-data-and-chat-integration",
+      "path": "app/src/main/java/com/goldrift/instadm/ui/chat/MediaViewerOverlay.kt",
+      "status": "M",
+      "upstream": {
+        "mode": "100644",
+        "oid": "4d5bbae29992b8f53a519824d69733855ab31905",
+        "type": "blob"
+      }
+    },
+    {
+      "disposition": "patch",
+      "fork": {
+        "mode": "100644",
+        "oid": "015c8563f307f7dee1d81eb5f5dd0b07c282c37e",
+        "type": "blob"
+      },
+      "patch": "04-media-data-and-chat-integration",
+      "path": "app/src/main/java/com/goldrift/instadm/ui/chat/ProtocolMapper.kt",
+      "status": "M",
+      "upstream": {
+        "mode": "100644",
+        "oid": "afba9094b0e8ecb532914530054b4eb55166da02",
+        "type": "blob"
+      }
+    },
+    {
+      "disposition": "patch",
+      "fork": {
+        "mode": "100644",
+        "oid": "b39155a5a596182b6ec8036d7d8883dd3f85d532",
+        "type": "blob"
+      },
+      "patch": "03-appearance-and-inbox",
+      "path": "app/src/main/java/com/goldrift/instadm/ui/chat/TranscriptLayout.kt",
+      "status": "M",
+      "upstream": {
+        "mode": "100644",
+        "oid": "1c190edfe225003750fb84489f89ed307064d4c8",
+        "type": "blob"
+      }
+    },
+    {
+      "disposition": "patch",
+      "fork": {
+        "mode": "100644",
+        "oid": "2ce0dc15f33f6ca5b7642d4366688832455e5a84",
+        "type": "blob"
+      },
+      "patch": "04-media-data-and-chat-integration",
+      "path": "app/src/main/java/com/goldrift/instadm/ui/chat/VoiceNote.kt",
+      "status": "M",
+      "upstream": {
+        "mode": "100644",
+        "oid": "65a69fff849d576be1f77dc5adde7138d721df19",
+        "type": "blob"
+      }
+    },
+    {
+      "disposition": "patch",
+      "fork": {
+        "mode": "100644",
+        "oid": "794418ca56949857a91327c0eb1cc7bc4106b80c",
+        "type": "blob"
+      },
+      "patch": "03-appearance-and-inbox",
+      "path": "app/src/main/java/com/goldrift/instadm/ui/inbox/InboxScreen.kt",
+      "status": "M",
+      "upstream": {
+        "mode": "100644",
+        "oid": "b37918a2245e5e93ade1198fd9b648ddba6e6c42",
+        "type": "blob"
+      }
+    },
+    {
+      "disposition": "patch",
+      "fork": {
+        "mode": "100644",
+        "oid": "bc2fcd76fc83d4cbe116a6dc54d650233eb8a9b9",
+        "type": "blob"
+      },
+      "patch": "02-settings-host-integration",
+      "path": "app/src/main/java/com/goldrift/instadm/ui/settings/SettingsScreen.kt",
+      "status": "M",
+      "upstream": {
+        "mode": "100644",
+        "oid": "a83a1909084ce01f38a4f54ce0949c9543ff76c6",
+        "type": "blob"
+      }
+    },
+    {
+      "disposition": "patch",
+      "fork": {
+        "mode": "100644",
+        "oid": "c722879ef8c78727b0ecf3c237983d42d95f4c46",
+        "type": "blob"
+      },
+      "patch": "03-appearance-and-inbox",
+      "path": "app/src/main/java/com/goldrift/instadm/ui/theme/Theme.kt",
+      "status": "M",
+      "upstream": {
+        "mode": "100644",
+        "oid": "afb2000bb53932e3872038a3bf7f5cb68c0aad35",
+        "type": "blob"
+      }
+    },
+    {
+      "disposition": "patch",
+      "fork": {
+        "mode": "100644",
+        "oid": "c8739e35730d0dcb836fa18b3bbe36e5ab120e19",
+        "type": "blob"
+      },
+      "patch": "03-appearance-and-inbox",
+      "path": "app/src/main/java/com/goldrift/instadm/ui/theme/Type.kt",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "patch",
+      "fork": {
+        "mode": "100644",
+        "oid": "66e2a0df530be90199270c75990ea6e2c5d164b1",
+        "type": "blob"
+      },
+      "patch": "06-independent-updater",
+      "path": "app/src/main/java/com/goldrift/instadm/ui/update/UpdateDialog.kt",
+      "status": "M",
+      "upstream": {
+        "mode": "100644",
+        "oid": "cdab4c1e7ab0f7ae0b2f71facf147654ffbea29b",
+        "type": "blob"
+      }
+    },
+    {
+      "disposition": "patch",
+      "fork": {
+        "mode": "100644",
+        "oid": "c63938abd97dc48bb5739fbdf7c210bbce5bc841",
+        "type": "blob"
+      },
+      "patch": "06-independent-updater",
+      "path": "app/src/main/java/com/goldrift/instadm/update/UpdateInstaller.kt",
+      "status": "M",
+      "upstream": {
+        "mode": "100644",
+        "oid": "73fc3757cc4d76caec3dce0ac3ba7d05750ab0a5",
+        "type": "blob"
+      }
+    },
+    {
+      "disposition": "patch",
+      "fork": {
+        "mode": "100644",
+        "oid": "9f67e620f35654ea645fd36778cee6be0c17ab05",
+        "type": "blob"
+      },
+      "patch": "06-independent-updater",
+      "path": "app/src/main/java/com/goldrift/instadm/update/UpdateManager.kt",
+      "status": "M",
+      "upstream": {
+        "mode": "100644",
+        "oid": "2c160a94d470e10d4be4c479202b603d334fc351",
+        "type": "blob"
+      }
+    },
+    {
+      "disposition": "patch",
+      "fork": {
+        "mode": "100644",
+        "oid": "25e8518a166127734485ec72606250f12af870ea",
+        "type": "blob"
+      },
+      "patch": "06-independent-updater",
+      "path": "app/src/main/java/com/goldrift/instadm/update/UpdateManifest.kt",
+      "status": "M",
+      "upstream": {
+        "mode": "100644",
+        "oid": "c943e6a221673a25a44d6c2c03e41ba8d296ce2a",
+        "type": "blob"
+      }
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "00665f0f7b8e29206333de244054e225e50eef05",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "app/src/main/java/io/github/mikeyphw/instadmx/appearance/AppearanceProfile.kt",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "0b74ce2d94310137ebdef9580a8d991dde6a82ac",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "app/src/main/java/io/github/mikeyphw/instadmx/appearance/ChatAppearance.kt",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "f8b635b6512acbbcd8ece390de651e2ed47e7baf",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "app/src/main/java/io/github/mikeyphw/instadmx/appearance/ChatAppearanceSettings.kt",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "ba49015d2ee9ee2455f5ae6321a63bd4e650cf7d",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "app/src/main/java/io/github/mikeyphw/instadmx/appearance/InboxPresentation.kt",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "d942d28d2e111ddf41eafed5ba3615b17cf04a2a",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "app/src/main/java/io/github/mikeyphw/instadmx/integration/ForkPreferenceCodec.kt",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "1bb8dedad3a98a584fc0d94195f64444360284c4",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "app/src/main/java/io/github/mikeyphw/instadmx/integration/ForkSettingsPort.kt",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "4fdb9950ae59f00a31328ad8cb3d42982c5acc46",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "app/src/main/java/io/github/mikeyphw/instadmx/media/AttachmentPolicy.kt",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "0526c47874202a09e8c491badd31f08783f239bb",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "app/src/main/java/io/github/mikeyphw/instadmx/media/ConversationMedia.kt",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "e8f581e7abd368ac3d192565bd4c677d93a64736",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "app/src/main/java/io/github/mikeyphw/instadmx/media/ConversationMediaSheet.kt",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "0c76413cd7d35afdfc0b08033fd71cc82aab6412",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "app/src/main/java/io/github/mikeyphw/instadmx/media/LimitedMediaPolicy.kt",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "b114a596b0f6c9856947dee99fd3a11c830b1af6",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "app/src/main/java/io/github/mikeyphw/instadmx/media/MediaCache.kt",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "ad2dfd683cb718d9614681350faa7d5816fd50a9",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "app/src/main/java/io/github/mikeyphw/instadmx/media/MediaExport.kt",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "1b813d84bb8502d1ca51346a79e3de3e37c15473",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "app/src/main/java/io/github/mikeyphw/instadmx/media/MediaExportPolicy.kt",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "8d15a47d9ffb1f2ee83ce93646357f3759acd3c5",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "app/src/main/java/io/github/mikeyphw/instadmx/settings/BoundedDocument.kt",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "8532a6b7c1ddc6eab97ca0cadea3c0d72dc34279",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "app/src/main/java/io/github/mikeyphw/instadmx/settings/ForkPreferences.kt",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "d49bceec0c9ad4a1b0714fa9e82a72d12907515c",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "app/src/main/java/io/github/mikeyphw/instadmx/settings/ForkSettings.kt",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "fcc7d13d76a455dc37735c8dd687abc3366c4d51",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "app/src/main/java/io/github/mikeyphw/instadmx/sync/AdaptiveSyncCoordinator.kt",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "d9119d532e12bc762614ff1835b5dee115a1f3bb",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "app/src/main/java/io/github/mikeyphw/instadmx/sync/AdaptiveSyncOptions.kt",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "ecebd2d069d7a367fef6756c5aef7d8eb88297c2",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "app/src/main/java/io/github/mikeyphw/instadmx/sync/AdaptiveSyncPolicy.kt",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "cf5f50696780b237cfe826437f4fcb949d1e4250",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "app/src/main/java/io/github/mikeyphw/instadmx/updater/UpdateHttp.kt",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "8f554273516d5e074ca3ad3a405f1b95f70b89c0",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "app/src/main/java/io/github/mikeyphw/instadmx/updater/UpdateSecurity.kt",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "5e2120965af19b57219223085a29ac6954903e51",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "app/src/main/res/drawable/instadmx_icon_backplate.xml",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "86b99539052748609bdaed2b9613468ef3d8d03d",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "app/src/main/res/drawable/instadmx_icon_foreground.xml",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "1558d25b41d2c794c1e2970d960806113e06214a",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "app/src/main/res/drawable/instadmx_icon_monochrome.xml",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "5eac21b15d6754484b36fa9e57ebaaa9824a21ae",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "app/src/main/res/mipmap-anydpi-v26/instadmx_launcher.xml",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "633c065316490aa31a1d58f1129a4a84ed2340f2",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "app/src/main/res/mipmap-anydpi/instadmx_launcher.xml",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "55fd178f4364989a666475385c7fbafc21deb4a7",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "app/src/main/res/values/instadmx_strings.xml",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "patch",
+      "fork": {
+        "mode": "100644",
+        "oid": "73fe3220e545b106b759141e37d083e89d1cce3a",
+        "type": "blob"
+      },
+      "patch": "02-settings-host-integration",
+      "path": "app/src/main/res/values/strings.xml",
+      "status": "M",
+      "upstream": {
+        "mode": "100644",
+        "oid": "5974d5e46f4a5a3de83e7ca3f04a68fe67c901ce",
+        "type": "blob"
+      }
+    },
+    {
+      "disposition": "patch",
+      "fork": {
+        "mode": "100644",
+        "oid": "4be2c5a989e4cd6a51ab37f9efde6ea2eb8555e3",
+        "type": "blob"
+      },
+      "patch": "02-settings-host-integration",
+      "path": "app/src/main/res/xml/backup_rules.xml",
+      "status": "M",
+      "upstream": {
+        "mode": "100644",
+        "oid": "298d1994f0206e57eb9eec723a42d4d1156f5227",
+        "type": "blob"
+      }
+    },
+    {
+      "disposition": "patch",
+      "fork": {
+        "mode": "100644",
+        "oid": "38bf022364e32fd11ae57e0bcfd71d3666adaf49",
+        "type": "blob"
+      },
+      "patch": "02-settings-host-integration",
+      "path": "app/src/main/res/xml/data_extraction_rules.xml",
+      "status": "M",
+      "upstream": {
+        "mode": "100644",
+        "oid": "ed1f511f98d12c47dfcddb71f0fe94ecc4b7125e",
+        "type": "blob"
+      }
+    },
+    {
+      "disposition": "patch",
+      "fork": {
+        "mode": "100644",
+        "oid": "3107140957596008e9aa6472e6043d24b229dcf0",
+        "type": "blob"
+      },
+      "patch": "04-media-data-and-chat-integration",
+      "path": "app/src/test/java/com/goldrift/instadm/AttachmentShapeTest.kt",
+      "status": "M",
+      "upstream": {
+        "mode": "100644",
+        "oid": "eab2e11e75ed10415e351314ccf412a95033757f",
+        "type": "blob"
+      }
+    },
+    {
+      "disposition": "patch",
+      "fork": {
+        "mode": "100644",
+        "oid": "05e71cdbc30f6f06c69165f0c0793137dbd11394",
+        "type": "blob"
+      },
+      "patch": "05-adaptive-sync",
+      "path": "app/src/test/java/com/goldrift/instadm/BackgroundSyncTest.kt",
+      "status": "M",
+      "upstream": {
+        "mode": "100644",
+        "oid": "b5c285de151805aee55abc4b50299d4cf948e651",
+        "type": "blob"
+      }
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "027c0b8e8a9b5d10bdfec13452aecde04fec21cc",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "app/src/test/java/com/goldrift/instadm/CoveredReadWatermarkTest.kt",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "patch",
+      "fork": {
+        "mode": "100644",
+        "oid": "7533e210c2533ad228765b7a410c8d67a8e8faaa",
+        "type": "blob"
+      },
+      "patch": "04-media-data-and-chat-integration",
+      "path": "app/src/test/java/com/goldrift/instadm/MediaCacheTest.kt",
+      "status": "M",
+      "upstream": {
+        "mode": "100644",
+        "oid": "e6598c4e4e361aeb65308400376a93cdec0d5044",
+        "type": "blob"
+      }
+    },
+    {
+      "disposition": "patch",
+      "fork": {
+        "mode": "100644",
+        "oid": "926631b721624340e16d532de600c13361a2df3c",
+        "type": "blob"
+      },
+      "patch": "04-media-data-and-chat-integration",
+      "path": "app/src/test/java/com/goldrift/instadm/ProtocolRepositoryConcurrencyTest.kt",
+      "status": "M",
+      "upstream": {
+        "mode": "100644",
+        "oid": "d5076e75bb50aea634d737b905504a5552fa5c48",
+        "type": "blob"
+      }
+    },
+    {
+      "disposition": "patch",
+      "fork": {
+        "mode": "100644",
+        "oid": "71bc15dad95c961298a26c87c147063c2598e235",
+        "type": "blob"
+      },
+      "patch": "02-settings-host-integration",
+      "path": "app/src/test/java/com/goldrift/instadm/SettingsStoreTest.kt",
+      "status": "M",
+      "upstream": {
+        "mode": "100644",
+        "oid": "a62b51f36efd48b5413208b0ea63ddb749a932e4",
+        "type": "blob"
+      }
+    },
+    {
+      "disposition": "patch",
+      "fork": {
+        "mode": "100644",
+        "oid": "88243659a1c6033530ca76e2eec139b1a022db50",
+        "type": "blob"
+      },
+      "patch": "03-appearance-and-inbox",
+      "path": "app/src/test/java/com/goldrift/instadm/ThemeColorsTest.kt",
+      "status": "M",
+      "upstream": {
+        "mode": "100644",
+        "oid": "087df6579ca9c4893d8f77f7e41ea7a4ca72be92",
+        "type": "blob"
+      }
+    },
+    {
+      "disposition": "patch",
+      "fork": {
+        "mode": "100644",
+        "oid": "9f81497c573c0da51b8a7ccd080fe785bfd55621",
+        "type": "blob"
+      },
+      "patch": "04-media-data-and-chat-integration",
+      "path": "app/src/test/java/com/goldrift/instadm/ViewOnceNoticeTextTest.kt",
+      "status": "M",
+      "upstream": {
+        "mode": "100644",
+        "oid": "5e0ee1679c5341af3bcb07e30807d1a00ef75c3c",
+        "type": "blob"
+      }
+    },
+    {
+      "disposition": "patch",
+      "fork": {
+        "mode": "100644",
+        "oid": "66c4d550a4e230af0a35ed1bf6bb50003ccc2f4e",
+        "type": "blob"
+      },
+      "patch": "06-independent-updater",
+      "path": "app/src/test/java/com/goldrift/instadm/update/BadgeSeenTest.kt",
+      "status": "M",
+      "upstream": {
+        "mode": "100644",
+        "oid": "feb85bbd3bb3000645d9fdc3eb15fe6e194d5aee",
+        "type": "blob"
+      }
+    },
+    {
+      "disposition": "patch",
+      "fork": {
+        "mode": "100644",
+        "oid": "bd31b779327176a9c9e065cc1433b57d48eec157",
+        "type": "blob"
+      },
+      "patch": "06-independent-updater",
+      "path": "app/src/test/java/com/goldrift/instadm/update/UpdateManifestTest.kt",
+      "status": "M",
+      "upstream": {
+        "mode": "100644",
+        "oid": "3a8a7d7fe47550d6d53cf057645c051b68f98020",
+        "type": "blob"
+      }
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "a741a4ade79f6718398132f920a964c33e340f7f",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "app/src/test/java/io/github/mikeyphw/instadmx/appearance/AppearanceProfileTest.kt",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "d5cd5cb6a88b91503100421d40db118dd3a6ccb9",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "app/src/test/java/io/github/mikeyphw/instadmx/appearance/ConversationAppearanceTest.kt",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "7109e2f576475650410cd74ea4b41ea27ec33c79",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "app/src/test/java/io/github/mikeyphw/instadmx/appearance/InboxAppearanceTest.kt",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "7b77c875936ce81cc9d35649207b88540bad3bb3",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "app/src/test/java/io/github/mikeyphw/instadmx/media/DownloadReliabilityCases.kt",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "6f551b40a1a1b07e1f1359bb6c9f19778b5e46e1",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "app/src/test/java/io/github/mikeyphw/instadmx/media/LimitedMediaPolicyTest.kt",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "e1e4a8b769bb50639a944e3c670ee140a1d7fa2b",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "app/src/test/java/io/github/mikeyphw/instadmx/media/MediaExportPolicyTest.kt",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "a12195b3299fc9511ba1a6071e82f3f601dc6093",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "app/src/test/java/io/github/mikeyphw/instadmx/media/MediaReliabilityCases.kt",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "570a23316492b5a8b9d550275e62b059d9aaa22d",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "app/src/test/java/io/github/mikeyphw/instadmx/media/MediaReliabilityTest.kt",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "b0465266f373dce1e560962fe2ffe30ec6a858af",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "app/src/test/java/io/github/mikeyphw/instadmx/settings/BoundedDocumentTest.kt",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "65b26a2057460124a1f52df72245e7432eda0551",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "app/src/test/java/io/github/mikeyphw/instadmx/sync/AdaptiveSyncCases.kt",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "33292101c993530e013850a365c89bca83ace242",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "app/src/test/java/io/github/mikeyphw/instadmx/sync/AdaptiveSyncTest.kt",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "f044b9a5a5aafb12a7ea6cdb16c3d8b43911d490",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "app/src/test/java/io/github/mikeyphw/instadmx/updater/UpdateSecurityTest.kt",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "patch",
+      "fork": {
+        "mode": "100644",
+        "oid": "0af666a0542ca6ddb725d91fcb9a314bbdf43fb3",
+        "type": "blob"
+      },
+      "patch": "01-fork-identity",
+      "path": "baselineprofile/src/main/java/com/goldrift/instadm/baselineprofile/BaselineProfileGenerator.kt",
+      "status": "M",
+      "upstream": {
+        "mode": "100644",
+        "oid": "e6b412eb0cb3950ddec8a8b1b7ea83173ff3600b",
+        "type": "blob"
+      }
+    },
+    {
+      "disposition": "patch",
+      "fork": {
+        "mode": "100644",
+        "oid": "e7cd705730ace9a49a986a42961aa56f23b5b9a9",
+        "type": "blob"
+      },
+      "patch": "01-fork-identity",
+      "path": "baselineprofile/src/main/java/com/goldrift/instadm/baselineprofile/StartupBenchmarks.kt",
+      "status": "M",
+      "upstream": {
+        "mode": "100644",
+        "oid": "d27af25b949702c6343403beece1c4fe45cb7f3a",
+        "type": "blob"
+      }
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "88906a2f508dc933617a4190f6f6c33f1c9af33d",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "config/delivery-required-ci.json",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "c584c315da415b37f5edb93f94e934e7199eb0e3",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "config/instadmx-assets/instadmx-replay.json",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "d3606d3cad9c901b9432576768debd8b20979ed9",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "config/instadmx-assets/instadmx-sync-ownership.json",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "52e3f12795dd648538f565e3e110b9694a968a3f",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "config/instadmx-assets/instadmx-upstream.json",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "0ded6c82ecd38187fe6ec414d9f2614dccaf4598",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "docs/instadmx-fork.md",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "e82ab773e0a85861c861f7c0c8728019d7c94833",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "docs/roadmaps/instadmx.md",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "16d89917565a0c8bbcfaf605ab2ed462967279f3",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "docs/screenshots/dark/01-inbox-dark.png",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "7ba0be1a8c9e2743b4e4aa881abb9a3ba068a0f3",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "docs/screenshots/dark/02-chat-dark.png",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "650c592f32b786ae97ab3bf52a69a175bc30f096",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "docs/screenshots/dark/03-media-viewer-dark.png",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "f78628267151820ccf79d4ff49930f7d2557eb46",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "docs/screenshots/dark/04-actions-dark.png",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "75978efa0104583e3596556fe8b4bf3b993617e4",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "docs/screenshots/dark/05-group-dark.png",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "1cd294183781a4dfea6ea2e5da0cd04164fcb6db",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "docs/screenshots/dark/06-settings-dark.png",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "fbd2b53b98dc573fe34fc5b86c62364fe4f22e02",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "docs/screenshots/light/01-inbox-light.png",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "dc8a62d844ab98a9267b10292a3225f0cf3e0293",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "docs/screenshots/light/02-chat-light.png",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "72d9c7955f9e60cee1c3c875e07eb66e8a468697",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "docs/screenshots/light/03-media-viewer-light.png",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "7e737209748a86689d487b555b2b7812539e45a1",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "docs/screenshots/light/04-actions-light.png",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "f702538802836c2e22becc8493a873535c0572b5",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "docs/screenshots/light/05-voice-light.png",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "4e0af3ea18fc218d7bea97a1db4fe218c3b3797c",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "docs/screenshots/light/06-echo-light.png",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "57fbc6f274cf4f30a5deaf73a6019a8d0fc9ddd8",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "docs/screenshots/light/07-edit-light.png",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "d61b16afbc0a0267a09cc12fe78e384f03383a1c",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "docs/screenshots/light/08-unsend-light.png",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "50cf0fd0dab83a91b370e1f85927026bd779158f",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "docs/screenshots/light/09-link-and-voice-light.png",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "3f4e3d22df0397f3730f99011a628cf37bce7a63",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "docs/screenshots/light/10-group-light.png",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "495fdc9b85b9a7a1e4bee02d359c757e735635ff",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "docs/screenshots/light/11-media-cards-light.png",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "a58dcabff2938044fcea0bcdab00bc110fe2bcf1",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "docs/screenshots/light/12-search-light.png",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "d3fd6905c2ee751b0caf46b533819a67639febd8",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "docs/screenshots/light/13-account-menu-light.png",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "bd3d24884ff1c9d158202e3ce1abe820589dffbf",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "docs/screenshots/light/14-settings-light.png",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "b5806d3ab1ca6961d055344aadeb7c7c9715ec03",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "docs/screenshots/light/15-banner-light.png",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "b0d18483484be970131cca7e3c611be9d44544d1",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "docs/screenshots/light/16-music-and-location-light.png",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "ef15286d82de8db7d1f8f841e2a07d24728304a9",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "docs/screenshots/light/17-pinned-messages-light.png",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "3e9cf1b597ede4e68986086bfab62386deeb0dc8",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "docs/screenshots/light/18-edit-history-light.png",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "e8a8e1e2366d147498d5960b71f6334110eaecb2",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "docs/screenshots/light/19-group-members-light.png",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "70e246e38054f62388e561014a27e2837d0f96b0",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "docs/screenshots/light/20-mentions-light.png",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "75f946271fc67d1b0d34fde9ee0c937f1c124bdb",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "docs/screenshots/two-pane/01-two-pane-empty-light.png",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "c24d964d74a487ea627787c3396f39c39674cad2",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "docs/screenshots/two-pane/02-two-pane-chat-light.png",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "patch",
+      "fork": {
+        "mode": "100644",
+        "oid": "b26a66910e25e957993f47900b7898a9566466bf",
+        "type": "blob"
+      },
+      "patch": "04-media-data-and-chat-integration",
+      "path": "go-core/README.md",
+      "status": "M",
+      "upstream": {
+        "mode": "100644",
+        "oid": "daf9e6087ec791083b574b48bf2e7dfcb66d341d",
+        "type": "blob"
+      }
+    },
+    {
+      "disposition": "patch",
+      "fork": {
+        "mode": "100644",
+        "oid": "e46050b6f7d58ff4fa0befc43ca9ad57e2f26e82",
+        "type": "blob"
+      },
+      "patch": "04-media-data-and-chat-integration",
+      "path": "go-core/igcore/media.go",
+      "status": "M",
+      "upstream": {
+        "mode": "100644",
+        "oid": "2a7376b149e9e88d4816b2d75da04e0f28ebb30f",
+        "type": "blob"
+      }
+    },
+    {
+      "disposition": "patch",
+      "fork": {
+        "mode": "100644",
+        "oid": "e17cdb9a73f8f06190258930f7109a6728e63ce1",
+        "type": "blob"
+      },
+      "patch": "04-media-data-and-chat-integration",
+      "path": "go-core/igcore/media_test.go",
+      "status": "M",
+      "upstream": {
+        "mode": "100644",
+        "oid": "1d9a6272db992c84c53dfb354532617592c023b4",
+        "type": "blob"
+      }
+    },
+    {
+      "disposition": "patch",
+      "fork": {
+        "mode": "100644",
+        "oid": "a39ffb5880d02dba4d4c33103244abc4b7ced2b2",
+        "type": "blob"
+      },
+      "patch": "04-media-data-and-chat-integration",
+      "path": "go-core/igcore/view.go",
+      "status": "M",
+      "upstream": {
+        "mode": "100644",
+        "oid": "3d117025cceaeffcf44e0eb92fbb9fa44f48d0a2",
+        "type": "blob"
+      }
+    },
+    {
+      "disposition": "patch",
+      "fork": {
+        "mode": "100644",
+        "oid": "84af72d349c2c545671f45b257d5f5a88b0fefff",
+        "type": "blob"
+      },
+      "patch": "04-media-data-and-chat-integration",
+      "path": "go-core/igcore/view_test.go",
+      "status": "M",
+      "upstream": {
+        "mode": "100644",
+        "oid": "ddcdc5d05380892e71494954014653c61a899b06",
+        "type": "blob"
+      }
+    },
+    {
+      "disposition": "patch",
+      "fork": null,
+      "patch": "09-screenshot-dark-removals",
+      "path": "screenshots/dark/01-inbox-dark.png",
+      "status": "D",
+      "upstream": {
+        "mode": "100644",
+        "oid": "96ef492f496db9d50e35eb76ce27192b93e37e3c",
+        "type": "blob"
+      }
+    },
+    {
+      "disposition": "patch",
+      "fork": null,
+      "patch": "09-screenshot-dark-removals",
+      "path": "screenshots/dark/02-chat-dark.png",
+      "status": "D",
+      "upstream": {
+        "mode": "100644",
+        "oid": "c20ebf2988b82e0e632c2b31b435c8c0e60dfb47",
+        "type": "blob"
+      }
+    },
+    {
+      "disposition": "patch",
+      "fork": null,
+      "patch": "09-screenshot-dark-removals",
+      "path": "screenshots/dark/03-media-viewer-dark.png",
+      "status": "D",
+      "upstream": {
+        "mode": "100644",
+        "oid": "13a07b954a030cf732087bc2e5b2b7e903891ca9",
+        "type": "blob"
+      }
+    },
+    {
+      "disposition": "patch",
+      "fork": null,
+      "patch": "09-screenshot-dark-removals",
+      "path": "screenshots/dark/04-actions-dark.png",
+      "status": "D",
+      "upstream": {
+        "mode": "100644",
+        "oid": "da0ecbb2fa6870c6e0d0c2cc7dfffe9a910da6a4",
+        "type": "blob"
+      }
+    },
+    {
+      "disposition": "patch",
+      "fork": null,
+      "patch": "09-screenshot-dark-removals",
+      "path": "screenshots/dark/05-group-dark.png",
+      "status": "D",
+      "upstream": {
+        "mode": "100644",
+        "oid": "7a787c0f826ccf8ff18aa0709573aab738114ec4",
+        "type": "blob"
+      }
+    },
+    {
+      "disposition": "patch",
+      "fork": null,
+      "patch": "09-screenshot-dark-removals",
+      "path": "screenshots/dark/06-settings-dark.png",
+      "status": "D",
+      "upstream": {
+        "mode": "100644",
+        "oid": "492004fec8a90ddbe786f5f3ff2db93812255194",
+        "type": "blob"
+      }
+    },
+    {
+      "disposition": "patch",
+      "fork": null,
+      "patch": "10-screenshot-light-removals",
+      "path": "screenshots/light/01-inbox-light.png",
+      "status": "D",
+      "upstream": {
+        "mode": "100644",
+        "oid": "d76a6b6f40229e57fcfcd0885e2b449a2c30e819",
+        "type": "blob"
+      }
+    },
+    {
+      "disposition": "patch",
+      "fork": null,
+      "patch": "10-screenshot-light-removals",
+      "path": "screenshots/light/02-chat-light.png",
+      "status": "D",
+      "upstream": {
+        "mode": "100644",
+        "oid": "d109245fa43941aa8fd755b3932255f85e8e10eb",
+        "type": "blob"
+      }
+    },
+    {
+      "disposition": "patch",
+      "fork": null,
+      "patch": "10-screenshot-light-removals",
+      "path": "screenshots/light/03-media-viewer-light.png",
+      "status": "D",
+      "upstream": {
+        "mode": "100644",
+        "oid": "32bb3ede4b5962605c9342352f305deb7e1393a2",
+        "type": "blob"
+      }
+    },
+    {
+      "disposition": "patch",
+      "fork": null,
+      "patch": "10-screenshot-light-removals",
+      "path": "screenshots/light/04-actions-light.png",
+      "status": "D",
+      "upstream": {
+        "mode": "100644",
+        "oid": "59040be142fe2fa6a69995189c5f056e7f38e890",
+        "type": "blob"
+      }
+    },
+    {
+      "disposition": "patch",
+      "fork": null,
+      "patch": "10-screenshot-light-removals",
+      "path": "screenshots/light/05-voice-light.png",
+      "status": "D",
+      "upstream": {
+        "mode": "100644",
+        "oid": "2ec145972809ad8fb1c42538d168b49eea832295",
+        "type": "blob"
+      }
+    },
+    {
+      "disposition": "patch",
+      "fork": null,
+      "patch": "10-screenshot-light-removals",
+      "path": "screenshots/light/06-echo-light.png",
+      "status": "D",
+      "upstream": {
+        "mode": "100644",
+        "oid": "9e90a61a610a1350c5c78ae0807daf4c84dbd03c",
+        "type": "blob"
+      }
+    },
+    {
+      "disposition": "patch",
+      "fork": null,
+      "patch": "10-screenshot-light-removals",
+      "path": "screenshots/light/07-edit-light.png",
+      "status": "D",
+      "upstream": {
+        "mode": "100644",
+        "oid": "e742595aeb80e4c9db3c0e83a641631c93bdf1b1",
+        "type": "blob"
+      }
+    },
+    {
+      "disposition": "patch",
+      "fork": null,
+      "patch": "10-screenshot-light-removals",
+      "path": "screenshots/light/08-unsend-light.png",
+      "status": "D",
+      "upstream": {
+        "mode": "100644",
+        "oid": "55279b23d007e74277de17a2088c503c8951f773",
+        "type": "blob"
+      }
+    },
+    {
+      "disposition": "patch",
+      "fork": null,
+      "patch": "10-screenshot-light-removals",
+      "path": "screenshots/light/09-link-and-voice-light.png",
+      "status": "D",
+      "upstream": {
+        "mode": "100644",
+        "oid": "18cbb99d8d362ef7e28635c4b1b68a64c3c565a9",
+        "type": "blob"
+      }
+    },
+    {
+      "disposition": "patch",
+      "fork": null,
+      "patch": "10-screenshot-light-removals",
+      "path": "screenshots/light/10-group-light.png",
+      "status": "D",
+      "upstream": {
+        "mode": "100644",
+        "oid": "e81eab5e33696e40c8c8336665b8416df0250ab8",
+        "type": "blob"
+      }
+    },
+    {
+      "disposition": "patch",
+      "fork": null,
+      "patch": "10-screenshot-light-removals",
+      "path": "screenshots/light/11-media-cards-light.png",
+      "status": "D",
+      "upstream": {
+        "mode": "100644",
+        "oid": "cfddf5c535f9481d29739069963403c3df0afb90",
+        "type": "blob"
+      }
+    },
+    {
+      "disposition": "patch",
+      "fork": null,
+      "patch": "10-screenshot-light-removals",
+      "path": "screenshots/light/12-search-light.png",
+      "status": "D",
+      "upstream": {
+        "mode": "100644",
+        "oid": "9faab75a098a4c5d2b6c09f88dd67dff60cb11e0",
+        "type": "blob"
+      }
+    },
+    {
+      "disposition": "patch",
+      "fork": null,
+      "patch": "10-screenshot-light-removals",
+      "path": "screenshots/light/13-account-menu-light.png",
+      "status": "D",
+      "upstream": {
+        "mode": "100644",
+        "oid": "e4b72b5913a9c66f6c7f43e7677fd6aae25fe3b0",
+        "type": "blob"
+      }
+    },
+    {
+      "disposition": "patch",
+      "fork": null,
+      "patch": "10-screenshot-light-removals",
+      "path": "screenshots/light/14-settings-light.png",
+      "status": "D",
+      "upstream": {
+        "mode": "100644",
+        "oid": "cc5aa8aa99df27601555a347d599e1b20e1359c7",
+        "type": "blob"
+      }
+    },
+    {
+      "disposition": "patch",
+      "fork": null,
+      "patch": "10-screenshot-light-removals",
+      "path": "screenshots/light/15-banner-light.png",
+      "status": "D",
+      "upstream": {
+        "mode": "100644",
+        "oid": "c339e6bed0e1a283a8118ed3617084c982caaece",
+        "type": "blob"
+      }
+    },
+    {
+      "disposition": "patch",
+      "fork": null,
+      "patch": "10-screenshot-light-removals",
+      "path": "screenshots/light/16-music-and-location-light.png",
+      "status": "D",
+      "upstream": {
+        "mode": "100644",
+        "oid": "d63f318dfe5d7386bd90a5321e76a6506068f35b",
+        "type": "blob"
+      }
+    },
+    {
+      "disposition": "patch",
+      "fork": null,
+      "patch": "10-screenshot-light-removals",
+      "path": "screenshots/light/17-pinned-messages-light.png",
+      "status": "D",
+      "upstream": {
+        "mode": "100644",
+        "oid": "ad5653af49f05e51af073d2e351b7ba01ba61862",
+        "type": "blob"
+      }
+    },
+    {
+      "disposition": "patch",
+      "fork": null,
+      "patch": "10-screenshot-light-removals",
+      "path": "screenshots/light/18-edit-history-light.png",
+      "status": "D",
+      "upstream": {
+        "mode": "100644",
+        "oid": "dbf2d79560991c9ed0df6fc9b525990c4de957e3",
+        "type": "blob"
+      }
+    },
+    {
+      "disposition": "patch",
+      "fork": null,
+      "patch": "10-screenshot-light-removals",
+      "path": "screenshots/light/19-group-members-light.png",
+      "status": "D",
+      "upstream": {
+        "mode": "100644",
+        "oid": "272f1892be8fe7ec01537a3f069e370968811850",
+        "type": "blob"
+      }
+    },
+    {
+      "disposition": "patch",
+      "fork": null,
+      "patch": "10-screenshot-light-removals",
+      "path": "screenshots/light/20-mentions-light.png",
+      "status": "D",
+      "upstream": {
+        "mode": "100644",
+        "oid": "a75017ddb70f58319a8368a1cdccd83025baa84f",
+        "type": "blob"
+      }
+    },
+    {
+      "disposition": "patch",
+      "fork": null,
+      "patch": "10-screenshot-light-removals",
+      "path": "screenshots/light/21-profile-light.png",
+      "status": "D",
+      "upstream": {
+        "mode": "100644",
+        "oid": "ebf447ea01c683918011c3a5d4ab04dff0660a9a",
+        "type": "blob"
+      }
+    },
+    {
+      "disposition": "patch",
+      "fork": null,
+      "patch": "10-screenshot-light-removals",
+      "path": "screenshots/light/22-avatar-viewer-light.png",
+      "status": "D",
+      "upstream": {
+        "mode": "100644",
+        "oid": "5fbf4c52352e5269a8afd712059b4435cb4b99a9",
+        "type": "blob"
+      }
+    },
+    {
+      "disposition": "patch",
+      "fork": null,
+      "patch": "10-screenshot-light-removals",
+      "path": "screenshots/light/23-new-group-light.png",
+      "status": "D",
+      "upstream": {
+        "mode": "100644",
+        "oid": "5b934b55c589c3632a44b651ef33c9cc29740087",
+        "type": "blob"
+      }
+    },
+    {
+      "disposition": "patch",
+      "fork": null,
+      "patch": "10-screenshot-light-removals",
+      "path": "screenshots/light/24-message-search-light.png",
+      "status": "D",
+      "upstream": {
+        "mode": "100644",
+        "oid": "f75a21b1e67d890733495ef383ff1b1d24af6de1",
+        "type": "blob"
+      }
+    },
+    {
+      "disposition": "patch",
+      "fork": null,
+      "patch": "11-screenshot-two-pane-removals",
+      "path": "screenshots/two-pane/01-two-pane-empty-light.png",
+      "status": "D",
+      "upstream": {
+        "mode": "100644",
+        "oid": "a8915fb17044243cb0c1e35ac29f2fe2273caedb",
+        "type": "blob"
+      }
+    },
+    {
+      "disposition": "patch",
+      "fork": null,
+      "patch": "11-screenshot-two-pane-removals",
+      "path": "screenshots/two-pane/02-two-pane-chat-light.png",
+      "status": "D",
+      "upstream": {
+        "mode": "100644",
+        "oid": "f2858968656f9301c3b30dffb9f2a55f382dce08",
+        "type": "blob"
+      }
+    },
+    {
+      "disposition": "patch",
+      "fork": {
+        "mode": "100755",
+        "oid": "e40f3f99087922212706d3bbf4a121c4d3ca7cd7",
+        "type": "blob"
+      },
+      "patch": "07-release-and-build-controls",
+      "path": "scripts/build-dev.sh",
+      "status": "M",
+      "upstream": {
+        "mode": "100755",
+        "oid": "c2b17200b9533c348642abdbc9d4dc8c6a2821e4",
+        "type": "blob"
+      }
+    },
+    {
+      "disposition": "patch",
+      "fork": {
+        "mode": "100755",
+        "oid": "26590bd7f32f9e1f46da258bc68380434455b27b",
+        "type": "blob"
+      },
+      "patch": "07-release-and-build-controls",
+      "path": "scripts/build-release.sh",
+      "status": "M",
+      "upstream": {
+        "mode": "100755",
+        "oid": "b6923539d551734aa13f4c2934d0d52bd3554fe0",
+        "type": "blob"
+      }
+    },
+    {
+      "disposition": "patch",
+      "fork": {
+        "mode": "100755",
+        "oid": "b51970ff91cc3d444b83992fb925b866147b2106",
+        "type": "blob"
+      },
+      "patch": "08-documentation-and-screenshot-layout",
+      "path": "scripts/demo-screenshots.sh",
+      "status": "M",
+      "upstream": {
+        "mode": "100755",
+        "oid": "72954792dbf7a0458b97d0cc16d28dc847726232",
+        "type": "blob"
+      }
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100755",
+        "oid": "c92b6c60479fbda4b7f36e9af2646aac07616843",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "scripts/instadmx_compat.py",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "c03711d5db4d733013d8666cb315899231d1fdff",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "scripts/instadmx_main_compat.py",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "a1e2505def931f3bcc229aec2f11da59b35b2f13",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "scripts/instadmx_release.py",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "a3a098b8669e2973ebd2d17e44179f649d40bcea",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "scripts/instadmx_replay.py",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "f8f847d25f48b5ed7165af7cb625c45a4991fb24",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "scripts/instadmx_sync.py",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "patch",
+      "fork": {
+        "mode": "100755",
+        "oid": "3dc69a7c8632c0cd936273569f7804feec9fedcf",
+        "type": "blob"
+      },
+      "patch": "08-documentation-and-screenshot-layout",
+      "path": "scripts/update-readme-screenshots.py",
+      "status": "M",
+      "upstream": {
+        "mode": "100644",
+        "oid": "3dc69a7c8632c0cd936273569f7804feec9fedcf",
+        "type": "blob"
+      }
+    },
+    {
+      "disposition": "patch",
+      "fork": {
+        "mode": "100644",
+        "oid": "d2c059b2aa897e8a55ad421dd42bef59cf5f970a",
+        "type": "blob"
+      },
+      "patch": "01-fork-identity",
+      "path": "settings.gradle.kts",
+      "status": "M",
+      "upstream": {
+        "mode": "100644",
+        "oid": "f06cc29c742b1e4a77dfe892db54ec5b7d73e4ae",
+        "type": "blob"
+      }
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "tests/__init__.py",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "244fd971f82f2d27c48b83eb386a810ea9e2ec3a",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "tests/kotlin/AdaptiveCoordinatorWitness.kt",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "e571abd80def0aa570e54324a40ecb96566aca18",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "tests/kotlin/AdaptiveSyncWitness.kt",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "d4accf51fb0dc250833b64b6abf8e174b2ccc54e",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "tests/kotlin/AppearanceWitness.kt",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "698bc8ffac44e6a4964964bd24d9fd89c4435765",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "tests/kotlin/ConversationAppearanceWitness.kt",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "90cae020b27469f8589c448dd81d9e9237d8aaa6",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "tests/kotlin/DownloadReliabilityWitness.kt",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "ba9dcbe83993a9ec6c71f1bfe7d10095b6d26d08",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "tests/kotlin/ForkDomainWitness.kt",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "8f91192705a518c94a7859510cde3bce9ff2192b",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "tests/kotlin/ForkSettingsWitness.kt",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "96306725521207171586bcf98c42bfc87816cc07",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "tests/kotlin/FoundationWitness.kt",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "3c471fc8175b34b582bf5a5843ac93845d1f0fa7",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "tests/kotlin/InboxAppearanceWitness.kt",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "5ee10e46fa68cc139283b5fc2534bc414d3177b3",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "tests/kotlin/LimitedMediaWitness.kt",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "edd33781264e047291847931b8d09d6c4dd93510",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "tests/kotlin/MediaReliabilityWitness.kt",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "d0033d9af219a0e207bcf66b9b2074249afc1801",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "tests/kotlin/SettingsStoreWitness.kt",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "85d26e834dbf6ee0433f1194feaaadf9938c74a5",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "tests/kotlin/VisualEditorWitness.kt",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "6eb1fa8c75fd3bc35a2b8e3099dd845a1c30652b",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "tests/kotlin/fixtures/adaptive/AndroidClock.kt",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "84f418e2bd5d24a1c34e0bb4e975abaaf0aba164",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "tests/kotlin/fixtures/adaptive/AndroidIntent.kt",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "e5cb1b6d8b8fe38eeb0d1ab5051130f2859541ac",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "tests/kotlin/fixtures/adaptive/AndroidLog.kt",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "f915906eabaadc12bd322912c60dfec67debc849",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "tests/kotlin/fixtures/adaptive/Application.kt",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "5220834b0e038afc71bce588f959065270144a9b",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "tests/kotlin/fixtures/adaptive/Transport.kt",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "1af79f5b9248c434e1ef26b278f69d7807ccf0a5",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "tests/kotlin/fixtures/hf04/AndroidPreferences.kt",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "462a700cb1bfe66b3d9a456d8ec92edccbee5b12",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "tests/kotlin/fixtures/hf04/ComposeState.kt",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "1ddef3e71cca7d1883e9c3cc210bcdc76b29402a",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "tests/kotlin/fixtures/hf04/PreferencesEdit.kt",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "db0793ce6a5f8f5e4d7b63323334f945f1703b9d",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "tests/test_compatibility.py",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "faba8edf82bd3537d3727757853d0e82914d197f",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "tests/test_fork_isolation.py",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "b5c3f329d65f93a10b1f4abe27ac495ff6a0e69c",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "tests/test_historical_replay.py",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "83d571b6bb43644f613a64b23f08eab1917488c0",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "tests/test_hosted_gradle.py",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "92ee5561b8664171566cec009cf45c54f9b7ae1d",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "tests/test_instadmx.py",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "dcbb5631cfcc6bc2c92b983f285dc64a4be60cc4",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "tests/test_integration_contract.py",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "f86e39948ba3c7c8743d7ef5744fff01a0b588b2",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "tests/test_limited_media_sql.py",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "e5effac1e949ffe3a6a1381a2f988b6863734b56",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "tests/test_m09_release.py",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "c8308899f79ef85e5c1e94efec5590f7763ce192",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "tests/test_main_compatibility.py",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "6cd16d53c8a91c7ea1559d0bef9ff2992611f112",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "tests/test_mirror_seed.py",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "80a2ba2beffa6f2743a6daf300a297de7ffa872b",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "tests/test_push_reconciliation.py",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "b97e6b6df6528a17d1b7e11a374a06bb02ffdea3",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "tests/test_release_foundation.py",
+      "status": "A",
+      "upstream": null
+    },
+    {
+      "disposition": "retained-source",
+      "fork": {
+        "mode": "100644",
+        "oid": "c57a7c54d552f525e7e0ad6bb80ed681cbc04f7d",
+        "type": "blob"
+      },
+      "patch": null,
+      "path": "tests/test_sync_ownership.py",
+      "status": "A",
+      "upstream": null
+    }
+  ],
+  "schema": "instadmx.fork-delta-inventory.v1",
+  "upstream": {
+    "commit": "edba8e1d7dbc0be20bb365083752855ef9c38fc7",
+    "repository": "GoldRift/InstaDM",
+    "tag": "v1.18.0",
+    "tree": "0d269484bab3d85509455d32aadced2d4e36a92a"
+  }
+}

@@ -1,0 +1,71 @@
+{
+  "ordering": "complete-linear-stack",
+  "patches": [
+    {
+      "id": "01-fork-identity",
+      "requires": []
+    },
+    {
+      "id": "02-settings-host-integration",
+      "requires": [
+        "01-fork-identity"
+      ]
+    },
+    {
+      "id": "03-appearance-and-inbox",
+      "requires": [
+        "02-settings-host-integration"
+      ]
+    },
+    {
+      "id": "04-media-data-and-chat-integration",
+      "requires": [
+        "03-appearance-and-inbox"
+      ]
+    },
+    {
+      "id": "05-adaptive-sync",
+      "requires": [
+        "04-media-data-and-chat-integration"
+      ]
+    },
+    {
+      "id": "06-independent-updater",
+      "requires": [
+        "05-adaptive-sync"
+      ]
+    },
+    {
+      "id": "07-release-and-build-controls",
+      "requires": [
+        "06-independent-updater"
+      ]
+    },
+    {
+      "id": "08-documentation-and-screenshot-layout",
+      "requires": [
+        "07-release-and-build-controls"
+      ]
+    },
+    {
+      "id": "09-screenshot-dark-removals",
+      "requires": [
+        "08-documentation-and-screenshot-layout"
+      ]
+    },
+    {
+      "id": "10-screenshot-light-removals",
+      "requires": [
+        "09-screenshot-dark-removals"
+      ]
+    },
+    {
+      "id": "11-screenshot-two-pane-removals",
+      "requires": [
+        "10-screenshot-light-removals"
+      ]
+    }
+  ],
+  "retained_source_after": "11-screenshot-two-pane-removals",
+  "schema": "instadmx.patch-policy.v1"
+}
