@@ -145,8 +145,8 @@ data class MessageMedia(
         }
 
     /**
-     * Link shown under a shared post, story, reel, or page. Older reel rows
-     * only keep the shortcode, so the public reel URL is rebuilt from it.
+     * Link shown under a shared post, story, reel, or page. Older reel and post
+     * rows only keep the shortcode, so the public URL is rebuilt from it.
      */
     val shareUrl: String
         get() = when {
@@ -154,12 +154,13 @@ data class MessageMedia(
             targetUrl.isNotBlank() -> targetUrl
             isLink -> url.ifBlank { fallbackUrl }
             isReel && shortcode.isNotBlank() -> "$INSTAGRAM_REEL_URL$shortcode/"
+            isPost && shortcode.isNotBlank() -> "$INSTAGRAM_POST_URL$shortcode/"
             else -> ""
         }
 
     val aspectRatio: Float
         get() {
-            if (isReel && (width <= 0 || height <= 0)) return REEL_ASPECT_RATIO
+            if ((isReel || isStory) && (width <= 0 || height <= 0)) return REEL_ASPECT_RATIO
             if (width <= 0 || height <= 0) return DEFAULT_ASPECT_RATIO
             return (width.toFloat() / height.toFloat())
                 .coerceIn(MIN_ASPECT_RATIO, MAX_ASPECT_RATIO)
@@ -173,6 +174,7 @@ data class MessageMedia(
     private companion object {
         val VISUAL_TYPES = setOf("image", "gif", "sticker", "media")
         const val INSTAGRAM_REEL_URL = "https://www.instagram.com/reel/"
+        const val INSTAGRAM_POST_URL = "https://www.instagram.com/p/"
         const val DEFAULT_ASPECT_RATIO = 1f
         const val REEL_ASPECT_RATIO = 9f / 16f
         const val MIN_ASPECT_RATIO = 0.6f

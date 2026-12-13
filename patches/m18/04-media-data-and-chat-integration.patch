@@ -2893,7 +2893,7 @@ index e6598c4e4e361aeb65308400376a93cdec0d5044..7533e210c2533ad228765b7a410c8d67
          File(directory, name).apply {
              writeBytes(ByteArray(size))
 diff --git a/app/src/test/java/com/goldrift/instadm/ProtocolRepositoryConcurrencyTest.kt b/app/src/test/java/com/goldrift/instadm/ProtocolRepositoryConcurrencyTest.kt
-index f2a14e57a81f70b13bf66f09317656d1ff1d5d6b..8700464fc4016d3381d7a4a4e6995026509180fd 100644
+index f2a14e57a81f70b13bf66f09317656d1ff1d5d6b..35bf728cd1bcdd7f35913d6fc9675c21239a190e 100644
 --- a/app/src/test/java/com/goldrift/instadm/ProtocolRepositoryConcurrencyTest.kt
 +++ b/app/src/test/java/com/goldrift/instadm/ProtocolRepositoryConcurrencyTest.kt
 @@ -25,7 +25,7 @@ class ProtocolRepositoryConcurrencyTest {
@@ -2934,6 +2934,31 @@ index f2a14e57a81f70b13bf66f09317656d1ff1d5d6b..8700464fc4016d3381d7a4a4e6995026
                  },
              )
          }
+@@ -271,8 +271,9 @@ class ProtocolRepositoryConcurrencyTest {
+         val backend = FakeProtocolBackend(
+             onDownloadSharedMedia = { _, _, targetUrl, destPath ->
+                 seenUrls += targetUrl
+-                File(destPath).writeBytes(targetUrl.toByteArray())
+-                JSONObject().put("mime_type", "image/jpeg")
++                val bytes = targetUrl.toByteArray()
++                File(destPath).writeBytes(bytes)
++                JSONObject().put("mime_type", "image/jpeg").put("size_bytes", bytes.size)
+             },
+         )
+         val repo = ProtocolRepository(
+@@ -296,8 +297,11 @@ class ProtocolRepositoryConcurrencyTest {
+         )
+ 
+         val file1 = repo.downloadMedia("t1", "m1", slide1)
+-        val file2 = repo.downloadMedia("t1", "m2", slide2)
++        val file2 = repo.downloadMedia("t1", "m1", slide2)
+ 
++        assertTrue(file1 != file2)
++        assertEquals(file1, repo.downloadMedia("t1", "m1", slide1))
++        assertEquals(file2, repo.downloadMedia("t1", "m1", slide2))
+         assertEquals(listOf(slide1.targetUrl, slide2.targetUrl), seenUrls)
+         assertEquals(slide1.targetUrl, file1.readText())
+         assertEquals(slide2.targetUrl, file2.readText())
 diff --git a/app/src/test/java/com/goldrift/instadm/ViewOnceNoticeTextTest.kt b/app/src/test/java/com/goldrift/instadm/ViewOnceNoticeTextTest.kt
 index 5e0ee1679c5341af3bcb07e30807d1a00ef75c3c..9f81497c573c0da51b8a7ccd080fe785bfd55621 100644
 --- a/app/src/test/java/com/goldrift/instadm/ViewOnceNoticeTextTest.kt

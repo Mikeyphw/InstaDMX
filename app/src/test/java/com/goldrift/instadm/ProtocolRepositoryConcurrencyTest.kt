@@ -271,8 +271,9 @@ class ProtocolRepositoryConcurrencyTest {
         val backend = FakeProtocolBackend(
             onDownloadSharedMedia = { _, _, targetUrl, destPath ->
                 seenUrls += targetUrl
-                File(destPath).writeBytes(targetUrl.toByteArray())
-                JSONObject().put("mime_type", "image/jpeg")
+                val bytes = targetUrl.toByteArray()
+                File(destPath).writeBytes(bytes)
+                JSONObject().put("mime_type", "image/jpeg").put("size_bytes", bytes.size)
             },
         )
         val repo = ProtocolRepository(
@@ -296,8 +297,11 @@ class ProtocolRepositoryConcurrencyTest {
         )
 
         val file1 = repo.downloadMedia("t1", "m1", slide1)
-        val file2 = repo.downloadMedia("t1", "m2", slide2)
+        val file2 = repo.downloadMedia("t1", "m1", slide2)
 
+        assertTrue(file1 != file2)
+        assertEquals(file1, repo.downloadMedia("t1", "m1", slide1))
+        assertEquals(file2, repo.downloadMedia("t1", "m1", slide2))
         assertEquals(listOf(slide1.targetUrl, slide2.targetUrl), seenUrls)
         assertEquals(slide1.targetUrl, file1.readText())
         assertEquals(slide2.targetUrl, file2.readText())

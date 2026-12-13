@@ -7,7 +7,7 @@
     "commit": "edba8e1d7dbc0be20bb365083752855ef9c38fc7",
     "tree": "0d269484bab3d85509455d32aadced2d4e36a92a"
   },
-  "patch_only_tree": "01827c4ad9e94bee39ac183c899675c6390af257",
+  "patch_only_tree": "8e29a82c6ed7911ec8e81c22ab7e498a62fff1a0",
   "patches": [
     {
       "bytes": 6356,
@@ -69,7 +69,7 @@
       "sha256": "33ba85072d0ccbe4c1619a79090faa7f7e46577cf07ab1694f21a5a3430ec82d"
     },
     {
-      "bytes": 148305,
+      "bytes": 149532,
       "file": "04-media-data-and-chat-integration.patch",
       "id": "04-media-data-and-chat-integration",
       "paths": [
@@ -101,12 +101,12 @@
         "go-core/igcore/view.go",
         "go-core/igcore/view_test.go"
       ],
-      "post_tree": "458ab5f1e79b0cef475bc6fd888c5564521cbe27",
+      "post_tree": "427e5b629753861c7852368b730aa878ad6fc945",
       "pre_tree": "82d3a22d292e78a9e05fba143db5c255c5c9c5fc",
       "requires": [
         "03-appearance-and-inbox"
       ],
-      "sha256": "91f2fca0344a9e8b0d74eb9ddd5a6bdfa60b421575065f3f25288971f243142f"
+      "sha256": "1871ede2f03fe7b395eadb8355591502cd6ada7e582f9b3488885d098b61a0e1"
     },
     {
       "bytes": 19653,
@@ -120,8 +120,8 @@
         "app/src/main/java/com/goldrift/instadm/service/RealtimeService.kt",
         "app/src/test/java/com/goldrift/instadm/BackgroundSyncTest.kt"
       ],
-      "post_tree": "6999176a13038da2f7bdf8ea04221acc0d673a35",
-      "pre_tree": "458ab5f1e79b0cef475bc6fd888c5564521cbe27",
+      "post_tree": "8d2be9dedec7b88ab091e5e1986022e161a01752",
+      "pre_tree": "427e5b629753861c7852368b730aa878ad6fc945",
       "requires": [
         "04-media-data-and-chat-integration"
       ],
@@ -139,8 +139,8 @@
         "app/src/test/java/com/goldrift/instadm/update/BadgeSeenTest.kt",
         "app/src/test/java/com/goldrift/instadm/update/UpdateManifestTest.kt"
       ],
-      "post_tree": "041d6b286b64c651e6cc8a31a2efaf4a85010345",
-      "pre_tree": "6999176a13038da2f7bdf8ea04221acc0d673a35",
+      "post_tree": "b274005e1450b505c728afca373237d7e37c6911",
+      "pre_tree": "8d2be9dedec7b88ab091e5e1986022e161a01752",
       "requires": [
         "05-adaptive-sync"
       ],
@@ -155,8 +155,8 @@
         "scripts/build-dev.sh",
         "scripts/build-release.sh"
       ],
-      "post_tree": "d855ad359ef80a0f6c1d360919148be028fcdf14",
-      "pre_tree": "041d6b286b64c651e6cc8a31a2efaf4a85010345",
+      "post_tree": "a2a31c77cd70fc5cf9962147548afd0fbdd0bbee",
+      "pre_tree": "b274005e1450b505c728afca373237d7e37c6911",
       "requires": [
         "06-independent-updater"
       ],
@@ -172,8 +172,8 @@
         "scripts/demo-screenshots.sh",
         "scripts/update-readme-screenshots.py"
       ],
-      "post_tree": "1e2a4420b6e9f707a5c2a549f5ea0a40de3d7f83",
-      "pre_tree": "d855ad359ef80a0f6c1d360919148be028fcdf14",
+      "post_tree": "8afeee7ea34b4fe902ed2db7b1eb0d72c25b896e",
+      "pre_tree": "a2a31c77cd70fc5cf9962147548afd0fbdd0bbee",
       "requires": [
         "07-release-and-build-controls"
       ],
@@ -191,8 +191,8 @@
         "screenshots/dark/05-group-dark.png",
         "screenshots/dark/06-settings-dark.png"
       ],
-      "post_tree": "4ee27c46c2eec7ba34b41539c8dd0c49b4d5c3be",
-      "pre_tree": "1e2a4420b6e9f707a5c2a549f5ea0a40de3d7f83",
+      "post_tree": "49fd037377e0746a24ac12f376867fec257a1ec0",
+      "pre_tree": "8afeee7ea34b4fe902ed2db7b1eb0d72c25b896e",
       "requires": [
         "08-documentation-and-screenshot-layout"
       ],
@@ -228,8 +228,8 @@
         "screenshots/light/23-new-group-light.png",
         "screenshots/light/24-message-search-light.png"
       ],
-      "post_tree": "1b07030a8c058d105687993b4833e0cc563bb3c9",
-      "pre_tree": "4ee27c46c2eec7ba34b41539c8dd0c49b4d5c3be",
+      "post_tree": "a4027d88ae044427546ecd1b5f10268c7e1e18bc",
+      "pre_tree": "49fd037377e0746a24ac12f376867fec257a1ec0",
       "requires": [
         "09-screenshot-dark-removals"
       ],
@@ -243,8 +243,8 @@
         "screenshots/two-pane/01-two-pane-empty-light.png",
         "screenshots/two-pane/02-two-pane-chat-light.png"
       ],
-      "post_tree": "deab014d36e6dd9f8c60d0d592fb4f3becabb5d0",
-      "pre_tree": "1b07030a8c058d105687993b4833e0cc563bb3c9",
+      "post_tree": "0faa12de04aa818e24dcee1b739d6cfd1f338032",
+      "pre_tree": "a4027d88ae044427546ecd1b5f10268c7e1e18bc",
       "requires": [
         "10-screenshot-light-removals"
       ],
@@ -257,15 +257,15 @@
       "paths": [
         "app/src/main/java/com/goldrift/instadm/ui/chat/MessageActions.kt"
       ],
-      "post_tree": "01827c4ad9e94bee39ac183c899675c6390af257",
-      "pre_tree": "deab014d36e6dd9f8c60d0d592fb4f3becabb5d0",
+      "post_tree": "8e29a82c6ed7911ec8e81c22ab7e498a62fff1a0",
+      "pre_tree": "0faa12de04aa818e24dcee1b739d6cfd1f338032",
       "requires": [
         "11-screenshot-two-pane-removals"
       ],
       "sha256": "0e1091a1dad6cc380d605062aee87a9b8a010d51ae69e635d5c92091084057f1"
     }
   ],
-  "projection_tree": "9c93c67cd7b2b81d5d2b0b6d3020a8027ac53c70",
+  "projection_tree": "c31bb3bbcea8e52dfe826ec65843dd798c2882dd",
   "retained": [
     {
       "blob": "1febc5fc828362e9d67c97d6b1e59d5f68719e18",
@@ -316,10 +316,10 @@
       "sha256": "15acaa1b8aecb03d2b8cac649ad4aebc492bec0ffba33519f16793297d2e71fc"
     },
     {
-      "blob": "8151cbebb8326aef202786f1d1bbae5f22197b59",
+      "blob": "b1477dc2381d8a5149ad8c6bffda2c4a2df198a2",
       "mode": "100644",
       "path": "app/src/main/java/com/goldrift/instadm/data/MessageMedia.kt",
-      "sha256": "c513f39bea95d092ab85fff30871de8ed06ae2221dc881a6f7e744b52464bc90"
+      "sha256": "37b1e08164684fcc6296ecf34f8f7a2e3a04866eb196cdcfd33008e3ac689922"
     },
     {
       "blob": "c8739e35730d0dcb836fa18b3bbe36e5ab120e19",

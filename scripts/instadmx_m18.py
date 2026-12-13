@@ -18,7 +18,7 @@ import instadmx_source_drift as drift
 
 STACK = 'patches/m18/'
 LOCK_PATH = STACK + 'upstream.lock.json'
-LOCK_SHA256 = '6ce7982c8c9d731d9ae20fa24b021ec75ffcbff0c78837686a0bae5f7aeb972b'
+LOCK_SHA256 = '13693c69bfa7553e527750aeb9337d2752a9d2a6593200d9ae28f3fb88f4270e'
 ENGINE_PATH = 'scripts/instadmx_m18.py'
 UPSTREAM = {'commit': '3fe670e9179d5082f08a796b23977ee379d29086',
             'tree': 'bbd7f86bae6b4c833c3b35da8f671adf44dbe9d1'}
