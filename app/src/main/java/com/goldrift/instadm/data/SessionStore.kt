@@ -46,6 +46,7 @@ class SessionStore(context: Context) : SessionBacking {
         get() = File(appContext.filesDir, "outbox").apply { mkdirs() }
 
     private val sessionFile = File(appContext.noBackupFilesDir, "session.enc")
+    private val syncStateFile = File(appContext.noBackupFilesDir, "sync_state.enc")
     private val isDebuggable =
         appContext.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
 
@@ -61,6 +62,9 @@ class SessionStore(context: Context) : SessionBacking {
     /** Cheap check for startup routing and realtime start without touching Keystore. */
     fun hasStoredSession(): Boolean =
         sessionFile.isFile || (isDebuggable && cookieFile.isFile)
+
+    /** Whether an encrypted realtime sync cursor has been persisted. */
+    fun hasSyncState(): Boolean = syncStateFile.isFile
 
     @Synchronized
     override fun readCookies(): String? = cookieCache.read()
@@ -83,12 +87,49 @@ class SessionStore(context: Context) : SessionBacking {
         cookieCache.recordEncrypted(plaintext)
     }
 
-    /** Deletes the encrypted session and the legacy debug cookie file. */
+    /** Deletes the encrypted session, sync state, and the legacy debug cookie file. */
     @Synchronized
     override fun clearCookies() {
         cookieCache.clear()
         sessionFile.delete()
+        syncStateFile.delete()
         cookieFile.delete()
+    }
+
+    @Synchronized
+    fun readSyncState(): String? {
+        if (!syncStateFile.isFile) return null
+        return runCatching {
+            val plaintext = SessionCipher.decrypt(syncStateFile.readBytes())
+            plaintext.toString(Charsets.UTF_8).trim().takeIf { it.isNotEmpty() }
+        }.onFailure {
+            syncStateFile.delete()
+        }.getOrNull()
+    }
+
+    @Synchronized
+    fun saveSyncState(stateJson: String) {
+        val plaintext = stateJson.trim()
+        require(plaintext.isNotEmpty()) { "sync state is empty" }
+        writeEncryptedAtomically(syncStateFile, plaintext.toByteArray(Charsets.UTF_8))
+    }
+
+    @Synchronized
+    override fun clearSyncState() {
+        syncStateFile.delete()
+    }
+
+    private fun writeEncryptedAtomically(target: File, plaintext: ByteArray) {
+        val payload = SessionCipher.encrypt(plaintext)
+        val temp = File(target.parentFile, "${target.name}.tmp")
+        FileOutputStream(temp).use { output ->
+            output.write(payload)
+            output.fd.sync()
+        }
+        if (!temp.renameTo(target)) {
+            target.writeBytes(payload)
+            temp.delete()
+        }
     }
 
     private fun readEncryptedSession(): String? {

@@ -61,7 +61,6 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -102,6 +101,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Reply
 import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.automirrored.rounded.Shortcut
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.Audiotrack
@@ -111,7 +111,9 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.History
@@ -121,6 +123,7 @@ import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.Mood
 import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PushPin
@@ -147,6 +150,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
@@ -241,10 +245,12 @@ import com.goldrift.instadm.data.MessageMention
 import com.goldrift.instadm.data.PickedMedia
 import com.goldrift.instadm.data.RecordedVoice
 import com.goldrift.instadm.data.ReplySnapshot
+import com.goldrift.instadm.data.ShareEnqueueResult
 import com.goldrift.instadm.data.VoiceRecorder
 import com.goldrift.instadm.data.VoiceRecordingState
 import com.goldrift.instadm.service.AppVisibility
 import com.goldrift.instadm.ui.components.Avatar
+import com.goldrift.instadm.ui.inbox.InboxNote
 import com.goldrift.instadm.ui.components.ConversationAvatar
 import com.goldrift.instadm.ui.components.EmojiPickerDialog
 import com.goldrift.instadm.ui.components.ExpressiveStateBadge
@@ -275,6 +281,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /** Bubble corner radius, shared with nested share cards so their curves line up. */
@@ -348,9 +355,19 @@ internal fun quoteCardShape(
 }
 
 
-/** Horizontal drag needed to start a reply, and the distance the bubble follows. */
+/** Horizontal drag needed to start a swipe action, and the distance the bubble follows. */
 private val SWIPE_REPLY_THRESHOLD = 56.dp
 private val SWIPE_REPLY_MAX = 88.dp
+
+/** Which way a sideways bubble drag points: right replies, left edits. */
+internal enum class SwipeAction { Reply, Edit }
+
+/** The action a drag offset arms, once it passes [thresholdPx] in either direction. */
+internal fun swipeActionFor(offsetPx: Float, thresholdPx: Float): SwipeAction? = when {
+    offsetPx >= thresholdPx -> SwipeAction.Reply
+    offsetPx <= -thresholdPx -> SwipeAction.Edit
+    else -> null
+}
 
 /** How long the bubble jumped to from a quote keeps its outline. */
 private const val QUOTE_JUMP_HIGHLIGHT_MS = 1_500L
@@ -358,9 +375,6 @@ private const val QUOTE_JUMP_HIGHLIGHT_MS = 1_500L
 /** Picture column reserved beside incoming group bubbles. */
 private val SenderAvatarSize = 28.dp
 private val SenderAvatarGap = 8.dp
-
-/** Picture inside a group reaction bubble, scaled to the pill's text line. */
-private val ReactionAvatarSize = 18.dp
 
 /** How many typing pictures the group bubble stacks before it stops growing. */
 private const val MaxTypingAvatars = 3
@@ -391,12 +405,16 @@ fun ChatScreen(
     onRetryMedia: (String) -> Unit = {},
     isTyping: Boolean = false,
     typingSenders: List<ConversationParticipant> = emptyList(),
+    presence: UserPresence? = null,
     onTyping: () -> Unit = {},
     isLoading: Boolean = false,
     errorMessage: String? = null,
     onDismissError: () -> Unit = {},
     onLoadMedia: MediaLoader? = null,
     onEnsureVoiceWaveform: ((messageId: String, media: MessageMedia) -> Unit)? = null,
+    onTranscribeAudio: (suspend (messageId: String, media: MessageMedia) -> String)? = null,
+    voiceTranscriptionConsent: Boolean = false,
+    onVoiceTranscriptionConsent: () -> Unit = {},
     onMarkRead: (String) -> Unit = {},
     onLoadOlder: () -> Unit = {},
     onRetryOlder: () -> Unit = {},
@@ -405,6 +423,8 @@ fun ChatScreen(
     onUnsend: (messageId: String) -> Unit = {},
     onPin: (messageId: String) -> Unit = {},
     onUnpin: (messageId: String) -> Unit = {},
+    forwardTargets: List<Conversation> = emptyList(),
+    onForward: (suspend (ChatMessage, List<String>) -> ShareEnqueueResult)? = null,
     onSearchUsers: suspend (String) -> List<SearchUser> = { emptyList() },
     onAddMembers: suspend (List<SearchUser>) -> String? = { null },
     onRemoveMember: suspend (ConversationParticipant) -> String? = { null },
@@ -435,7 +455,14 @@ fun ChatScreen(
     onOpenMediaViewer: ((MediaViewerRequest) -> Unit)? = null,
     onOpenCamera: ((CameraCaptureRequest) -> Unit)? = null,
     onOpenMediaPicker: ((MediaPickerRequest) -> Unit)? = null,
+    onAcceptRequest: (suspend () -> String?)? = null,
+    onDeclineRequest: (suspend (markAsSpam: Boolean) -> String?)? = null,
     mediaProcessingProgress: Map<String, Float> = emptyMap(),
+    /** Note being replied to from the inbox tray; text sends go through
+     * the note reply mutation so the delivered message quotes the note. */
+    noteReply: InboxNote? = null,
+    onDismissNoteReply: () -> Unit = {},
+    onNoteQuoteClick: (ReplySnapshot) -> Unit = {},
 ) {
     val messages = conversation.messages
     // Like/reaction activity logs stay in the inbox preview and notifications;
@@ -473,7 +500,10 @@ fun ChatScreen(
                     )
                 }
             } else {
-                val sender = message.senderName.ifBlank { conversation.contact.name }
+                val sender = conversation.senderDisplayName(
+                    senderFbid = message.senderFbid,
+                    fallbackName = message.senderName,
+                ).ifBlank { conversation.contact.name }
                 // The text distinguishes back-to-back messages from one sender,
                 // which would otherwise produce the same live-region string.
                 message.text.trim().take(80).let { preview ->
@@ -491,11 +521,11 @@ fun ChatScreen(
         typingSenders.isEmpty() -> stringResource(R.string.chat_typing)
         typingSenders.size == 1 -> stringResource(
             R.string.chat_typing_named,
-            typingSenders.first().name,
+            typingSenders.first().displayName,
         )
         else -> stringResource(
             R.string.chat_typing_and_others,
-            typingSenders.first().name,
+            typingSenders.first().displayName,
         )
     }
     val haptic = LocalHapticFeedback.current
@@ -535,9 +565,15 @@ fun ChatScreen(
     var fallbackPickerRequest by remember { mutableStateOf<MediaPickerRequest?>(null) }
     var actionMessageId by remember { mutableStateOf<String?>(null) }
     var replyTarget by remember { mutableStateOf<ChatMessage?>(null) }
+    var showNoteReply by remember(conversation.id, noteReply?.trayItemId) {
+        mutableStateOf(noteReply != null)
+    }
     var editMessageId by remember { mutableStateOf<String?>(null) }
     var draftBeforeEdit by remember { mutableStateOf<String?>(null) }
     var editHistoryMessageId by rememberSaveable(conversation.id) { mutableStateOf<String?>(null) }
+    var forwardMessageId by rememberSaveable(conversation.id) { mutableStateOf<String?>(null) }
+    var seenByMessageId by rememberSaveable(conversation.id) { mutableStateOf<String?>(null) }
+    var reactionsMessageId by rememberSaveable(conversation.id) { mutableStateOf<String?>(null) }
     var unsendMessageId by remember { mutableStateOf<String?>(null) }
     var emojiPickerMessageId by remember { mutableStateOf<String?>(null) }
     // Only the newest outgoing bubble shows a read receipt. Tapping any
@@ -686,6 +722,13 @@ fun ChatScreen(
         }
     }
 
+    LaunchedEffect(noteReply?.trayItemId) {
+        if (noteReply != null && showNoteReply) {
+            composerFocus.requestFocus()
+            keyboard?.show()
+        }
+    }
+
     LaunchedEffect(editMessageId) {
         if (editMessageId != null) {
             composerFocus.requestFocus()
@@ -726,6 +769,10 @@ fun ChatScreen(
                 val reply = replyTarget
                 replyTarget = null
                 haptic.confirm()
+                if (noteReply != null) {
+                    showNoteReply = false
+                    onDismissNoteReply()
+                }
                 onSendVoice(recorded, reply)
             } else if (voiceRecorder.errorMessage == null) {
                 Toast.makeText(context, R.string.chat_recording_too_short, Toast.LENGTH_SHORT).show()
@@ -773,14 +820,18 @@ fun ChatScreen(
         }
     }
     val editHistoryMessage = editHistoryMessageId?.let { id -> messages.firstOrNull { it.id == id } }
+    val seenByMessage = seenByMessageId?.let { id -> messages.firstOrNull { it.id == id } }
+    val reactionsMessage = reactionsMessageId?.let { id -> messages.firstOrNull { it.id == id } }
     val unsendMessage = unsendMessageId?.let { id -> messages.firstOrNull { it.id == id } }
     val emojiPickerMessage = emojiPickerMessageId?.let { id -> messages.firstOrNull { it.id == id } }
     val receiptOwnerId = readReceiptOwnerId(transcript)
     val replyLabel = replyTarget?.let { message ->
         when {
             message.sender == MessageSender.Me -> stringResource(R.string.chat_you)
-            message.senderName.isNotBlank() -> message.senderName
-            else -> conversation.contact.name
+            else -> conversation.senderDisplayName(
+                senderFbid = message.senderFbid,
+                fallbackName = message.senderName,
+            ).ifBlank { conversation.contact.name }
         }
     }.orEmpty()
 
@@ -872,6 +923,13 @@ fun ChatScreen(
             reply = replyTarget,
         )
         haptic.confirm()
+        // Text sends clear noteReply once the reply mutation succeeds, so a
+        // failed send keeps the note reply banner intact; media-only sends
+        // bypass the note reply mutation and clear it immediately.
+        if (noteReply != null && text.isEmpty()) {
+            showNoteReply = false
+            onDismissNoteReply()
+        }
         if (text.isNotEmpty()) onSend(text, textReply, outgoingMentions)
         if (stagedMedia.isNotEmpty()) onSendMedia(stagedMedia, mediaReply)
         stagedMedia = emptyList()
@@ -1005,7 +1063,7 @@ fun ChatScreen(
     var showMediaSheet by remember(conversation.id) { mutableStateOf(false) }
     var showGroupMembersSheet by remember(conversation.id) { mutableStateOf(false) }
     var replacePinMessageId by remember(conversation.id) { mutableStateOf<String?>(null) }
-    val showGroupMembersAction = conversation.canManageMembership()
+    val showGroupMembersAction = conversation.canManageMembership() && !conversation.isMessageRequest
     Box(modifier = modifier.fillMaxSize()) {
         Scaffold(
             modifier = Modifier.fillMaxSize(),
@@ -1017,8 +1075,9 @@ fun ChatScreen(
                     participants = conversation.participants,
                     isTyping = isTyping,
                     typingSenders = typingSenders,
+                    presence = presence,
                     pinnedCount = conversation.pinnedMessages.size,
-                    showPinsAction = attachmentsEnabled,
+                    showPinsAction = attachmentsEnabled && !conversation.isMessageRequest,
                     onShowPins = { showPinnedSheet = true },
                     showMediaAction = attachmentsEnabled,
                     onShowMedia = { showMediaSheet = true },
@@ -1029,72 +1088,91 @@ fun ChatScreen(
                 )
             },
             bottomBar = {
-                MessageComposer(
-                    draft = draft,
-                    onSend = ::sendMessage,
-                    mentionSuggestions = mentionCandidates,
-                    onSelectMention = ::selectMentionSuggestion,
-                    // Keyboard GIFs and stickers join the strip like a picked image.
-                    onCommitMedia = { uri ->
-                        cancelEditing()
-                        stageMedia(listOf(uri))
-                    },
-                    replyingTo = replyTarget?.toReplySnapshot(),
-                    replyingToLabel = replyLabel,
-                    replyingToThumbnail = replyTarget?.replyThumbnail(),
-                    onCancelReply = { replyTarget = null },
-                    editingMessage = editMessage,
-                    onCancelEdit = ::cancelEditing,
-                focusRequester = composerFocus,
-                onCamera = ::takePhoto,
-                attachmentsEnabled = attachmentsEnabled,
-                onPickMedia = { pickMedia() },
-                stagedMedia = stagedMedia,
-                onRemoveStagedMedia = { picked -> stagedMedia = stagedMedia - picked },
-                onMoveStagedMedia = { from, to -> stagedMedia = stagedMedia.moved(from, to) },
-                recorder = voiceRecorder,
-                locked = recordingLocked,
-                cancelCandidate = recordingCancel,
-                onMicStart = ::startRecording,
-                onMicMove = { lock, cancel ->
-                    if (lock && !recordingLocked) {
-                        recordingLocked = true
-                        haptic.thresholdActivated()
-                    }
-                    if (!recordingLocked) {
-                        // Reject once per crossing of the cancel threshold.
-                        if (cancel && !recordingCancel) haptic.reject()
-                        recordingCancel = cancel
-                    }
-                },
-                onMicRelease = { lock, cancel ->
-                    if (!lock && voiceRecorder.isRecording) {
-                        if (cancel) {
-                            voiceRecorder.cancel()
-                            recordingLocked = false
-                            recordingCancel = false
-                        } else {
-                            finishRecording()
-                        }
-                    }
-                },
-                onRecordingSend = ::finishRecording,
-                onRecordingDelete = {
-                    haptic.reject()
-                    voiceRecorder.cancel()
-                    recordingLocked = false
-                    recordingCancel = false
-                },
-                // The player bar floats just above this box; measure it so it
-                // can sit there whatever the composer grows into.
-                modifier = Modifier.onSizeChanged { size ->
+                val composerMeasureModifier = Modifier.onSizeChanged { size ->
                     if (size.height != lastComposerHeightPx) {
                         lastComposerHeightPx = size.height
                         onComposerHeight(with(density) { size.height.toDp() })
                     }
-                },
-            )
-        },
+                }
+                if (conversation.isMessageRequest) {
+                    MessageRequestBar(
+                        conversation = conversation,
+                        onAccept = { onAcceptRequest?.invoke() },
+                        onDecline = { markAsSpam ->
+                            val error = onDeclineRequest?.invoke(markAsSpam)
+                            if (error == null) onBack()
+                            error
+                        },
+                        modifier = composerMeasureModifier,
+                    )
+                } else {
+                    MessageComposer(
+                        draft = draft,
+                        onSend = ::sendMessage,
+                        mentionSuggestions = mentionCandidates,
+                        onSelectMention = ::selectMentionSuggestion,
+                        // Keyboard GIFs and stickers join the strip like a picked image.
+                        onCommitMedia = { uri ->
+                            cancelEditing()
+                            stageMedia(listOf(uri))
+                        },
+                        replyingTo = replyTarget?.toReplySnapshot(),
+                        replyingToLabel = replyLabel,
+                        replyingToThumbnail = replyTarget?.replyThumbnail(),
+                        onCancelReply = { replyTarget = null },
+                        noteReply = if (showNoteReply) noteReply else null,
+                        onCancelNoteReply = {
+                            showNoteReply = false
+                            onDismissNoteReply()
+                        },
+                        editingMessage = editMessage,
+                        onCancelEdit = ::cancelEditing,
+                        focusRequester = composerFocus,
+                        onCamera = ::takePhoto,
+                        attachmentsEnabled = attachmentsEnabled,
+                        onPickMedia = { pickMedia() },
+                        stagedMedia = stagedMedia,
+                        onRemoveStagedMedia = { picked -> stagedMedia = stagedMedia - picked },
+                        onMoveStagedMedia = { from, to -> stagedMedia = stagedMedia.moved(from, to) },
+                        recorder = voiceRecorder,
+                        locked = recordingLocked,
+                        cancelCandidate = recordingCancel,
+                        onMicStart = ::startRecording,
+                        onMicMove = { lock, cancel ->
+                            if (lock && !recordingLocked) {
+                                recordingLocked = true
+                                haptic.thresholdActivated()
+                            }
+                            if (!recordingLocked) {
+                                // Reject once per crossing of the cancel threshold.
+                                if (cancel && !recordingCancel) haptic.reject()
+                                recordingCancel = cancel
+                            }
+                        },
+                        onMicRelease = { lock, cancel ->
+                            if (!lock && voiceRecorder.isRecording) {
+                                if (cancel) {
+                                    voiceRecorder.cancel()
+                                    recordingLocked = false
+                                    recordingCancel = false
+                                } else {
+                                    finishRecording()
+                                }
+                            }
+                        },
+                        onRecordingSend = ::finishRecording,
+                        onRecordingDelete = {
+                            haptic.reject()
+                            voiceRecorder.cancel()
+                            recordingLocked = false
+                            recordingCancel = false
+                        },
+                        // The player bar floats just above this box; measure it so it
+                        // can sit there whatever the composer grows into.
+                        modifier = composerMeasureModifier,
+                    )
+                }
+            },
     ) { innerPadding ->
         val chatContentShape = RoundedCornerShape(
             topStart = MaterialTheme.shapes.extraLarge.topStart,
@@ -1197,6 +1275,12 @@ fun ChatScreen(
                                         tappedMedia = media,
                                         selfSenderName = resources.getString(R.string.chat_you),
                                         fallbackSenderName = conversation.contact.name,
+                                        resolveSenderName = { message ->
+                                            conversation.senderDisplayName(
+                                                senderFbid = message.senderFbid,
+                                                fallbackName = message.senderName,
+                                            )
+                                        },
                                     )
                                     if (onOpenMediaViewer != null) {
                                         onOpenMediaViewer(request)
@@ -1210,6 +1294,7 @@ fun ChatScreen(
                                     replyTarget = it
                                 },
                                 onJumpToQuoted = ::jumpToQuotedMessage,
+                                onNoteQuoteClick = onNoteQuoteClick,
                                 highlightedMessageId = quotedMessageId,
                                 receiptOwnerId = receiptOwnerId,
                                 revealedTimestampMessageId = revealedTimestampMessageId,
@@ -1253,6 +1338,14 @@ fun ChatScreen(
                                     actionMessageId = null
                                     editHistoryMessageId = messageId
                                 },
+                                onViewSeenByAt = { messageId ->
+                                    actionMessageId = null
+                                    seenByMessageId = messageId
+                                },
+                                onViewReactionsAt = { messageId ->
+                                    actionMessageId = null
+                                    reactionsMessageId = messageId
+                                },
                                 onUnsendAt = { messageId ->
                                     actionMessageId = null
                                     unsendMessageId = messageId
@@ -1269,12 +1362,21 @@ fun ChatScreen(
                                         else -> onPin(messageId)
                                     }
                                 },
+                                onForwardAt = if (onForward != null) {
+                                    { messageId ->
+                                        actionMessageId = null
+                                        forwardMessageId = messageId
+                                    }
+                                } else {
+                                    null
+                                },
                                 onRetryMedia = onRetryMedia,
                                 onLoadMedia = onLoadMedia,
                                 onEnsureVoiceWaveform = onEnsureVoiceWaveform,
+                                onTranscribeAudio = onTranscribeAudio,
+                                voiceTranscriptionConsent = voiceTranscriptionConsent,
+                                onVoiceTranscriptionConsent = onVoiceTranscriptionConsent,
                                 voicePlayer = voicePlayer,
-                                viewerName = viewerName,
-                                viewerAvatarUrl = viewerAvatarUrl,
                                 modifier = Modifier.fillMaxSize().padding(
                                     bottom = if (playerBarShown) MiniVoicePlayerInset else 0.dp,
                                 ),
@@ -1503,10 +1605,87 @@ fun ChatScreen(
         )
     }
 
+    if (onForward != null) {
+        val forwarding = forwardMessageId?.let { id -> messages.firstOrNull { it.id == id } }
+        forwarding?.takeIf { it.canForward() }?.let { message ->
+            ForwardMessageSheet(
+                message = message,
+                conversations = forwardTargets,
+                onForward = { targetIds -> onForward(message, targetIds) },
+                onDismiss = { forwardMessageId = null },
+            )
+        }
+    }
+
+    if (conversation.isGroup) {
+        seenByMessage?.let { message ->
+            val readers = remember(message, conversation.participants, conversation.seenWatermarks) {
+                seenByParticipants(message, conversation.participants, conversation.seenWatermarks)
+            }
+            if (readers.isNotEmpty()) {
+                SeenBySheet(
+                    readers = readers,
+                    onDismiss = { seenByMessageId = null },
+                )
+            }
+        }
+    }
+
+    reactionsMessage?.let { message ->
+        val viewerLabel = stringResource(R.string.chat_reaction_viewer)
+        val unknownReactorLabel = stringResource(R.string.chat_reaction_unknown)
+        val participantsByFbid = remember(conversation.participants) {
+            if (conversation.participants.isEmpty()) {
+                emptyMap()
+            } else {
+                conversation.participants.associateBy { it.fbid }
+            }
+        }
+        val resolvedReactions = remember(
+            message.reactions,
+            conversation.isGroup,
+            conversation.contact,
+            participantsByFbid,
+            viewerName,
+            viewerAvatarUrl,
+            viewerLabel,
+            unknownReactorLabel,
+        ) {
+            resolveMessageReactions(
+                reactions = message.reactions,
+                isGroup = conversation.isGroup,
+                contact = conversation.contact,
+                participantsByFbid = participantsByFbid,
+                viewerName = viewerName,
+                viewerAvatarUrl = viewerAvatarUrl,
+                viewerLabel = viewerLabel,
+                unknownLabel = unknownReactorLabel,
+            )
+        }
+        if (resolvedReactions.isNotEmpty()) {
+            ReactionsSheet(
+                reactions = resolvedReactions,
+                onToggleViewerReaction = { emoji ->
+                    if (resolvedReactions.size <= 1) {
+                        reactionsMessageId = null
+                    }
+                    onReact(message.id, emoji)
+                },
+                onDismiss = { reactionsMessageId = null },
+            )
+        }
+    }
+
     if (showPinnedSheet) {
         PinnedMessagesSheet(
             pinnedMessages = conversation.pinnedMessages,
             contact = conversation.contact,
+            resolveSenderName = { pin ->
+                conversation.senderDisplayName(
+                    senderFbid = pin.senderFbid,
+                    fallbackName = pin.senderName,
+                )
+            },
             onSelect = { messageId ->
                 showPinnedSheet = false
                 jumpToQuotedMessage(messageId)
@@ -1553,6 +1732,7 @@ private fun ChatTopSection(
     participants: List<ConversationParticipant>,
     isTyping: Boolean,
     typingSenders: List<ConversationParticipant>,
+    presence: UserPresence? = null,
     pinnedCount: Int = 0,
     showPinsAction: Boolean = true,
     onShowPins: () -> Unit = {},
@@ -1570,14 +1750,31 @@ private fun ChatTopSection(
         typingSenders.isEmpty() -> stringResource(R.string.chat_typing)
         typingSenders.size == 1 -> stringResource(
             R.string.chat_typing_named,
-            typingSenders.first().name,
+            typingSenders.first().displayName,
         )
         else -> stringResource(
             R.string.chat_typing_and_others,
-            typingSenders.first().name,
+            typingSenders.first().displayName,
         )
     }
-    val subtitleText = typingLabel ?: if (isGroup && memberCount > 0) {
+    var presenceNowMs by remember(presence) { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(presence) {
+        if (presence == null || presence.isActive || presence.lastActiveSeconds <= 0) {
+            return@LaunchedEffect
+        }
+        while (true) {
+            delay(30_000)
+            presenceNowMs = System.currentTimeMillis()
+        }
+    }
+    val presenceLabel = presence?.let { activeLabel(it, presenceNowMs) }
+    val presenceText = when (val label = presenceLabel) {
+        is ActiveLabel.Now -> stringResource(R.string.chat_active_now)
+        is ActiveLabel.Minutes -> pluralStringResource(R.plurals.chat_active_minutes, label.minutes, label.minutes)
+        is ActiveLabel.Hours -> pluralStringResource(R.plurals.chat_active_hours, label.hours, label.hours)
+        else -> null
+    }
+    val subtitleText = typingLabel ?: presenceText ?: if (isGroup && memberCount > 0) {
         pluralStringResource(R.plurals.chat_member_count, memberCount, memberCount)
     } else {
         null
@@ -1596,7 +1793,7 @@ private fun ChatTopSection(
                     ProfileTarget(
                         igId = other.igId,
                         username = other.username,
-                        name = contact.name,
+                        name = other.name.ifBlank { contact.name },
                         avatarUrl = contact.avatarUrl,
                     )
                 } else {
@@ -1632,11 +1829,17 @@ private fun ChatTopSection(
                         isGroup = isGroup,
                         participants = participants,
                         size = 40.dp,
+                        online = !isGroup && presence?.isActive == true,
                     )
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f, fill = false)) {
                         Text(
-                            text = contact.name,
+                            // Direct headers show the account name; the nickname only labels rows and quotes.
+                            text = if (isGroup) {
+                                contact.name
+                            } else {
+                                participants.firstOrNull()?.name?.takeIf { it.isNotBlank() } ?: contact.name
+                            },
                             style = MaterialTheme.typography.titleLargeEmphasized,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -1888,9 +2091,222 @@ private fun EditHistorySheet(
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
+private fun SeenBySheet(
+    readers: List<ConversationParticipant>,
+    onDismiss: () -> Unit,
+) {
+    val sheetState = rememberBottomSheetState(
+        initialValue = SheetValue.Hidden,
+        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
+    )
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 24.dp),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.DoneAll,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp),
+                )
+                Text(
+                    text = stringResource(R.string.chat_seen_by_title, readers.size),
+                    style = MaterialTheme.typography.titleLargeEmphasized,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+            }
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 420.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                items(
+                    items = readers,
+                    key = { it.fbid },
+                ) { reader ->
+                    val displayName = reader.displayName.ifBlank { "?" }
+                    val handle = reader.username.trim().takeIf {
+                        it.isNotEmpty() && !it.equals(displayName, ignoreCase = true)
+                    }
+                    Surface(
+                        shape = MaterialTheme.shapes.large,
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Avatar(
+                                initials = reader.initials,
+                                size = 40.dp,
+                                imageUrl = reader.avatarUrl,
+                                colorSeed = reader.fbid.toString(),
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = displayName,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                if (handle != null) {
+                                    Text(
+                                        text = "@$handle",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun ReactionsSheet(
+    reactions: List<ResolvedReaction>,
+    onToggleViewerReaction: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val haptic = LocalHapticFeedback.current
+    val sheetState = rememberBottomSheetState(
+        initialValue = SheetValue.Hidden,
+        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
+    )
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 24.dp),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Mood,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp),
+                )
+                Text(
+                    text = stringResource(R.string.chat_reactions_title, reactions.size),
+                    style = MaterialTheme.typography.titleLargeEmphasized,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+            }
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 420.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                itemsIndexed(
+                    items = reactions,
+                    key = { index, item -> "${item.isFromViewer}-${item.colorSeed}-${item.emoji}-$index" },
+                ) { _, item ->
+                    val content: @Composable () -> Unit = {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Avatar(
+                                initials = item.initials,
+                                size = 40.dp,
+                                imageUrl = item.avatarUrl,
+                                colorSeed = item.colorSeed,
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = item.name,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                if (item.isFromViewer) {
+                                    Text(
+                                        text = stringResource(R.string.chat_reaction_tap_to_remove),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                            Text(
+                                text = item.emoji,
+                                fontSize = 22.sp,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                    if (item.isFromViewer) {
+                        Surface(
+                            onClick = {
+                                haptic.confirm()
+                                onToggleViewerReaction(item.emoji)
+                            },
+                            shape = MaterialTheme.shapes.large,
+                            color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                            modifier = Modifier.fillMaxWidth(),
+                            content = content,
+                        )
+                    } else {
+                        Surface(
+                            shape = MaterialTheme.shapes.large,
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            modifier = Modifier.fillMaxWidth(),
+                            content = content,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@Composable
 private fun PinnedMessagesSheet(
     pinnedMessages: List<PinnedMessage>,
     contact: Contact,
+    resolveSenderName: (PinnedMessage) -> String,
     onSelect: (messageId: String) -> Unit,
     onUnpin: (messageId: String) -> Unit,
     onDismiss: () -> Unit,
@@ -1965,8 +2381,7 @@ private fun PinnedMessagesSheet(
                     ) { pin ->
                         val senderLabel = when {
                             pin.sender == MessageSender.Me -> stringResource(R.string.chat_you)
-                            pin.senderName.isNotBlank() -> pin.senderName
-                            else -> contact.name
+                            else -> resolveSenderName(pin).ifBlank { contact.name }
                         }
                         val previewText = pin.text.trim().ifEmpty {
                             mediaNoun(pin.kind)?.let { stringResource(it) }
@@ -2070,6 +2485,7 @@ private fun MessageList(
     onLongPress: (ChatMessage) -> Unit,
     onReply: (ChatMessage) -> Unit,
     onJumpToQuoted: (messageId: String) -> Unit,
+    onNoteQuoteClick: (ReplySnapshot) -> Unit = {},
     highlightedMessageId: String?,
     receiptOwnerId: String?,
     revealedTimestampMessageId: String?,
@@ -2083,14 +2499,18 @@ private fun MessageList(
     onMoreEmojiAt: (messageId: String) -> Unit,
     onEditAt: (messageId: String) -> Unit,
     onViewEditHistoryAt: (messageId: String) -> Unit,
+    onViewSeenByAt: (messageId: String) -> Unit,
+    onViewReactionsAt: (messageId: String) -> Unit,
     onUnsendAt: (messageId: String) -> Unit,
     onTogglePinAt: (messageId: String) -> Unit,
+    onForwardAt: ((messageId: String) -> Unit)? = null,
     onRetryMedia: (messageId: String) -> Unit,
     onLoadMedia: MediaLoader?,
     onEnsureVoiceWaveform: ((messageId: String, media: MessageMedia) -> Unit)?,
+    onTranscribeAudio: (suspend (messageId: String, media: MessageMedia) -> String)?,
+    voiceTranscriptionConsent: Boolean,
+    onVoiceTranscriptionConsent: () -> Unit,
     voicePlayer: VoicePlayer,
-    viewerName: String,
-    viewerAvatarUrl: String,
     modifier: Modifier = Modifier,
 ) {
     val appearance = LocalChatAppearance.current
@@ -2161,7 +2581,7 @@ private fun MessageList(
             // Instagram only persists the sender on the message row, so fall
             // back to it when the participant list does not know the FBID.
             val senderName = if (isGroup) {
-                member?.name?.takeIf { it.isNotBlank() }
+                member?.displayName?.takeIf { it.isNotBlank() }
                     ?: message.senderName.takeIf { it.isNotBlank() }.orEmpty()
             } else {
                 ""
@@ -2204,10 +2624,21 @@ private fun MessageList(
             // the snapshot Instagram embeds when it is outside the page.
             val quotedOriginal = message.reply?.let { stored -> messagesById[stored.id] }
             val reply = message.reply?.let { stored ->
-                quotedOriginal?.toReplySnapshot() ?: stored
+                if (quotedOriginal != null) {
+                    val quotedSender = if (quotedOriginal.sender == MessageSender.Me) {
+                        ""
+                    } else {
+                        participantsByFbid[quotedOriginal.senderFbid]?.displayName
+                            ?.takeIf { it.isNotBlank() }
+                            ?: if (!isGroup) contact.name else quotedOriginal.senderName
+                    }
+                    quotedOriginal.toReplySnapshot(senderNameOverride = quotedSender)
+                } else {
+                    stored
+                }
             }
             val replyThumbnail = quotedOriginal?.replyThumbnail()
-            val replyLabel = reply?.let { replySenderLabel(it, contact) }.orEmpty()
+            val replyLabel = reply?.let { replySenderLabel(it, contact, isGroup) }.orEmpty()
             val showReadReceipt = !adminNotice && message.showsReadReceipt(receiptOwnerId)
             val timestampRevealed = !adminNotice && revealedTimestampMessageId == message.id
 
@@ -2258,6 +2689,7 @@ private fun MessageList(
                         } else {
                             null
                         },
+                        onNoteQuoteClick = onNoteQuoteClick,
                         highlighted = message.id == highlightedMessageId,
                         onReply = { onReply(message) },
                         showReadReceipt = showReadReceipt,
@@ -2277,21 +2709,24 @@ private fun MessageList(
                         onMoreEmoji = { onMoreEmojiAt(message.id) },
                         onEdit = { onEditAt(message.id) },
                         onViewEditHistory = { onViewEditHistoryAt(message.id) },
+                        onViewSeenBy = { onViewSeenByAt(message.id) },
+                        onViewReactions = { onViewReactionsAt(message.id) },
                         onUnsend = { onUnsendAt(message.id) },
                         onTogglePin = { onTogglePinAt(message.id) },
+                        onForward = onForwardAt?.let { forward -> { forward(message.id) } },
                         onRetry = { onRetryMedia(message.id) },
                         onLoadMedia = onLoadMedia,
                         onEnsureVoiceWaveform = onEnsureVoiceWaveform,
+                        onTranscribeAudio = onTranscribeAudio,
+                        voiceTranscriptionConsent = voiceTranscriptionConsent,
+                        onVoiceTranscriptionConsent = onVoiceTranscriptionConsent,
                         voicePlayer = voicePlayer,
                         isGroup = isGroup,
-                        participantsByFbid = participantsByFbid,
                         seenBy = if (isGroup) {
                             seenByParticipants(message, participants, seenWatermarks)
                         } else {
                             emptyList()
                         },
-                        viewerName = viewerName,
-                        viewerAvatarUrl = viewerAvatarUrl,
                     )
                 }
             }
@@ -2409,6 +2844,7 @@ private fun MessageRow(
     replyLabel: String,
     replyThumbnail: ReplyThumbnail?,
     onQuoteClick: (() -> Unit)?,
+    onNoteQuoteClick: (ReplySnapshot) -> Unit = {},
     highlighted: Boolean,
     onReply: () -> Unit,
     showReadReceipt: Boolean,
@@ -2424,17 +2860,20 @@ private fun MessageRow(
     onMoreEmoji: () -> Unit,
     onEdit: () -> Unit,
     onViewEditHistory: () -> Unit,
+    onViewSeenBy: () -> Unit,
+    onViewReactions: () -> Unit,
     onUnsend: () -> Unit,
     onTogglePin: () -> Unit,
+    onForward: (() -> Unit)? = null,
     onRetry: () -> Unit,
     onLoadMedia: MediaLoader?,
     onEnsureVoiceWaveform: ((messageId: String, media: MessageMedia) -> Unit)?,
+    onTranscribeAudio: (suspend (messageId: String, media: MessageMedia) -> String)?,
+    voiceTranscriptionConsent: Boolean,
+    onVoiceTranscriptionConsent: () -> Unit,
     voicePlayer: VoicePlayer,
     isGroup: Boolean,
-    participantsByFbid: Map<Long, ConversationParticipant>,
     seenBy: List<ConversationParticipant>,
-    viewerName: String,
-    viewerAvatarUrl: String,
     modifier: Modifier = Modifier,
 ) {
     val isMine = message.sender == MessageSender.Me
@@ -2472,7 +2911,6 @@ private fun MessageRow(
         label = "quoteJumpOutline",
     )
     var reactionBurstToken by remember(message.id) { mutableIntStateOf(0) }
-    var seenDetailsExpanded by remember(message.id) { mutableStateOf(false) }
     val canReply = message.canReply() && appearance.swipeReply
     val messageStatus = when {
         message.failed -> MessageStatus.Failed
@@ -2480,31 +2918,28 @@ private fun MessageRow(
         message.seen -> MessageStatus.Seen
         else -> MessageStatus.Sent
     }
+    val reactionSummary = remember(message.reactions) { message.reactionBadgeSummary() }
+    val canEdit = message.canEdit() && appearance.swipeReply
     val currentCanReply by rememberUpdatedState(canReply)
+    val currentCanEdit by rememberUpdatedState(canEdit)
+    val currentOnEdit by rememberUpdatedState(onEdit)
     val canDoubleTap = message.canReact() && appearance.doubleTapReaction
     val currentCanDoubleTap by rememberUpdatedState(canDoubleTap)
-    val seenReaderNames = remember(seenBy) {
-        seenBy.map { it.name }.filter { it.isNotBlank() }.distinct()
-    }
-    // A direct chat already shows the only other person's picture; a "Seen by"
-    // line would just repeat it.
-    val showSeenDetails = isGroup && messageStatus == MessageStatus.Seen &&
-        seenDetailsExpanded && seenReaderNames.isNotEmpty()
     val replyThreshold = with(density) { SWIPE_REPLY_THRESHOLD.toPx() }
     val maxDrag = with(density) { SWIPE_REPLY_MAX.toPx() }
-    var drag by remember(message.id, canReply, replyThreshold, maxDrag) { mutableStateOf(SwipeReplyDrag()) }
-    val animatedOffset = key(message.id, canReply, replyThreshold, maxDrag) {
-        animateFloatAsState(
-            targetValue = drag.offsetPx,
-            animationSpec = if (drag.active || !canReply) snap() else motion.defaultSpatialSpec(),
-            label = "swipeReplyOffset",
-        )
+    var drag by remember(message.id, canReply, canEdit, replyThreshold, maxDrag) { mutableStateOf(SwipeReplyDrag()) }
+    val animatedOffset = key(message.id, canReply, canEdit, replyThreshold, maxDrag) {
+        animateFloatAsState(targetValue = drag.offsetPx,
+            animationSpec = if (drag.active || (!canReply && !canEdit)) snap() else motion.defaultSpatialSpec(),
+            label = "swipeActionOffset")
     }
-    // The pointer coroutine owns drag state. No detached animation jobs can
-    // restore a stale offset after eligibility, message or density changes.
-    val swipeOffset = if (canReply) animatedOffset.value.coerceIn(0f, maxDrag) else 0f
-    val swipeVisible = canReply && (drag.active || swipeOffset > 0.5f)
-    val replyArmed = drag.armed(replyThreshold)
+    val swipeOffset = animatedOffset.value.coerceIn(if (canEdit) -maxDrag else 0f, if (canReply) maxDrag else 0f)
+    val swipeAction = when {
+        swipeOffset > 0.5f -> SwipeAction.Reply
+        swipeOffset < -0.5f -> SwipeAction.Edit
+        else -> null
+    }
+    val armedAction = if (drag.active) swipeActionFor(drag.offsetPx, replyThreshold) else null
     // Center the picture on the sender name rather than its top edge: the name
     // line is shorter than the picture, so the bubble column starts half the
     // difference lower and the picture's midline meets the name's midline.
@@ -2519,7 +2954,33 @@ private fun MessageRow(
     }
 
     Row(
-        modifier = modifier.fillMaxWidth(),
+        // The swipe drag covers the whole line the bubble sits on, so a drag
+        // from either side of it counts, not only from the bubble itself.
+        modifier = modifier
+            .fillMaxWidth()
+            .pointerInput(message.id, canReply, canEdit, replyThreshold, maxDrag) {
+                if (!canReply && !canEdit) return@pointerInput
+                try {
+                    detectHorizontalDragGestures(
+                        onDragStart = { drag = drag.start() },
+                        onHorizontalDrag = { change, amount ->
+                            change.consume()
+                            val previous = swipeActionFor(drag.offsetPx, replyThreshold)
+                            drag = drag.move(amount, maxDrag, canReply, canEdit)
+                            val armed = swipeActionFor(drag.offsetPx, replyThreshold)
+                            if (armed != null && armed != previous) haptic.thresholdActivated()
+                        },
+                        onDragEnd = {
+                            val shouldReply = drag.shouldReply(replyThreshold, currentCanReply)
+                            val shouldEdit = drag.shouldEdit(replyThreshold, currentCanEdit)
+                            drag = drag.reset()
+                            if (shouldReply) currentOnReply()
+                            else if (shouldEdit) currentOnEdit()
+                        },
+                        onDragCancel = { drag = drag.reset() },
+                    )
+                } finally { drag = drag.reset() }
+            },
         horizontalArrangement = if (isMine) Arrangement.End else Arrangement.Start,
         verticalAlignment = if (isMine) Alignment.Bottom else Alignment.Top,
     ) {
@@ -2556,57 +3017,74 @@ private fun MessageRow(
                     modifier = Modifier.padding(start = 4.dp, end = 4.dp, bottom = 4.dp),
                 )
             }
+            if (message.isForwarded) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.padding(start = 4.dp, end = 4.dp, bottom = 3.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.Shortcut,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(13.dp),
+                    )
+                    Text(
+                        text = stringResource(R.string.chat_forwarded),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
             val actionsLabel = stringResource(R.string.chat_message_actions)
             val showTimeLabel = stringResource(R.string.chat_show_timestamp)
             val hideTimeLabel = stringResource(R.string.chat_hide_timestamp)
             val hasEditHistory = message.hasEditHistory()
             val showEdited = message.isEdited()
-            val viewEditHistoryLabel = stringResource(R.string.chat_view_edit_history)
-            val editBadgeProtrusion = if (hasEditHistory) 10.dp else 0.dp
+            val hasReactionBadge = reactionSummary != null
+            val bottomBadgeProtrusion = when {
+                hasReactionBadge -> 14.dp
+                hasEditHistory -> 10.dp
+                else -> 0.dp
+            }
             Box(
                 contentAlignment = if (isMine) Alignment.TopEnd else Alignment.TopStart,
             ) {
-                if (swipeVisible) {
-                    SwipeReplyIcon(
-                        progress = { (swipeOffset / replyThreshold).coerceIn(0f, 1f) },
-                        armed = replyArmed,
+                val swipe = swipeAction
+                if (swipe != null) {
+                    SwipeActionIcon(
+                        icon = when (swipe) {
+                            SwipeAction.Reply -> Icons.AutoMirrored.Rounded.Reply
+                            SwipeAction.Edit -> Icons.Rounded.Edit
+                        },
+                        progress = {
+                            (abs(swipeOffset) / replyThreshold).coerceIn(0f, 1f)
+                        },
+                        armed = armedAction == swipe,
                         modifier = Modifier
-                            .align(Alignment.CenterStart)
-                            .padding(bottom = editBadgeProtrusion)
-                            .then(if (isMine) Modifier.offset(x = (-36).dp) else Modifier),
+                            .align(
+                                if (swipe == SwipeAction.Reply) {
+                                    Alignment.CenterStart
+                                } else {
+                                    Alignment.CenterEnd
+                                },
+                            )
+                            .padding(bottom = bottomBadgeProtrusion)
+                            // Only an own bubble replies, and it hugs the right
+                            // edge, so the icon sits clear of its left side.
+                            .then(
+                                if (swipe == SwipeAction.Reply && isMine) {
+                                    Modifier.offset(x = (-36).dp)
+                                } else {
+                                    Modifier
+                                },
+                            ),
                     )
                 }
                 Surface(
                     modifier = Modifier
-                        .padding(bottom = editBadgeProtrusion)
+                        .padding(bottom = bottomBadgeProtrusion)
                         .offset { IntOffset(swipeOffset.roundToInt(), 0) }
-                        .pointerInput(message.id, canReply, replyThreshold, maxDrag) {
-                            if (!canReply) return@pointerInput
-                            fun reset() {
-                                drag = drag.reset()
-                            }
-                            try {
-                                detectHorizontalDragGestures(
-                                    onDragStart = {
-                                        drag = drag.start()
-                                    },
-                                    onHorizontalDrag = { change, dragAmount ->
-                                        change.consume()
-                                        val wasArmed = drag.armed(replyThreshold)
-                                        drag = drag.move(dragAmount, maxDrag)
-                                        if (!wasArmed && drag.armed(replyThreshold)) haptic.thresholdActivated()
-                                    },
-                                    onDragEnd = {
-                                        val shouldReply = drag.shouldReply(replyThreshold, currentCanReply)
-                                        reset()
-                                        if (shouldReply) currentOnReply()
-                                    },
-                                    onDragCancel = { reset() },
-                                )
-                            } finally {
-                                reset()
-                            }
-                        }
                         .semantics {
                             onToggleTimestamp?.let { toggle ->
                                 onClick(
@@ -2676,10 +3154,14 @@ private fun MessageRow(
                         replyThumbnail = replyThumbnail,
                         emojiOnly = emojiOnly,
                         onQuoteClick = onQuoteClick,
+                        onNoteQuoteClick = onNoteQuoteClick,
                         onOpenMedia = onOpenMedia,
                         onLongPress = onLongPress,
                         onLoadMedia = onLoadMedia,
                         onEnsureVoiceWaveform = onEnsureVoiceWaveform,
+                        onTranscribeAudio = onTranscribeAudio,
+                        voiceTranscriptionConsent = voiceTranscriptionConsent,
+                        onVoiceTranscriptionConsent = onVoiceTranscriptionConsent,
                         voicePlayer = voicePlayer,
                         // The bar names the chat; a group keeps the sender.
                         noteTitle = senderName.ifBlank { contact.name },
@@ -2695,44 +3177,47 @@ private fun MessageRow(
                         triggerToken = reactionBurstToken,
                         modifier = Modifier
                             .align(Alignment.Center)
-                            .padding(bottom = editBadgeProtrusion),
+                            .padding(bottom = bottomBadgeProtrusion),
                     )
                 }
 
-                if (hasEditHistory) {
-                    Surface(
-                        modifier = Modifier
-                            .align(if (isMine) Alignment.BottomEnd else Alignment.BottomStart)
-                            .offset { IntOffset(swipeOffset.roundToInt(), 0) }
-                            .padding(horizontal = 10.dp),
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.surface),
-                    ) {
+                when {
+                    hasEditHistory && reactionSummary != null -> {
                         Row(
                             modifier = Modifier
-                                .clickable(
-                                    role = Role.Button,
-                                    onClickLabel = viewEditHistoryLabel,
-                                ) {
-                                    haptic.segmentTick()
-                                    onViewEditHistory()
-                                }
-                                .padding(horizontal = 7.dp, vertical = 2.dp),
+                                .align(Alignment.BottomEnd)
+                                .offset { IntOffset(swipeOffset.roundToInt(), 0) }
+                                .padding(horizontal = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(3.dp),
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.History,
-                                contentDescription = null,
-                                modifier = Modifier.size(12.dp),
-                            )
-                            Text(
-                                text = stringResource(R.string.chat_edited),
-                                style = MaterialTheme.typography.labelSmall,
+                            EditHistoryBadge(onClick = onViewEditHistory)
+                            ReactionBadgeOverlay(
+                                summary = reactionSummary,
+                                onClick = onViewReactions,
                             )
                         }
+                    }
+
+                    hasEditHistory -> {
+                        EditHistoryBadge(
+                            onClick = onViewEditHistory,
+                            modifier = Modifier
+                                .align(if (isMine) Alignment.BottomEnd else Alignment.BottomStart)
+                                .offset { IntOffset(swipeOffset.roundToInt(), 0) }
+                                .padding(horizontal = 10.dp),
+                        )
+                    }
+
+                    reactionSummary != null -> {
+                        ReactionBadgeOverlay(
+                            summary = reactionSummary,
+                            onClick = onViewReactions,
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .offset { IntOffset(swipeOffset.roundToInt(), 0) }
+                                .padding(end = 8.dp),
+                        )
                     }
                 }
 
@@ -2749,17 +3234,10 @@ private fun MessageRow(
                         onViewEditHistory = onViewEditHistory,
                         onUnsend = onUnsend,
                         onTogglePin = onTogglePin,
+                        onForward = onForward,
                     )
                 }
             }
-
-            ReactionPills(
-                message = message,
-                isGroup = isGroup,
-                participantsByFbid = participantsByFbid,
-                viewerName = viewerName,
-                viewerAvatarUrl = viewerAvatarUrl,
-            )
 
             val revealedTime = remember(message.timestampMs, message.timestamp, timestampRevealed) {
                 if (timestampRevealed) {
@@ -2851,19 +3329,19 @@ private fun MessageRow(
                                 )
 
                                 MessageStatus.Seen -> Row(
-                                    modifier = if (isGroup && seenReaderNames.isNotEmpty()) {
-                                        Modifier.clickable(
-                                            onClickLabel = stringResource(
-                                                if (showSeenDetails) {
-                                                    R.string.chat_seen_details_hide
-                                                } else {
-                                                    R.string.chat_seen_details_show
-                                                },
-                                            ),
-                                            role = Role.Button,
-                                        ) {
-                                            seenDetailsExpanded = !seenDetailsExpanded
-                                        }
+                                    modifier = if (isGroup && seenBy.isNotEmpty()) {
+                                        Modifier
+                                            .clip(CircleShape)
+                                            .clickable(
+                                                onClickLabel = stringResource(
+                                                    R.string.chat_seen_details_show,
+                                                ),
+                                                role = Role.Button,
+                                            ) {
+                                                haptic.segmentTick()
+                                                onViewSeenBy()
+                                            }
+                                            .padding(horizontal = 4.dp, vertical = 2.dp)
                                     } else {
                                         Modifier
                                     },
@@ -2883,19 +3361,13 @@ private fun MessageRow(
                                         )
                                         Spacer(Modifier.width(4.dp))
                                     }
-                                    AnimatedVisibility(
-                                        visible = !showSeenDetails,
-                                        enter = fadeIn(motion.fastEffectsSpec()),
-                                        exit = fadeOut(motion.fastEffectsSpec()),
-                                    ) {
-                                        Text(
-                                            text = stringResource(R.string.chat_seen),
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                fontFeatureSettings = "tnum",
-                                            ),
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                    }
+                                    Text(
+                                        text = stringResource(R.string.chat_seen),
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontFeatureSettings = "tnum",
+                                        ),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
                                 }
                             }
                         }
@@ -2930,28 +3402,14 @@ private fun MessageRow(
                     }
                 }
             }
-            AnimatedVisibility(
-                visible = showStatus && showSeenDetails,
-                enter = fadeIn(motion.fastEffectsSpec()),
-                exit = fadeOut(motion.fastEffectsSpec()),
-            ) {
-                Text(
-                    text = stringResource(
-                        R.string.chat_seen_by,
-                        seenReaderNames.joinToString(", "),
-                    ),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 2.dp, end = 4.dp),
-                )
-            }
         }
     }
 }
 
-/** Circular reply affordance revealed while dragging a bubble to the right. */
+/** Circular affordance revealed while dragging a bubble sideways. */
 @Composable
-private fun SwipeReplyIcon(
+private fun SwipeActionIcon(
+    icon: ImageVector,
     progress: () -> Float,
     armed: Boolean,
     modifier: Modifier = Modifier,
@@ -2961,7 +3419,7 @@ private fun SwipeReplyIcon(
     val armedScale by animateFloatAsState(
         targetValue = if (armed) 1.18f else 1f,
         animationSpec = motion.fastSpatialSpec(),
-        label = "swipeReplyArmedScale",
+        label = "swipeActionArmedScale",
     )
     val containerColor by animateColorAsState(
         targetValue = if (armed) {
@@ -2996,7 +3454,7 @@ private fun SwipeReplyIcon(
         contentAlignment = Alignment.Center,
     ) {
         Icon(
-            imageVector = Icons.AutoMirrored.Rounded.Reply,
+            imageVector = icon,
             contentDescription = null,
             tint = iconTint,
             modifier = Modifier.size(18.dp),
@@ -3043,6 +3501,80 @@ private fun DoubleTapEmojiBurst(
         },
     ) {
         EmojiGlyph(emoji)
+    }
+}
+
+@Composable
+private fun NoteReplyQuote(
+    reply: ReplySnapshot,
+    label: String,
+    shape: RoundedCornerShape,
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+) {
+    val color = MaterialTheme.colorScheme.surfaceContainerHighest
+    val contentColor = MaterialTheme.colorScheme.onSurface
+    if (onClick == null) {
+        Surface(
+            modifier = modifier.fillMaxWidth(),
+            shape = shape,
+            color = color,
+            contentColor = contentColor,
+        ) {
+            NoteReplyQuoteContent(reply = reply, label = label)
+        }
+    } else {
+        Surface(
+            onClick = onClick,
+            modifier = modifier.fillMaxWidth(),
+            shape = shape,
+            color = color,
+            contentColor = contentColor,
+        ) {
+            NoteReplyQuoteContent(reply = reply, label = label)
+        }
+    }
+}
+
+@Composable
+private fun NoteReplyQuoteContent(reply: ReplySnapshot, label: String) {
+    Row(
+        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Avatar(
+            initials = initialsOf(label),
+            size = 36.dp,
+            colorSeed = label,
+        )
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.EditNote,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(14.dp),
+                )
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = replyContent(reply),
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 
@@ -3174,8 +3706,14 @@ private fun ReplyThumbnailBox(
 
 /** Display name for the quoted message's sender. */
 @Composable
-private fun replySenderLabel(reply: ReplySnapshot, contact: Contact): String = when {
+private fun replySenderLabel(
+    reply: ReplySnapshot,
+    contact: Contact,
+    isGroup: Boolean,
+): String = when {
     reply.isFromViewer -> stringResource(R.string.chat_you)
+    !isGroup && contact.name.isNotBlank() && contact.name != UNKNOWN_CONVERSATION_TITLE ->
+        contact.name
     reply.senderName.isNotBlank() -> reply.senderName
     contact.name.isNotBlank() -> contact.name
     else -> stringResource(R.string.chat_someone)
@@ -3237,7 +3775,7 @@ internal fun replyAttachmentWidth(
 ): Dp? {
     val naturalWidths = buildList {
         media.filterNot { it.isSticker }.forEach { add(naturalVisualWidth(it.aspectRatio)) }
-        shares.filter { it.isReel }.forEach { add(ReelCoverWidth) }
+        shares.filter { it.isReel || it.isStory }.forEach { add(ReelCoverWidth) }
         if (localMedia != null && (localMedia.kind == "image" || localMedia.kind == "video")) {
             add(naturalVisualWidth(localMedia.aspectRatio))
         }
@@ -3256,10 +3794,14 @@ private fun MessageBubbleContent(
     replyThumbnail: ReplyThumbnail?,
     emojiOnly: Boolean,
     onQuoteClick: (() -> Unit)?,
+    onNoteQuoteClick: (ReplySnapshot) -> Unit = {},
     onOpenMedia: (MessageMedia) -> Unit,
     onLongPress: () -> Unit,
     onLoadMedia: MediaLoader?,
     onEnsureVoiceWaveform: ((messageId: String, media: MessageMedia) -> Unit)?,
+    onTranscribeAudio: (suspend (messageId: String, media: MessageMedia) -> String)?,
+    voiceTranscriptionConsent: Boolean,
+    onVoiceTranscriptionConsent: () -> Unit,
     voicePlayer: VoicePlayer,
     noteTitle: String,
     noteAvatarUrl: String,
@@ -3270,7 +3812,7 @@ private fun MessageBubbleContent(
     val locationEnded = message.kind == "location-ended"
     val media = message.media.filter { it.isVisual && !it.isReel }
     val shares = message.media.filter {
-        (it.isLink || it.isReel) && !it.isRestricted && !it.isLiveLocation
+        (it.isLink || it.isSharedMedia) && !it.isRestricted && !it.isLiveLocation
     }
     val music = message.media.filter { it.isMusic }
     // An ended share is an edit of the same message, so a map ingested before
@@ -3345,19 +3887,34 @@ private fun MessageBubbleContent(
     )
     Column(modifier = if (widthCap != null) Modifier.widthIn(max = widthCap) else Modifier) {
         if (reply != null) {
-            ReplyQuote(
-                reply = reply,
-                label = replyLabel,
-                thumbnail = replyThumbnail,
-                onClick = onQuoteClick,
-                shape = quoteShape,
-                modifier = Modifier.padding(
-                    start = quoteInset,
-                    end = quoteInset,
-                    top = quoteInset,
-                    bottom = 8.dp,
-                ),
+            val quoteModifier = Modifier.padding(
+                start = quoteInset,
+                end = quoteInset,
+                top = quoteInset,
+                bottom = 8.dp,
             )
+            if (reply.kind == "note" || reply.kind == "note-expired") {
+                NoteReplyQuote(
+                    reply = reply,
+                    label = replyLabel,
+                    shape = quoteShape,
+                    onClick = if (reply.kind == "note") {
+                        { onNoteQuoteClick(reply) }
+                    } else {
+                        null
+                    },
+                    modifier = quoteModifier,
+                )
+            } else {
+                ReplyQuote(
+                    reply = reply,
+                    label = replyLabel,
+                    thumbnail = replyThumbnail,
+                    onClick = onQuoteClick,
+                    shape = quoteShape,
+                    modifier = quoteModifier,
+                )
+            }
         }
 
         Column(
@@ -3451,13 +4008,14 @@ private fun MessageBubbleContent(
                 )
             }
 
+            val locationSenderName = noteTitle.ifBlank { message.senderName }
             locations.forEachIndexed { index, item ->
                 if (index > 0 || media.isNotEmpty() || music.isNotEmpty() || shares.isNotEmpty()) {
                     Spacer(Modifier.height(4.dp))
                 }
                 LocationCard(
                     media = item,
-                    senderName = message.senderName,
+                    senderName = locationSenderName,
                     fromViewer = message.sender == MessageSender.Me,
                     onLongClick = onLongPress,
                     fillWidth = reply != null,
@@ -3478,7 +4036,7 @@ private fun MessageBubbleContent(
                     Spacer(Modifier.height(4.dp))
                 }
                 LocationEndedCard(
-                    senderName = message.senderName,
+                    senderName = locationSenderName,
                     fromViewer = message.sender == MessageSender.Me,
                     onLongClick = onLongPress,
                     fillWidth = reply != null,
@@ -3521,6 +4079,11 @@ private fun MessageBubbleContent(
                         onEnsureWaveform = onEnsureVoiceWaveform?.let { ensure ->
                             { ensure(message.id, item) }
                         },
+                        transcribeAudio = onTranscribeAudio?.let { transcribe ->
+                            { transcribe(message.id, item) }
+                        },
+                        transcriptionConsent = voiceTranscriptionConsent,
+                        onTranscriptionConsent = onVoiceTranscriptionConsent,
                     )
                 }
             }
@@ -3609,132 +4172,216 @@ private fun MessageBubbleContent(
     }
 }
 
-/**
- * Reaction bubbles under a message, in first-seen order. Direct chats group
- * identical emoji; groups keep one bubble per reactor so each carries a face.
- */
 @Composable
-private fun ReactionPills(
-    message: ChatMessage,
-    isGroup: Boolean,
-    participantsByFbid: Map<Long, ConversationParticipant>,
-    viewerName: String,
-    viewerAvatarUrl: String,
+private fun EditHistoryBadge(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    // Groups attribute each reaction to its sender, so every reactor gets a
-    // picture bubble. Direct chats have one other person, and the pill only
-    // needs the emoji.
-    if (isGroup) {
-        val reactions = message.reactions.filter { it.emoji.isNotBlank() }
-        if (reactions.isEmpty()) return
-        val viewerInitials = remember(viewerName) { initialsOf(viewerName) }
-        FlowRow(
-            modifier = Modifier.padding(top = 3.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            reactions.forEach { reaction ->
-                val participant = if (reaction.senderFbid != 0L) {
-                    participantsByFbid[reaction.senderFbid]
-                } else {
-                    null
-                }
-                ReactionPill(
-                    emoji = reaction.emoji,
-                    count = 1,
-                    fromViewer = reaction.isFromViewer,
-                    author = ReactionAuthor(
-                        initials = if (reaction.isFromViewer) {
-                            viewerInitials
-                        } else {
-                            participant?.initials.orEmpty()
-                        },
-                        avatarUrl = if (reaction.isFromViewer) {
-                            viewerAvatarUrl
-                        } else {
-                            participant?.avatarUrl.orEmpty()
-                        },
-                        colorSeed = if (reaction.isFromViewer) {
-                            viewerName
-                        } else {
-                            reaction.senderFbid.toString()
-                        },
-                    ),
-                )
-            }
-        }
-        return
-    }
-
-    val groups = message.reactionGroups()
-    if (groups.isEmpty()) return
-
-    Row(
-        modifier = Modifier.padding(top = 3.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    val haptic = LocalHapticFeedback.current
+    val viewEditHistoryLabel = stringResource(R.string.chat_view_edit_history)
+    Surface(
+        modifier = modifier,
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.surface),
     ) {
-        groups.forEach { group ->
-            ReactionPill(
-                emoji = group.emoji,
-                count = group.count,
-                fromViewer = group.fromViewer,
-                author = null,
+        Row(
+            modifier = Modifier
+                .clickable(
+                    role = Role.Button,
+                    onClickLabel = viewEditHistoryLabel,
+                ) {
+                    haptic.segmentTick()
+                    onClick()
+                }
+                .padding(horizontal = 7.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.History,
+                contentDescription = null,
+                modifier = Modifier.size(12.dp),
+            )
+            Text(
+                text = stringResource(R.string.chat_edited),
+                style = MaterialTheme.typography.labelSmall,
             )
         }
     }
 }
 
-/** Reactor shown inside a group reaction bubble. */
-private data class ReactionAuthor(
-    val initials: String,
-    val avatarUrl: String,
-    val colorSeed: String,
-)
+private val ReactionCircleSize = 32.dp
 
-/** One reaction bubble: emoji alone in direct chats, with the reactor's picture in groups. */
+/**
+ * Circular reaction cluster overlaid on the bottom-right corner of a bubble.
+ * Distinct emojis shrink into balanced geometric patterns (single, diagonal
+ * pair, triangle, 2x2 grid) inside a 32dp circle; when duplicates or 5+
+ * reactions exist, it widens into a compact stadium with the total count.
+ */
 @Composable
-private fun ReactionPill(
-    emoji: String,
-    count: Int,
-    fromViewer: Boolean,
-    author: ReactionAuthor?,
+private fun ReactionBadgeOverlay(
+    summary: ReactionBadgeSummary,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    val description = pluralStringResource(R.plurals.chat_reaction_count, count, emoji, count)
+    val haptic = LocalHapticFeedback.current
+    val density = LocalDensity.current
+    val description = pluralStringResource(
+        R.plurals.chat_reactions_badge,
+        summary.totalCount,
+        summary.totalCount,
+    )
+    val showLabel = stringResource(R.string.chat_reactions_show)
+    val emojis = summary.emojis.take(4)
+
     Surface(
-        modifier = Modifier.clearAndSetSemantics { contentDescription = description },
+        modifier = if (summary.showCount) {
+            modifier.height(ReactionCircleSize)
+        } else {
+            modifier.size(ReactionCircleSize)
+        },
         shape = CircleShape,
-        color = if (fromViewer) {
+        color = if (summary.fromViewer) {
             MaterialTheme.colorScheme.primaryContainer
         } else {
             MaterialTheme.colorScheme.surfaceContainerHigh
         },
-        contentColor = if (fromViewer) {
+        contentColor = if (summary.fromViewer) {
             MaterialTheme.colorScheme.onPrimaryContainer
         } else {
             MaterialTheme.colorScheme.onSurface
         },
+        shadowElevation = 1.dp,
     ) {
-        Row(
-            modifier = Modifier.padding(
-                start = if (author == null) 8.dp else 3.dp,
-                end = if (author == null) 8.dp else 7.dp,
-                top = 2.dp,
-                bottom = 2.dp,
-            ),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            if (author != null) {
-                Avatar(
-                    initials = author.initials,
-                    size = ReactionAvatarSize,
-                    imageUrl = author.avatarUrl,
-                    colorSeed = author.colorSeed,
+        val clickModifier = Modifier
+            .clickable(
+                role = Role.Button,
+                onClickLabel = showLabel,
+            ) {
+                haptic.segmentTick()
+                onClick()
+            }
+            .semantics { contentDescription = description }
+
+        if (summary.showCount) {
+            Row(
+                modifier = clickModifier.padding(
+                    start = if (emojis.size == 1) 8.dp else 4.dp,
+                    end = 9.dp,
+                ),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(if (emojis.size == 1) 4.dp else 3.dp),
+            ) {
+                // Lock fontScale to 1f so decorative emoji clusters never clip out of the badge.
+                CompositionLocalProvider(LocalDensity provides Density(density.density)) {
+                    if (emojis.size == 1) {
+                        Text(
+                            text = emojis[0],
+                            fontSize = 15.sp,
+                            maxLines = 1,
+                        )
+                    } else {
+                        Box(
+                            modifier = Modifier.size(28.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            ReactionEmojiCluster(emojis)
+                        }
+                    }
+                }
+                Text(
+                    text = summary.totalCount.toString(),
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontFeatureSettings = "tnum",
+                    ),
+                    maxLines = 1,
                 )
             }
+        } else {
+            // Lock fontScale to 1f so decorative emoji clusters never clip out of the circle.
+            CompositionLocalProvider(LocalDensity provides Density(density.density)) {
+                Box(
+                    modifier = clickModifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    ReactionEmojiCluster(emojis)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReactionEmojiCluster(emojis: List<String>) {
+    when (emojis.size) {
+        1 -> Text(
+            text = emojis[0],
+            fontSize = 16.sp,
+            maxLines = 1,
+        )
+
+        2 -> {
             Text(
-                text = if (count > 1) "$emoji $count" else emoji,
-                style = MaterialTheme.typography.labelMedium,
+                text = emojis[0],
+                fontSize = 11.5.sp,
+                maxLines = 1,
+                modifier = Modifier.offset(x = (-4.5).dp, y = (-3.5).dp),
+            )
+            Text(
+                text = emojis[1],
+                fontSize = 11.5.sp,
+                maxLines = 1,
+                modifier = Modifier.offset(x = 4.5.dp, y = 3.5.dp),
+            )
+        }
+
+        3 -> {
+            Text(
+                text = emojis[0],
+                fontSize = 10.sp,
+                maxLines = 1,
+                modifier = Modifier.offset(y = (-5.5).dp),
+            )
+            Text(
+                text = emojis[1],
+                fontSize = 10.sp,
+                maxLines = 1,
+                modifier = Modifier.offset(x = (-5.5).dp, y = 4.dp),
+            )
+            Text(
+                text = emojis[2],
+                fontSize = 10.sp,
+                maxLines = 1,
+                modifier = Modifier.offset(x = 5.5.dp, y = 4.dp),
+            )
+        }
+
+        else -> {
+            Text(
+                text = emojis[0],
+                fontSize = 9.sp,
+                maxLines = 1,
+                modifier = Modifier.offset(x = (-4.8).dp, y = (-4.8).dp),
+            )
+            Text(
+                text = emojis[1],
+                fontSize = 9.sp,
+                maxLines = 1,
+                modifier = Modifier.offset(x = 4.8.dp, y = (-4.8).dp),
+            )
+            Text(
+                text = emojis[2],
+                fontSize = 9.sp,
+                maxLines = 1,
+                modifier = Modifier.offset(x = (-4.8).dp, y = 4.8.dp),
+            )
+            Text(
+                text = emojis[3],
+                fontSize = 9.sp,
+                maxLines = 1,
+                modifier = Modifier.offset(x = 4.8.dp, y = 4.8.dp),
             )
         }
     }
@@ -3761,6 +4408,7 @@ private fun MessageActionsPopup(
     onViewEditHistory: () -> Unit,
     onUnsend: () -> Unit,
     onTogglePin: () -> Unit,
+    onForward: (() -> Unit)? = null,
 ) {
     val density = LocalDensity.current
     val motion = MaterialTheme.motionScheme
@@ -3837,6 +4485,7 @@ private fun MessageActionsPopup(
                 onViewEditHistory = onViewEditHistory,
                 onUnsend = onUnsend,
                 onTogglePin = onTogglePin,
+                onForward = onForward,
             )
         }
     }
@@ -3962,6 +4611,7 @@ private fun MessageMenu(
     onViewEditHistory: () -> Unit,
     onUnsend: () -> Unit,
     onTogglePin: () -> Unit,
+    onForward: (() -> Unit)? = null,
 ) {
     val haptic = LocalHapticFeedback.current
     val primaryItems = buildList {
@@ -3971,6 +4621,15 @@ private fun MessageMenu(
                     icon = Icons.AutoMirrored.Rounded.Reply,
                     label = R.string.chat_action_reply,
                     onClick = onReply,
+                ),
+            )
+        }
+        if (onForward != null && message.canForward()) {
+            add(
+                MenuActionItem(
+                    icon = Icons.AutoMirrored.Rounded.Shortcut,
+                    label = R.string.chat_action_forward,
+                    onClick = onForward,
                 ),
             )
         }
@@ -4424,6 +5083,8 @@ private fun MessageComposer(
     replyingToLabel: String,
     replyingToThumbnail: ReplyThumbnail?,
     onCancelReply: () -> Unit,
+    noteReply: InboxNote? = null,
+    onCancelNoteReply: () -> Unit = {},
     editingMessage: ChatMessage?,
     onCancelEdit: () -> Unit,
     focusRequester: FocusRequester,
@@ -4453,6 +5114,8 @@ private fun MessageComposer(
     // The bars take non-null arguments, so the last values are kept for the
     // frame the exit animation still draws.
     var shownReply by remember { mutableStateOf(replyArgs) }
+    var shownNoteReply by remember { mutableStateOf(noteReply) }
+    LaunchedEffect(noteReply) { if (noteReply != null) shownNoteReply = noteReply }
     LaunchedEffect(replyArgs) { if (replyArgs != null) shownReply = replyArgs }
     var shownEdit by remember { mutableStateOf(editingMessage) }
     LaunchedEffect(editingMessage) { if (editingMessage != null) shownEdit = editingMessage }
@@ -4512,6 +5175,18 @@ private fun MessageComposer(
             ) {
                 val message = editingMessage ?: shownEdit ?: return@AnimatedVisibility
                 EditComposerBar(message = message, onCancel = onCancelEdit)
+            }
+            AnimatedVisibility(
+                visible = noteReply != null,
+                enter = expandVertically(motion.defaultSpatialSpec()) +
+                    fadeIn(motion.defaultEffectsSpec()),
+                exit = shrinkVertically(motion.defaultSpatialSpec()) +
+                    fadeOut(motion.defaultEffectsSpec()),
+            ) {
+                val shownNote = noteReply ?: shownNoteReply
+                if (shownNote != null) {
+                    NoteReplyComposerBar(note = shownNote, onCancel = onCancelNoteReply)
+                }
             }
             AnimatedVisibility(
                 visible = replyingTo != null,
@@ -5142,15 +5817,16 @@ private fun MentionSuggestionsBar(
                             Spacer(Modifier.width(10.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = person.name.ifBlank { "@${person.username}" },
+                                    text = person.displayName.ifBlank { "@${person.username}" },
                                     style = MaterialTheme.typography.titleSmall,
                                     color = MaterialTheme.colorScheme.onSurface,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
-                                if (person.username.isNotBlank()) {
+                                val supporting = person.supportingLabel
+                                if (supporting.isNotBlank()) {
                                     Text(
-                                        text = "@${person.username}",
+                                        text = supporting,
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,
@@ -5161,6 +5837,72 @@ private fun MentionSuggestionsBar(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NoteReplyComposerBar(note: InboxNote, onCancel: () -> Unit) {
+    val name = note.authorDisplayName
+    val music = note.music
+    val content = note.text.trim().ifBlank {
+        if (music != null && music.title.isNotBlank()) {
+            if (music.artist.isNotBlank()) {
+                music.title + " · " + music.artist
+            } else {
+                music.title
+            }
+        } else {
+            ""
+        }
+    }
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 12.dp, end = 12.dp, top = 8.dp),
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+    ) {
+        Row(
+            modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Avatar(
+                initials = initialsOf(name),
+                size = 32.dp,
+                imageUrl = note.authorAvatarUrl,
+                colorSeed = name,
+            )
+            Spacer(Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = stringResource(R.string.notes_replying_to, name),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (content.isNotBlank()) {
+                    Text(
+                        text = content,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            IconButton(
+                onClick = onCancel,
+                shapes = IconButtonDefaults.shapes(),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = stringResource(R.string.notes_cancel_reply),
+                )
             }
         }
     }
@@ -5658,6 +6400,144 @@ private fun LockedRecordingBar(
 private val LOCK_DISTANCE = 72.dp
 private val CANCEL_DISTANCE = 96.dp
 
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun MessageRequestBar(
+    conversation: Conversation,
+    onAccept: suspend () -> String?,
+    onDecline: suspend (markAsSpam: Boolean) -> String?,
+    modifier: Modifier = Modifier,
+) {
+    var busy by remember(conversation.id) { mutableStateOf(false) }
+    var errorMessage by remember(conversation.id) { mutableStateOf<String?>(null) }
+    var confirmDecline by remember(conversation.id) { mutableStateOf<Boolean?>(null) }
+    val scope = rememberCoroutineScope()
+    val haptic = LocalHapticFeedback.current
+
+    fun runAction(action: suspend () -> String?) {
+        if (busy) return
+        busy = true
+        errorMessage = null
+        scope.launch {
+            val error = action()
+            busy = false
+            if (error == null) {
+                haptic.confirm()
+            } else {
+                haptic.reject()
+                errorMessage = error
+            }
+        }
+    }
+
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("message_request_bar"),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            errorMessage?.let { message ->
+                InlineBanner(
+                    text = message,
+                    icon = Icons.Rounded.ErrorOutline,
+                    containerColor = MaterialTheme.colorScheme.errorContainer,
+                    contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                    onDismiss = { errorMessage = null },
+                )
+            }
+            Text(
+                text = stringResource(
+                    if (conversation.isSpamRequest) {
+                        R.string.request_spam_notice
+                    } else {
+                        R.string.request_pending_notice
+                    },
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                OutlinedButton(
+                    onClick = { confirmDecline = false },
+                    enabled = !busy,
+                    shapes = ButtonDefaults.shapes(),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        contentColor = MaterialTheme.colorScheme.error,
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("request_decline_button"),
+                ) {
+                    Text(
+                        text = stringResource(R.string.request_decline_action),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (!conversation.isSpamRequest) {
+                    OutlinedButton(
+                        onClick = { confirmDecline = true },
+                        enabled = !busy,
+                        shapes = ButtonDefaults.shapes(),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            contentColor = MaterialTheme.colorScheme.error,
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("request_spam_button"),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.request_spam_action),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                Button(
+                    onClick = { runAction(onAccept) },
+                    enabled = !busy,
+                    shapes = ButtonDefaults.shapes(),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("request_accept_button"),
+                ) {
+                    Text(
+                        text = stringResource(R.string.request_accept_action),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+    }
+
+    confirmDecline?.let { markAsSpam ->
+        RequestDeclineDialog(
+            conversationName = conversation.contact.name,
+            markAsSpam = markAsSpam,
+            busy = busy,
+            onConfirm = {
+                confirmDecline = null
+                runAction { onDecline(markAsSpam) }
+            },
+            onDismiss = { if (!busy) confirmDecline = null },
+        )
+    }
+}
 
 @Preview(name = "Chat light", showBackground = true, widthDp = 390, heightDp = 844)
 @Composable

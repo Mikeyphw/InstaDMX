@@ -385,6 +385,6 @@ class MainCompatibilityTests(unittest.TestCase):
             self.assertIn('REVIEW_'+key.upper()+': ${{ inputs.review_'+key+' }}',workflow)
         self.assertIn('REHEARSAL_REPORT_SHA256: ${{ steps.rehearsal.outputs.report_sha256 }}',workflow)
         self.assertIn('schedule:',workflow)
-        for required in ('go build ./...','go vet ./...','go test ./...','unittest discover -s tests','testDebugUnitTest','assembleDebugAndroidTest','instadmx_compat.py build'):
+        for required in ('go build ./...','go vet ./...','go test ./...','scripts/instadmx_regressions.py','testDebugUnitTest','assembleDebugAndroidTest','instadmx_compat.py build'):
             self.assertIn(required,workflow)
         self.assertIn("steps.rehearsal.outputs.build == 'true'",workflow)

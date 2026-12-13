@@ -6,6 +6,7 @@
     "app/src/test/java/io/github/mikeyphw/instadmx/",
     "config/instadmx-assets/",
     "docs/roadmaps/",
+    "patches/",
     "tests/"
   ],
   "fork_paths": [
@@ -45,7 +46,13 @@
     "app/src/test/java/com/goldrift/instadm/update/UpdateSecurityTest.kt",
     "docs/instadmx-fork.md",
     "scripts/instadmx_compat.py",
+    "scripts/instadmx_equivalence.py",
+    "scripts/instadmx_m18.py",
+    "scripts/instadmx_reconstruct.py",
+    "scripts/instadmx_regressions.py",
     "scripts/instadmx_release.py",
+    "scripts/instadmx_retained_source.py",
+    "scripts/instadmx_source_drift.py",
     "scripts/instadmx_sync.py"
   ],
   "integration_paths": [
@@ -79,6 +86,7 @@
     "app/src/main/java/com/goldrift/instadm/ui/chat/MediaPlayerMath.kt",
     "app/src/main/java/com/goldrift/instadm/ui/chat/MediaViewer.kt",
     "app/src/main/java/com/goldrift/instadm/ui/chat/MediaViewerOverlay.kt",
+    "app/src/main/java/com/goldrift/instadm/ui/chat/MessageActions.kt",
     "app/src/main/java/com/goldrift/instadm/ui/chat/ProtocolMapper.kt",
     "app/src/main/java/com/goldrift/instadm/ui/chat/TranscriptLayout.kt",
     "app/src/main/java/com/goldrift/instadm/ui/chat/VoiceNote.kt",
@@ -106,6 +114,7 @@
     "baselineprofile/",
     "config/",
     "gradle/",
+    "patches/",
     "scripts/"
   ],
   "protected_paths": [

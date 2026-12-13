@@ -1,0 +1,3073 @@
+diff --git a/app/src/androidTest/java/com/goldrift/instadm/ChatStoreTest.kt b/app/src/androidTest/java/com/goldrift/instadm/ChatStoreTest.kt
+index 18dd80863f81c8b8b1208b46e046e8365cc4efd1..a2e53142b5b4dc40e421d571bf158039c0f98121 100644
+--- a/app/src/androidTest/java/com/goldrift/instadm/ChatStoreTest.kt
++++ b/app/src/androidTest/java/com/goldrift/instadm/ChatStoreTest.kt
+@@ -133,6 +133,12 @@ class ChatStoreTest {
+         assertEquals(now, thread.messagesSyncedAt)
+     }
+ 
++    @Test
++    fun receiptForUnknownThreadDoesNotViolateForeignKey() = runBlocking {
++        store.markParticipantSeen("unknown", 222L, 1_700_000_000_900L)
++        assertTrue(store.observeReadReceipts("unknown").first().isEmpty())
++    }
++
+     @Test
+     fun threadStoresEachParticipantsWatermarkForSeenAvatars() = runBlocking {
+         store.ingestMailbox(JSONObject(MAILBOX))
+@@ -1055,6 +1061,7 @@ class ChatStoreTest {
+                       "media": [
+                         {
+                           "type": "audio",
++                          "attachment_fbid": "voice-attachment-1",
+                           "url": "https://cdn.example.invalid/voice.m4a",
+                           "duration_ms": 2500
+                         }
+@@ -1068,7 +1075,7 @@ class ChatStoreTest {
+         )
+         store.markAttachmentReady("voice-msg-1", partIndex = 0, path = "/tmp/voice.m4a")
+         store.setAttachmentWaveform("voice-msg-1", partIndex = 0, waveform = listOf(0.2f, 0.9f, 0.4f))
+-        store.setAttachmentTranscript("voice-msg-1", partIndex = 0, transcript = "See you at seven")
++        assertTrue(store.setAttachmentTranscript("thread-1", "voice-msg-1", partIndex = 0, attachmentFbid = "voice-attachment-1", transcript = "See you at seven"))
+ 
+         val saved = store.observeThread("thread-1").first()
+             .first { it.message.id == "voice-msg-1" }
+diff --git a/app/src/demo/java/com/goldrift/instadm/demo/DemoData.kt b/app/src/demo/java/com/goldrift/instadm/demo/DemoData.kt
+index 70cc4f69fb2d02d2c08a7a18fd30e1bccedf1b9e..f4bc131271736b70f0c84bb950b08cb1773b5dcd 100644
+--- a/app/src/demo/java/com/goldrift/instadm/demo/DemoData.kt
++++ b/app/src/demo/java/com/goldrift/instadm/demo/DemoData.kt
+@@ -601,6 +601,13 @@ internal object DemoData {
+             ),
+             reply = quote(great),
+         )
++        val replayable = message(
++            "demo_dev_replay",
++            dev,
++            now - 235 * MINUTE,
++            kind = "video",
++            media = listOf(JSONObject().put("type", "video").put("view_once", true).put("view_mode", "replayed")),
++        )
+         val more = message(
+             "demo_dev_6",
+             viewer,
+@@ -651,6 +658,7 @@ internal object DemoData {
+                 sharedPost,
+                 sharedStory,
+                 once,
++                replayable,
+                 more,
+                 song,
+                 here,
+diff --git a/app/src/demo/java/com/goldrift/instadm/demo/DemoProtocol.kt b/app/src/demo/java/com/goldrift/instadm/demo/DemoProtocol.kt
+index 7ecd550f10eef33801a17b10eb82de63d9cb169e..d52319a63502b0d37da25b9cb28272fd0a7b5738 100644
+--- a/app/src/demo/java/com/goldrift/instadm/demo/DemoProtocol.kt
++++ b/app/src/demo/java/com/goldrift/instadm/demo/DemoProtocol.kt
+@@ -2,6 +2,10 @@ package com.goldrift.instadm.demo
+ 
+ import android.content.Context
+ import com.goldrift.instadm.data.ChatStore
++import io.github.mikeyphw.instadmx.media.DownloadMediaCache
++import com.goldrift.instadm.data.MEDIA_CACHE_MAX_BYTES
++import io.github.mikeyphw.instadmx.media.mediaCacheKey
++import io.github.mikeyphw.instadmx.media.newMediaStagingFile
+ import com.goldrift.instadm.data.MessageMedia
+ import com.goldrift.instadm.data.ProtocolApi
+ import com.goldrift.instadm.data.RealtimeBus
+@@ -35,6 +39,7 @@ internal class DemoProtocol(
+     private val olderPagesServed = mutableSetOf<String>()
+     private val olderInboxServed = mutableSetOf<String>()
+     private val echoCounter = AtomicInteger()
++    private val mediaCache by lazy { DownloadMediaCache(File(context.cacheDir, "demo-media")) { MEDIA_CACHE_MAX_BYTES } }
+ 
+     init {
+         // There is no socket in the demo, so keep the other side typing in the
+@@ -519,27 +524,25 @@ internal class DemoProtocol(
+         messageId: String,
+         media: MessageMedia,
+     ): File = withContext(Dispatchers.IO) {
++        require(!media.isRestricted) { "Limited media must be viewed in Instagram" }
+         seeder.ensureSeeded()
+         val name = mediaAsset(media)
+-        val target = File(context.cacheDir, "demo-media/$name")
+-        if (!target.isFile) {
+-            target.parentFile?.mkdirs()
+-            val temp = File(target.parentFile, "${target.name}.tmp")
+-            context.assets.open("demo/$name").use { input ->
++        val key = mediaCacheKey("demo", name, 0)
++        val epoch = mediaCache.snapshot()
++        mediaCache.find(key, epoch)?.let { return@withContext it }
++        val temp = newMediaStagingFile(File(context.cacheDir, "demo-media"))
++        try {
++            val size = context.assets.open("demo/$name").use { input ->
+                 temp.outputStream().use { output -> input.copyTo(output) }
+             }
+-            if (!temp.renameTo(target)) {
+-                temp.copyTo(target, overwrite = true)
+-                temp.delete()
+-            }
++            mediaCache.publish(key, name.substringAfterLast('.'), temp, size, epoch)
++        } finally {
++            temp.delete()
+         }
+-        target
+     }
+ 
+     override suspend fun clearMediaCache() {
+-        withContext(Dispatchers.IO) {
+-            File(context.cacheDir, "demo-media").deleteRecursively()
+-        }
++        withContext(Dispatchers.IO) { mediaCache.clear() }
+     }
+ 
+     private fun sentMessage(threadId: String, text: String, otid: String): JSONObject = JSONObject()
+diff --git a/app/src/main/java/com/goldrift/instadm/data/ChatStore.kt b/app/src/main/java/com/goldrift/instadm/data/ChatStore.kt
+index 75941c5624c882509af72802b6fad438a8b875fd..4aec956fa8799e1ff04a020c2ab61f7f7d31a3e7 100644
+--- a/app/src/main/java/com/goldrift/instadm/data/ChatStore.kt
++++ b/app/src/main/java/com/goldrift/instadm/data/ChatStore.kt
+@@ -1,5 +1,9 @@
+ package com.goldrift.instadm.data
+ 
++import io.github.mikeyphw.instadmx.media.limitedMediaPolicy
++import io.github.mikeyphw.instadmx.media.limitedPolicy
++import io.github.mikeyphw.instadmx.media.reconcileAttachmentPolicies
++import io.github.mikeyphw.instadmx.media.restrictedNotice
+ import androidx.room.withTransaction
+ import com.goldrift.instadm.data.db.AppMetaEntity
+ import com.goldrift.instadm.data.db.AttachmentEntity
+@@ -19,6 +23,7 @@ import com.goldrift.instadm.service.ThreadSyncSnapshot
+ import com.goldrift.instadm.service.ThreadUnreadResult
+ import kotlinx.coroutines.Dispatchers
+ import kotlinx.coroutines.flow.Flow
++import kotlinx.coroutines.flow.map
+ import kotlinx.coroutines.withContext
+ import org.json.JSONArray
+ import org.json.JSONObject
+@@ -737,19 +742,10 @@ class ChatStore(
+             if (message.media.isNotEmpty()) {
+                 val existingMedia = messageDao.attachments(message.id).associateBy { it.partIndex }
+                 messageDao.deleteAttachments(message.id)
+-                messageDao.upsertAttachments(
+-                    message.media.mapIndexed { index, media ->
+-                        val item = media.toAttachmentEntity(message.id, index)
+-                        mergeAttachmentCache(duplicateMedia, existingMedia, index)?.let { cached ->
+-                            item.copy(
+-                                localPath = cached.localPath,
+-                                downloadState = cached.downloadState,
+-                                waveform = item.waveform ?: cached.waveform?.takeIf { it.isNotBlank() },
+-                                transcript = item.transcript ?: cached.transcript?.takeIf { it.isNotBlank() },
+-                            )
+-                        } ?: item
+-                    },
+-                )
++                val incoming = message.media.map { media ->
++                    media.toAttachmentEntity(message.id, media.partIndex)
++                }
++                messageDao.upsertAttachments(reconcileAttachmentPolicies(incoming, existingMedia, duplicateMedia))
+             }
+ 
+             updatePreviewAfterReplace(
+@@ -1169,6 +1165,15 @@ class ChatStore(
+         messageDao.markSeen(threadId, watermarkMs)
+     }
+ 
++    fun observeRestrictedParts(threadId: String): Flow<Set<Pair<String, Int>>> =
++        messageDao.observeRestrictedParts(threadId).map { parts ->
++            parts.mapTo(HashSet()) { it.messageId to it.partIndex }
++        }
++
++    /** Checks the current stored policy, not just the caller's UI snapshot. */
++    internal suspend fun downloadableAttachment(threadId: String, messageId: String, partIndex: Int): AttachmentEntity? =
++        messageDao.downloadableAttachment(threadId, messageId, partIndex)
++
+     /** Records the local file for an attachment downloaded on demand. */
+     suspend fun markAttachmentReady(messageId: String, partIndex: Int, path: String) {
+         if (messageId.isBlank() || path.isBlank()) return
+@@ -1184,10 +1189,10 @@ class ChatStore(
+     }
+ 
+     /** Persists a fetched transcription for a voice attachment. */
+-    suspend fun setAttachmentTranscript(messageId: String, partIndex: Int, transcript: String) {
++    suspend fun setAttachmentTranscript(threadId: String, messageId: String, partIndex: Int, attachmentFbid: String, transcript: String): Boolean {
+         val trimmed = transcript.trim()
+-        if (messageId.isBlank() || trimmed.isEmpty()) return
+-        messageDao.setAttachmentTranscript(messageId, partIndex, trimmed)
++        if (messageId.isBlank() || attachmentFbid.isBlank() || trimmed.isEmpty()) return false
++        return messageDao.setAttachmentTranscript(threadId, messageId, partIndex, attachmentFbid, trimmed) == 1
+     }
+ 
+     /** Drops delivered attachments' local paths after the media cache is cleared. */
+@@ -1372,9 +1377,13 @@ class ChatStore(
+         watermarkMs: Long,
+     ) {
+         if (threadId.isBlank() || watermarkMs <= 0) return
+-        upsertReceiptIfNewer(threadId, participantFbid, watermarkMs)
+-        // A receipt without a participant FBID still proves the message was read.
+-        markMessagesSeen(threadId, watermarkMs)
++        db.withTransaction {
++            // Receipts can arrive before a new conversation is stored or after its removal.
++            if (threadDao.thread(threadId) == null) return@withTransaction
++            upsertReceiptIfNewer(threadId, participantFbid, watermarkMs)
++            // A receipt without a participant FBID still proves the message was read.
++            markMessagesSeen(threadId, watermarkMs)
++        }
+     }
+ 
+     private suspend fun upsertReceiptIfNewer(
+@@ -1672,18 +1681,7 @@ internal fun planServerMessageUpsert(
+             attachmentIdsToDelete += msg.id
+         }
+         val existingMedia = existingMediaList?.associateBy { it.partIndex }.orEmpty()
+-        for (item in msg.attachments) {
+-            attachments += mergeAttachmentCache(duplicateMedia, existingMedia, item.partIndex)
+-                ?.let { cached ->
+-                    item.copy(
+-                        localPath = cached.localPath,
+-                        downloadState = cached.downloadState,
+-                        waveform = item.waveform ?: cached.waveform?.takeIf { it.isNotBlank() },
+-                        transcript = item.transcript ?: cached.transcript?.takeIf { it.isNotBlank() },
+-                    )
+-                }
+-                ?: item
+-        }
++        attachments += reconcileAttachmentPolicies(msg.attachments, existingMedia, duplicateMedia)
+ 
+         if (msg.id in existingReactionMsgIds) {
+             reactionIdsToDelete += msg.id
+@@ -1703,30 +1701,6 @@ internal fun planServerMessageUpsert(
+     )
+ }
+ 
+-private fun mergeAttachmentCache(
+-    duplicateMedia: Map<Int, AttachmentEntity>,
+-    existingMedia: Map<Int, AttachmentEntity>,
+-    partIndex: Int,
+-): AttachmentEntity? {
+-    val existing = existingMedia[partIndex]
+-    val duplicate = duplicateMedia[partIndex]
+-    if (existing == null) return duplicate
+-    if (duplicate == null) return existing
+-    val downloadState = if (existing.downloadState != AttachmentEntity.DOWNLOAD_NONE) {
+-        existing.downloadState
+-    } else {
+-        duplicate.downloadState
+-    }
+-    return existing.copy(
+-        localPath = existing.localPath.ifBlank { duplicate.localPath },
+-        downloadState = downloadState,
+-        waveform = existing.waveform?.takeIf { it.isNotBlank() }
+-            ?: duplicate.waveform?.takeIf { it.isNotBlank() },
+-        transcript = existing.transcript?.takeIf { it.isNotBlank() }
+-            ?: duplicate.transcript?.takeIf { it.isNotBlank() },
+-    )
+-}
+-
+ private fun parseMailboxPayload(json: JSONObject): ParsedMailboxPayload? {
+     val threadsArray = json.optJSONArray("threads") ?: return null
+     val threadsById = LinkedHashMap<String, ParsedThreadFields>(threadsArray.length())
+@@ -2054,6 +2028,7 @@ internal fun attachments(json: JSONObject, messageId: String): List<AttachmentEn
+     val result = ArrayList<AttachmentEntity>(array.length())
+     for (index in 0 until array.length()) {
+         val media = array.optJSONObject(index) ?: continue
++        val policy = limitedMediaPolicy(media.opt("view_once"), media.opt("view_mode"))
+         result += AttachmentEntity(
+             messageId = messageId,
+             partIndex = index,
+@@ -2069,14 +2044,14 @@ internal fun attachments(json: JSONObject, messageId: String): List<AttachmentEn
+             waveform = media.optJSONArray("waveform")
+                 ?.let { waveformJson(parseWaveform(it)) }
+                 ?.takeIf { it.isNotBlank() },
+-            viewOnce = media.optBoolean("view_once"),
+-            viewMode = media.optString("view_mode"),
++            viewOnce = policy.restricted,
++            viewMode = policy.wireMode,
+             targetId = media.optString("target_id"),
+             shortcode = media.optString("shortcode"),
+             title = media.optString("title"),
+             subtitle = media.optString("subtitle"),
+             targetUrl = media.optString("target_url"),
+-        )
++        ).restrictedNotice()
+     }
+     return result
+ }
+@@ -2127,11 +2102,11 @@ internal fun MessageMedia.toAttachmentEntity(messageId: String, partIndex: Int):
+         waveform = waveformJson(waveform).takeIf { it.isNotBlank() },
+         transcript = transcript.takeIf { it.isNotBlank() },
+         remoteFbid = attachmentFbid,
+-        viewOnce = viewOnce,
+-        viewMode = viewMode,
++        viewOnce = isRestricted,
++        viewMode = limitedPolicy.wireMode,
+         targetId = targetId,
+         shortcode = shortcode,
+         title = title,
+         subtitle = subtitle,
+         targetUrl = targetUrl,
+-    )
++    ).restrictedNotice()
+diff --git a/app/src/main/java/com/goldrift/instadm/data/MediaModels.kt b/app/src/main/java/com/goldrift/instadm/data/MediaModels.kt
+index 5777bdfe8dd72f466cdeffd58c6591a83ae78e3e..9ce090989ecca70180e81354c27079c9f47cbb20 100644
+--- a/app/src/main/java/com/goldrift/instadm/data/MediaModels.kt
++++ b/app/src/main/java/com/goldrift/instadm/data/MediaModels.kt
+@@ -1,209 +1,8 @@
+ package com.goldrift.instadm.data
+ 
+-import java.net.URI
+-import java.net.URLDecoder
++import io.github.mikeyphw.instadmx.media.limitedMediaPolicy
+ import org.json.JSONArray
+ 
+-/**
+- * One inbound attachment from a normalized Go message. Download URLs are
+- * signed and expire, so they are only used for inline thumbnails; opening a
+- * full-size image or video goes through the Go downloader for a fresh URL.
+- */
+-data class MessageMedia(
+-    val type: String,
+-    val url: String,
+-    val fallbackUrl: String = "",
+-    val previewUrl: String = "",
+-    val previewFallbackUrl: String = "",
+-    val width: Int = 0,
+-    val height: Int = 0,
+-    val durationMs: Int = 0,
+-    val partIndex: Int = 0,
+-    /** Local file for a downloaded or just-sent attachment, when known. */
+-    val localPath: String = "",
+-    /** Voice-note amplitudes (0..1) for the waveform. */
+-    val waveform: List<Float> = emptyList(),
+-    /** Instagram attachment ID for audio; the key a transcription request sends. */
+-    val attachmentFbid: String = "",
+-    /** Cached transcription for voice notes, populated on demand. */
+-    val transcript: String = "",
+-    /**
+-     * Instagram view-once media. The Go core deliberately exposes no URL for
+-     * it, because the one allowed view belongs to the official app.
+-     */
+-    val viewOnce: Boolean = false,
+-    /** Raven replay policy for [viewOnce] media: `viewed` or `replayed`. */
+-    val viewMode: String = "",
+-    /**
+-     * Instagram media ID for a native reel share. The DM payload only has a
+-     * preview, so the Go core resolves the playable video from this ID.
+-     */
+-    val targetId: String = "",
+-    /** Reel shortcode from the share URL, used only as a media-info referer. */
+-    val shortcode: String = "",
+-    /**
+-     * Public URL of a shared item. Instagram sends it alongside a reel's media
+-     * ID; for posts, stories, and pages it matches [url].
+-     */
+-    val targetUrl: String = "",
+-    /** Instagram's accessibility description for a sticker. */
+-    val altText: String = "",
+-    /** Track title of a music share. */
+-    val title: String = "",
+-    /** Artist line of a music share. */
+-    val subtitle: String = "",
+-) {
+-    val isAudio: Boolean
+-        get() = type == "audio"
+-
+-    /** Instagram's store, cutout, avatar, AI, and animated stickers. */
+-    val isSticker: Boolean
+-        get() = type == "sticker"
+-
+-    /** Playable voice note: audio with a local file or a downloadable URL. */
+-    val isVoiceNote: Boolean
+-        get() = isAudio && (localPath.isNotBlank() || fullUrl.isNotBlank())
+-
+-    /** A music share: artwork plus a 30s preview, never a full track. */
+-    val isMusic: Boolean
+-        get() = type == "music"
+-
+-    /** The playable 30s preview of a music share; blank when Instagram sent only artwork. */
+-    val musicAudioUrl: String
+-        get() = if (isMusic) url.ifBlank { fallbackUrl } else ""
+-
+-    /** A native reel share with a preview and a resolvable media ID. */
+-    val isReel: Boolean
+-        get() = type == "reel"
+-
+-    /** A native post share with a preview and a resolvable media ID. */
+-    val isPost: Boolean
+-        get() = type == "post"
+-
+-    /** A shared story with a preview and a resolvable story media ID. */
+-    val isStory: Boolean
+-        get() = type == "story"
+-
+-    /** A shared Instagram reel, post, or story resolved inline on open. */
+-    val isSharedMedia: Boolean
+-        get() = isReel || isPost || isStory
+-
+-    /** An external or unresolvable XMA share rendered as a link card. */
+-    val isLink: Boolean
+-        get() = type == "link"
+-
+-    /** A live-location XMA share, whose URL is an `instagram://` deep link. */
+-    val isLiveLocation: Boolean
+-        get() = type == "link" && parseLiveLocation(url.ifBlank { targetUrl }) != null
+-
+-    val isVideo: Boolean
+-        get() = when (type) {
+-            "video", "gif", "reel" -> true
+-            // A link's URL is a web page, not a playable media file.
+-            "link" -> false
+-            // A music item's URL is the 30s preview, an mp4 carrying AAC audio.
+-            "music" -> false
+-            // Posts and stories can resolve to either an image or a video.
+-            "post", "story" -> false
+-            else -> type != "audio" && fullUrl.isVideoUrl()
+-        }
+-
+-    /** Attachments the chat bubble can render inline. */
+-    val isVisual: Boolean
+-        get() = !viewOnce && (isVideo || type in VISUAL_TYPES)
+-
+-    val thumbnailUrl: String
+-        get() = previewUrl.ifBlank {
+-            previewFallbackUrl.ifBlank {
+-                // Video URLs cannot be decoded as images, a link's URL is an
+-                // HTML page, a music URL is the preview mp4, and shared media
+-                // resolves on open; show the card instead of loading them.
+-                if (isVideo || isLink || isMusic || isSharedMedia) "" else url.ifBlank { fallbackUrl }
+-            }
+-        }
+-
+-    val fullUrl: String
+-        get() = url.ifBlank {
+-            fallbackUrl.ifBlank { previewUrl.ifBlank { previewFallbackUrl } }
+-        }
+-
+-    /**
+-     * Sticker image to animate inline. The full URL is Instagram's animated
+-     * WebP; the preview is often a static JPEG used for normal thumbnails.
+-     */
+-    val stickerUrl: String
+-        get() {
+-            if (url.isNotBlank() && !url.isVideoUrl()) return url
+-            if (fallbackUrl.isNotBlank() && !fallbackUrl.isVideoUrl()) return fallbackUrl
+-            return thumbnailUrl
+-        }
+-
+-    /**
+-     * Link shown under a shared post, story, reel, or page. Older reel rows
+-     * only keep the shortcode, so the public reel URL is rebuilt from it.
+-     */
+-    val shareUrl: String
+-        get() = when {
+-            targetUrl.isNotBlank() -> targetUrl
+-            isLink -> url.ifBlank { fallbackUrl }
+-            isReel && shortcode.isNotBlank() -> "$INSTAGRAM_REEL_URL$shortcode/"
+-            isPost && shortcode.isNotBlank() -> "$INSTAGRAM_POST_URL$shortcode/"
+-            else -> ""
+-        }
+-
+-    val aspectRatio: Float
+-        get() {
+-            if ((isReel || isStory) && (width <= 0 || height <= 0)) return REEL_ASPECT_RATIO
+-            if (width <= 0 || height <= 0) return DEFAULT_ASPECT_RATIO
+-            return (width.toFloat() / height.toFloat())
+-                .coerceIn(MIN_ASPECT_RATIO, MAX_ASPECT_RATIO)
+-        }
+-
+-    private fun String.isVideoUrl(): Boolean {
+-        val path = substringBefore('?').lowercase()
+-        return path.endsWith(".mp4") || path.endsWith(".m4v")
+-    }
+-
+-    private companion object {
+-        val VISUAL_TYPES = setOf("image", "gif", "sticker", "media")
+-        const val INSTAGRAM_REEL_URL = "https://www.instagram.com/reel/"
+-        const val INSTAGRAM_POST_URL = "https://www.instagram.com/p/"
+-        const val DEFAULT_ASPECT_RATIO = 1f
+-        const val REEL_ASPECT_RATIO = 9f / 16f
+-        const val MIN_ASPECT_RATIO = 0.6f
+-        const val MAX_ASPECT_RATIO = 1.8f
+-    }
+-}
+-
+-/** Coordinates of an Instagram live-location share. */
+-data class LiveLocation(val latitude: Double, val longitude: Double)
+-
+-/** Parses `instagram://live_location/?latitude=..&longitude=..`; null otherwise. */
+-internal fun parseLiveLocation(raw: String): LiveLocation? = runCatching {
+-    val uri = URI(raw.trim())
+-    if (!uri.scheme.equals("instagram", ignoreCase = true)) return@runCatching null
+-    // URI leaves host null when the authority is not a valid hostname, and
+-    // `live_location` has an underscore, so fall back to the raw authority.
+-    val host = uri.host ?: uri.rawAuthority
+-    if (!host.equals("live_location", ignoreCase = true)) return@runCatching null
+-    val query = uri.rawQuery ?: return@runCatching null
+-    val params = HashMap<String, String>()
+-    for (pair in query.split('&')) {
+-        val separator = pair.indexOf('=')
+-        if (separator <= 0) continue
+-        // A malformed escape throws and the whole link is rejected.
+-        params[pair.substring(0, separator)] =
+-            URLDecoder.decode(pair.substring(separator + 1), "UTF-8")
+-    }
+-    val latitude = params["latitude"]?.toDoubleOrNull() ?: return@runCatching null
+-    val longitude = params["longitude"]?.toDoubleOrNull() ?: return@runCatching null
+-    if (!latitude.isFinite() || !longitude.isFinite()) return@runCatching null
+-    if (latitude !in -90.0..90.0 || longitude !in -180.0..180.0) return@runCatching null
+-    LiveLocation(latitude, longitude)
+-}.getOrNull()
+-
+-private val SHARED_MEDIA_TYPES = setOf("reel", "post", "story")
+-
+ /** Parses the `media` array from a normalized Go message or realtime event. */
+ fun parseMedia(json: JSONArray?): List<MessageMedia> {
+     if (json == null || json.length() == 0) return emptyList()
+@@ -215,12 +14,14 @@ fun parseMedia(json: JSONArray?): List<MessageMedia> {
+         val fallbackUrl = item.optString("fallback_url")
+         val previewUrl = item.optString("preview_url")
+         val previewFallbackUrl = item.optString("preview_fallback_url")
+-        val viewOnce = item.optBoolean("view_once")
+-        // View-once media has no URL on purpose; keep it so the bubble can
+-        // point at the official app instead of rendering an empty attachment.
+-        // Shared reels, posts, and stories can also arrive without a preview;
+-        // keep them so the card and inline media-ID resolution still work.
+-        if (type !in SHARED_MEDIA_TYPES && !viewOnce && url.isBlank() && fallbackUrl.isBlank() &&
++        val policy = limitedMediaPolicy(item.opt("view_once"), item.opt("view_mode"))
++        if (policy.restricted) {
++            result += MessageMedia(type = type, url = "", partIndex = index, viewOnce = true, viewMode = policy.wireMode)
++            continue
++        }
++        // A reel can arrive without a preview; keep it so the play card
++        // and the media-ID download still work.
++        if (type !in setOf("reel", "post", "story") && url.isBlank() && fallbackUrl.isBlank() &&
+             previewUrl.isBlank() && previewFallbackUrl.isBlank()
+         ) {
+             continue
+@@ -237,8 +38,6 @@ fun parseMedia(json: JSONArray?): List<MessageMedia> {
+             partIndex = index,
+             waveform = parseWaveform(item.optJSONArray("waveform")),
+             attachmentFbid = item.optString("attachment_fbid"),
+-            viewOnce = viewOnce,
+-            viewMode = item.optString("view_mode"),
+             targetId = item.optString("target_id"),
+             shortcode = item.optString("shortcode"),
+             targetUrl = item.optString("target_url"),
+diff --git a/app/src/main/java/com/goldrift/instadm/data/Outbox.kt b/app/src/main/java/com/goldrift/instadm/data/Outbox.kt
+index f0f80b19ece9f12808dcb5ce60f11089c47f8235..2244934b2db6b3ee1aa0a7824b5683cc4ebe847c 100644
+--- a/app/src/main/java/com/goldrift/instadm/data/Outbox.kt
++++ b/app/src/main/java/com/goldrift/instadm/data/Outbox.kt
+@@ -1,5 +1,9 @@
+ package com.goldrift.instadm.data
+ 
++import io.github.mikeyphw.instadmx.media.copyMediaFingerprint
++import io.github.mikeyphw.instadmx.media.newMediaStagingFile
++import io.github.mikeyphw.instadmx.media.publishMediaCacheFile
++import io.github.mikeyphw.instadmx.media.usableCacheFile
+ import androidx.room.withTransaction
+ import com.goldrift.instadm.data.db.AttachmentEntity
+ import com.goldrift.instadm.data.db.InstaDmDatabase
+@@ -235,6 +239,9 @@ class Outbox(
+     private val scope: CoroutineScope,
+     private val clock: () -> Long = System::currentTimeMillis,
+     private val retryBackoffMs: Long = RETRY_BACKOFF_MS,
++    private val cacheLimitBytes: () -> Long = { MEDIA_CACHE_MAX_BYTES },
++    private val activityGeneration: () -> Long = { 0L },
++    private val onMessageSent: (Long, String) -> Unit = { _, _ -> },
+     private val realtimeStatus: Flow<RealtimeStatus> = RealtimeBus.status,
+ ) {
+     private val threadDao = db.threads()
+@@ -1177,10 +1184,16 @@ class Outbox(
+         val now = clock()
+         outboxDao.updateState(entry.id, OutboxState.SENDING, entry.attempts, "", now)
+ 
++        val activityEpoch = runCatching(activityGeneration).getOrDefault(-1L)
+         val result = runCatching { send(entry) }
+         result.onSuccess { response ->
+-            complete(entry, response)
++            val released = complete(entry, response)
+             outboxDao.delete(entry.id)
++            // Activity tracking must not affect the durable send result.
++            if (entry.kind == OutboxKind.TEXT || entry.kind == OutboxKind.MEDIA) {
++                runCatching { onMessageSent(activityEpoch, response.optString("message_id").ifBlank { response.optString("id") }.ifBlank { "outgoing:${entry.otid}" }) }
++            }
++            if (released != null) withContext(Dispatchers.IO) { File(released).delete() }
+         }.onFailure { error ->
+             val attempts = entry.attempts + 1
+             val message = (error.message ?: error.javaClass.simpleName).take(500)
+@@ -1276,11 +1289,11 @@ class Outbox(
+         }
+     }
+ 
+-    private suspend fun complete(entry: OutboxEntity, result: JSONObject) {
++    private suspend fun complete(entry: OutboxEntity, result: JSONObject): String? {
+         val payload = JSONObject(entry.payloadJson)
+         when (entry.kind) {
+             OutboxKind.TEXT -> {
+-                val localId = entry.localMessageId ?: return
++                val localId = entry.localMessageId ?: return null
+                 chatStore.completeOutgoingText(
+                     localMessageId = localId,
+                     threadId = entry.threadId,
+@@ -1290,9 +1303,9 @@ class Outbox(
+             }
+ 
+             OutboxKind.MEDIA -> {
+-                val localId = entry.localMessageId ?: return
++                val localId = entry.localMessageId ?: return null
+                 val path = payload.optString("file_path")
+-                val localPath = moveToMediaCache(entry.otid, path)
++                val localPath = copyToMediaCache(entry.otid, path)
+                 chatStore.completeOutgoingMedia(
+                     localMessageId = localId,
+                     threadId = entry.threadId,
+@@ -1304,14 +1317,12 @@ class Outbox(
+                     durationMs = payload.optLong("duration_ms"),
+                     waveform = payload.optString("waveform"),
+                 )
+-                withContext(Dispatchers.IO) {
+-                    pruneMediaCache(mediaCacheDir, MEDIA_CACHE_MAX_BYTES, keep = File(localPath))
+-                }
++                return path.takeIf { localPath != path }
+             }
+ 
+             OutboxKind.REACTION -> {
+                 val messageId = payload.optString("message_id")
+-                if (hasNewerQueuedMutation(entry.threadId, messageId, OutboxKind.REACTION)) return
++                if (hasNewerQueuedMutation(entry.threadId, messageId, OutboxKind.REACTION)) return null
+                 if (payload.optBoolean("remove")) {
+                     chatStore.removeViewerReaction(messageId)
+                 } else {
+@@ -1326,7 +1337,7 @@ class Outbox(
+ 
+             OutboxKind.EDIT -> {
+                 val messageId = payload.optString("message_id")
+-                if (hasNewerQueuedMutation(entry.threadId, messageId, OutboxKind.EDIT)) return
++                if (hasNewerQueuedMutation(entry.threadId, messageId, OutboxKind.EDIT)) return null
+                 val text = payload.optString("text")
+                 val serverText = result.optString("text").ifBlank { text }
+                 val serverEditedAt = result.optLong("timestamp_ms").takeIf { it > 0 }
+@@ -1341,7 +1352,7 @@ class Outbox(
+ 
+             OutboxKind.PIN -> {
+                 val messageId = payload.optString("message_id")
+-                if (hasNewerQueuedMutation(entry.threadId, messageId, OutboxKind.PIN)) return
++                if (hasNewerQueuedMutation(entry.threadId, messageId, OutboxKind.PIN)) return null
+                 val pinned = payload.optBoolean("pinned", true)
+                 val ids = parsePinnedMessageIds(result)
+                 chatStore.setPinnedMessage(entry.threadId, messageId, pinned = pinned, pinnedIds = ids)
+@@ -1351,6 +1362,7 @@ class Outbox(
+                 chatStore.markThreadReadIncludingActivity(entry.threadId, payload.optLong("timestamp_ms"))
+             }
+         }
++        return null
+     }
+ 
+     private suspend fun hasNewerQueuedMutation(
+@@ -1362,25 +1374,31 @@ class Outbox(
+         payloadMessageId(queued.payloadJson) == messageId
+     }
+ 
+-    /**
+-     * Moves a sent attachment out of the outbox into the bounded media cache so
+-     * the durable queue directory does not grow forever. The attachment row is
+-     * then updated with the cache path.
+-     */
+-    private suspend fun moveToMediaCache(otid: String, path: String): String =
++    /** Keep the durable queued file until the completed message and queue removal are recorded. */
++    private suspend fun copyToMediaCache(otid: String, path: String): String =
+         withContext(Dispatchers.IO) {
+             val source = File(path)
+-            if (!source.isFile) return@withContext path
+-            mediaCacheDir.mkdirs()
+-            val target = File(mediaCacheDir, "outbox_$otid.${source.extension.ifBlank { "bin" }}")
+-            val moved = runCatching { source.renameTo(target) }.getOrDefault(false)
+-            if (!moved) {
+-                runCatching {
+-                    source.copyTo(target, overwrite = true)
+-                    source.delete()
++            if (!usableCacheFile(source) || !otid.matches(Regex("[0-9]+")) ||
++                source.absoluteFile.parentFile?.canonicalFile != outboxDir.canonicalFile) return@withContext path
++            val extension = source.extension.lowercase().takeIf { it.matches(Regex("[a-z0-9]{1,8}")) } ?: "bin"
++            val target = File(mediaCacheDir, "outbox_$otid.$extension")
++            var staging: File? = null
++            try {
++                val temp = newMediaStagingFile(mediaCacheDir).also { staging = it }
++                val size = source.length()
++                val fingerprint = source.inputStream().use { input ->
++                    temp.outputStream().use { output -> copyMediaFingerprint(input, output) }
+                 }
++                check(fingerprint.bytes == size && source.length() == size) { "Queued media changed during cache copy" }
++                check(temp.inputStream().use { copyMediaFingerprint(it) } == fingerprint) { "Cache copy verification failed" }
++                publishMediaCacheFile(temp, target, size, cacheLimitBytes()).absolutePath
++            } catch (cancelled: CancellationException) {
++                throw cancelled
++            } catch (_: Exception) {
++                path
++            } finally {
++                staging?.delete()
+             }
+-            if (target.isFile) target.absolutePath else path
+         }
+ 
+     /** Removes queued work and its copied attachments (used on logout). */
+diff --git a/app/src/main/java/com/goldrift/instadm/data/ProtocolRepository.kt b/app/src/main/java/com/goldrift/instadm/data/ProtocolRepository.kt
+index f4fecacd3da8dd77ce392b4b8453fbc08cb8bd7a..d182af7fc34db81700f2a5144f5eb5625f600fb5 100644
+--- a/app/src/main/java/com/goldrift/instadm/data/ProtocolRepository.kt
++++ b/app/src/main/java/com/goldrift/instadm/data/ProtocolRepository.kt
+@@ -1,7 +1,14 @@
+ package com.goldrift.instadm.data
+ 
++import io.github.mikeyphw.instadmx.media.DownloadMediaCache
++import io.github.mikeyphw.instadmx.media.mediaCacheKey
++import io.github.mikeyphw.instadmx.media.mediaDownloadExtension
++import io.github.mikeyphw.instadmx.media.newMediaStagingFile
+ import kotlinx.coroutines.CompletableDeferred
+ import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.NonCancellable
++import kotlinx.coroutines.currentCoroutineContext
++import kotlinx.coroutines.ensureActive
+ import kotlinx.coroutines.sync.Mutex
+ import kotlinx.coroutines.sync.withLock
+ import kotlinx.coroutines.withContext
+@@ -227,14 +234,17 @@ private class GoClientBackend(private val inner: GoClient) : ProtocolBackend {
+  */
+ class ProtocolRepository internal constructor(
+     private val sessionStore: SessionBacking,
++    private val cacheLimitBytes: () -> Long = { MEDIA_CACHE_MAX_BYTES },
+     private val clientFactory: (String) -> ProtocolBackend = { GoClientBackend(GoClient(it)) },
+ ) : ProtocolApi {
+-    constructor(sessionStore: SessionStore) : this(sessionStore as SessionBacking)
++    constructor(sessionStore: SessionStore, cacheLimit: () -> Long = { MEDIA_CACHE_MAX_BYTES }) :
++        this(sessionStore as SessionBacking, cacheLimitBytes = cacheLimit)
+ 
+     private val stateMutex = Mutex()
+     private val uploadMutex = Mutex()
+     private val downloadMutex = Mutex()
+-    private val inFlightDownloads = HashMap<String, CompletableDeferred<File>>()
++    private val inFlightDownloads = HashMap<Pair<Long, String>, CompletableDeferred<File>>()
++    private val downloadCache by lazy { DownloadMediaCache(sessionStore.mediaCacheDir, cacheLimitBytes) }
+ 
+     private var sessionGeneration = 0L
+     private var rpcClient: ProtocolBackend? = null
+@@ -518,42 +528,38 @@ class ProtocolRepository internal constructor(
+         messageId: String,
+         media: MessageMedia,
+     ): File = withContext(Dispatchers.IO) {
++        require(!media.isRestricted) { "Limited media must be viewed in Instagram" }
+         val cacheDir = sessionStore.mediaCacheDir
+-        // The same reel, post, or story can be shared in several messages; key
+-        // its cache entry by media ID (and carousel child ID when present) so
+-        // it is downloaded only once without colliding across carousel slides.
+-        val baseName = if (media.targetId.isNotBlank()) {
+-            sharedMediaCacheKey(media)
+-        } else {
+-            "${safeName(threadId)}_${safeName(messageId)}_${media.partIndex}"
+-        }
+-        cachedMedia(cacheDir, baseName)?.let {
+-            it.setLastModified(System.currentTimeMillis())
+-            return@withContext it
+-        }
++        val baseName = mediaCacheKey(threadId, messageId, media.partIndex, media.targetId, media.targetUrl)
++        val epoch = downloadCache.snapshot()
++        val identity = epoch to baseName
++        downloadCache.find(baseName, epoch)?.let { return@withContext it }
+ 
+         var isOwner = false
+         val deferred = downloadMutex.withLock {
+-            inFlightDownloads[baseName] ?: CompletableDeferred<File>().also {
+-                inFlightDownloads[baseName] = it
++            inFlightDownloads[identity] ?: CompletableDeferred<File>().also {
++                inFlightDownloads[identity] = it
+                 isOwner = true
+             }
+         }
+-        if (!isOwner) return@withContext deferred.await()
++        if (!isOwner) {
++            deferred.await()
++            return@withContext requireNotNull(downloadCache.find(baseName, epoch)) { "Media cache file is unavailable" }
++        }
+ 
+         try {
+-            val file = cachedMedia(cacheDir, baseName)?.also {
+-                it.setLastModified(System.currentTimeMillis())
+-            } ?: performMediaDownload(cacheDir, baseName, threadId, messageId, media)
++            val file = downloadCache.find(baseName, epoch)
++                ?: performMediaDownload(cacheDir, baseName, threadId, messageId, media, epoch)
+             deferred.complete(file)
+             file
+         } catch (error: Throwable) {
+             deferred.completeExceptionally(error)
+             throw error
+         } finally {
+-            downloadMutex.withLock {
+-                if (inFlightDownloads[baseName] === deferred) {
+-                    inFlightDownloads.remove(baseName)
++            // A cancelled owner must not leave a failed deferred registered forever.
++            withContext(NonCancellable) {
++                downloadMutex.withLock {
++                    if (inFlightDownloads[identity] === deferred) inFlightDownloads.remove(identity)
+                 }
+             }
+         }
+@@ -565,37 +571,37 @@ class ProtocolRepository internal constructor(
+         threadId: String,
+         messageId: String,
+         media: MessageMedia,
++        epoch: Long,
+     ): File {
+         val (active, generation) = acquireRpcClient()
+-        val temp = File(cacheDir, "$baseName.download")
+-        temp.delete()
+-        val result = if (media.targetId.isNotBlank()) {
+-            active.downloadSharedMedia(
+-                media.targetId,
+-                media.shortcode,
+-                media.targetUrl,
+-                temp.absolutePath,
+-            )
+-        } else {
+-            active.downloadMedia(threadId, messageId, media.partIndex, temp.absolutePath)
+-        }
+-        persistRotatedCookies(active, generation)
+-        val target = File(
+-            cacheDir,
+-            "$baseName.${extensionFor(result.optString("mime_type"), media.type)}",
+-        )
+-        if (!temp.renameTo(target)) {
+-            temp.copyTo(target, overwrite = true)
++        val temp = newMediaStagingFile(cacheDir)
++        try {
++            val result = if (media.targetId.isNotBlank()) {
++                active.downloadSharedMedia(media.targetId, media.shortcode, media.targetUrl, temp.absolutePath)
++            } else {
++                active.downloadMedia(threadId, messageId, media.partIndex, temp.absolutePath)
++            }
++            persistRotatedCookies(active, generation)
++            currentCoroutineContext().ensureActive()
++            val size = when (val raw = result.opt("size_bytes")) {
++                is Int -> raw.toLong()
++                is Long -> raw
++                else -> error("Missing or invalid media download size")
++            }
++            val extension = mediaDownloadExtension(result.optString("mime_type"), media.type)
++            return stateMutex.withLock {
++                check(generation == sessionGeneration) { "Session changed during media download" }
++                currentCoroutineContext().ensureActive()
++                downloadCache.publish(baseName, extension, temp, size, epoch)
++            }
++        } finally {
+             temp.delete()
+         }
+-        pruneMediaCache(cacheDir, MEDIA_CACHE_MAX_BYTES, keep = target)
+-        return target
+     }
+ 
+-    /** Removes every downloaded attachment; safe to call from any screen. */
++    /** Invalidate active downloads before removing completed cache files. */
+     override suspend fun clearMediaCache(): Unit = withContext(Dispatchers.IO) {
+-        sessionStore.mediaCacheDir.listFiles()?.forEach { runCatching { it.delete() } }
+-        Unit
++        downloadCache.clear()
+     }
+ 
+     private suspend fun <T> withRpcClient(block: (ProtocolBackend) -> T): T =
+@@ -620,6 +626,7 @@ class ProtocolRepository internal constructor(
+         val cookies = sessionStore.readCookies()
+             ?: error("cookies.json not found at ${sessionStore.cookieLocation}")
+         if (lastPersistedCookies != null && cookies != lastPersistedCookies) {
++            sessionGeneration++
+             rpcClient?.close()
+             uploadClient?.close()
+             rpcClient = null
+@@ -641,6 +648,7 @@ class ProtocolRepository internal constructor(
+         val cookies = sessionStore.readCookies()
+             ?: error("cookies.json not found at ${sessionStore.cookieLocation}")
+         if (lastPersistedCookies != null && cookies != lastPersistedCookies) {
++            sessionGeneration++
+             rpcClient?.close()
+             uploadClient?.close()
+             rpcClient = null
+@@ -675,77 +683,4 @@ class ProtocolRepository internal constructor(
+         }
+     }
+ 
+-    private fun cachedMedia(directory: File, baseName: String): File? =
+-        directory.listFiles()
+-            ?.firstOrNull { file ->
+-                file.isFile &&
+-                    file.length() > 0 &&
+-                    file.name.startsWith("$baseName.") &&
+-                    !file.name.endsWith(".download")
+-            }
+-
+-    private fun extensionFor(mimeType: String, mediaType: String): String = when {
+-        mimeType.startsWith("audio/mp4") || mimeType == "audio/aac" -> "m4a"
+-        mimeType.startsWith("audio/mpeg") || mimeType == "audio/mp3" -> "mp3"
+-        mimeType.startsWith("audio/wav") || mimeType == "audio/x-wav" -> "wav"
+-        mimeType.startsWith("audio/ogg") || mimeType == "audio/opus" -> "ogg"
+-        mimeType.startsWith("audio/") || mediaType == "audio" -> "m4a"
+-        mimeType.startsWith("video/") || mediaType == "video" || mediaType == "reel" -> "mp4"
+-        mimeType == "image/gif" -> "gif"
+-        mimeType == "image/webp" -> "webp"
+-        mimeType == "image/png" -> "png"
+-        mimeType.startsWith("image/") || mediaType == "image" -> "jpg"
+-        else -> "bin"
+-    }
+-
+-    private fun sharedMediaCacheKey(media: MessageMedia): String {
+-        val prefix = safeName(media.type.ifBlank { "shared" })
+-        val id = safeName(media.targetId)
+-        val childId = carouselChildMediaId(media.targetUrl)
+-        return if (childId.isNotBlank()) {
+-            "${prefix}_${id}_${safeName(childId)}"
+-        } else {
+-            "${prefix}_$id"
+-        }
+-    }
+-
+-    private fun carouselChildMediaId(targetUrl: String): String {
+-        if (targetUrl.isBlank()) return ""
+-        val query = runCatching { java.net.URI(targetUrl.trim()).rawQuery }.getOrNull() ?: return ""
+-        for (pair in query.split('&')) {
+-            val sep = pair.indexOf('=')
+-            if (sep <= 0) continue
+-            if (pair.substring(0, sep) == "carousel_share_child_media_id") {
+-                return runCatching {
+-                    java.net.URLDecoder.decode(pair.substring(sep + 1), "UTF-8").trim()
+-                }.getOrDefault("")
+-            }
+-        }
+-        return ""
+-    }
+-
+-    private fun safeName(value: String): String =
+-        value.replace(Regex("[^A-Za-z0-9._-]"), "_").take(120)
+-}
+-
+-/**
+- * Deletes the least recently used files until the cache fits [maxBytes].
+- * [keep] (the file just downloaded) is never deleted.
+- */
+-internal fun pruneMediaCache(directory: File, maxBytes: Long, keep: File?) {
+-    val files = directory.listFiles()?.filter { it.isFile } ?: return
+-    var total = files.sumOf { it.length() }
+-    if (total <= maxBytes) return
+-
+-    val keepPath = keep?.absolutePath
+-    val oldestFirst = files
+-        .filter { it.absolutePath != keepPath }
+-        .sortedBy { it.lastModified() }
+-    for (file in oldestFirst) {
+-        if (total <= maxBytes) break
+-        val size = file.length()
+-        if (runCatching { file.delete() }.getOrDefault(false)) {
+-            total -= size
+-        }
+-    }
+ }
+diff --git a/app/src/main/java/com/goldrift/instadm/data/db/AttachmentEntity.kt b/app/src/main/java/com/goldrift/instadm/data/db/AttachmentEntity.kt
+index 3273392044698fd65eb93d9f8daca401aa3bc4ed..5a1799a8a210e5b8a86aacd9e3d71a83271abd93 100644
+--- a/app/src/main/java/com/goldrift/instadm/data/db/AttachmentEntity.kt
++++ b/app/src/main/java/com/goldrift/instadm/data/db/AttachmentEntity.kt
+@@ -43,7 +43,7 @@ data class AttachmentEntity(
+      * belongs to the official app, so the bubble only shows a notice.
+      */
+     @ColumnInfo(name = "view_once") val viewOnce: Boolean = false,
+-    /** Raven replay policy for [viewOnce] media: `viewed` or `replayed`. */
++    /** Raven policy: `viewed`, `replayed` or `unknown`. */
+     @ColumnInfo(name = "view_mode") val viewMode: String = "",
+     /**
+      * Instagram media ID for a native reel share. Persisting it lets the app
+diff --git a/app/src/main/java/com/goldrift/instadm/data/db/InstaDmDatabase.kt b/app/src/main/java/com/goldrift/instadm/data/db/InstaDmDatabase.kt
+index d16c02e644d892d73195d4b25c7b092c628c3dad..2842c9e99c4cfafc449927a52dc1e917431caba5 100644
+--- a/app/src/main/java/com/goldrift/instadm/data/db/InstaDmDatabase.kt
++++ b/app/src/main/java/com/goldrift/instadm/data/db/InstaDmDatabase.kt
+@@ -41,6 +41,24 @@ abstract class InstaDmDatabase : RoomDatabase() {
+     companion object {
+         const val NAME = "instadm.db"
+ 
++        // Existing databases can contain legacy metadata from before policy hardening.
++        // Do not delete files by an untrusted path; remove the database references.
++        internal const val REDACT_RESTRICTED_ATTACHMENTS_SQL =
++            "UPDATE attachments SET view_once = 1, " +
++                "view_mode = CASE WHEN view_mode IN ('viewed', 'replayed') THEN view_mode ELSE 'unknown' END, " +
++                "remote_fbid = '', url = '', preview_url = '', local_path = '', mime_type = '', " +
++                "width = 0, height = 0, duration_ms = 0, waveform = NULL, download_state = 'none', " +
++                "target_id = '', shortcode = '', title = '', subtitle = '', target_url = '' " +
++                "WHERE (view_once != 0 OR view_mode != '') AND " +
++                "(view_once != 1 OR view_mode NOT IN ('viewed', 'replayed', 'unknown') OR " +
++                "remote_fbid != '' OR url != '' OR preview_url != '' OR local_path != '' OR mime_type != '' OR " +
++                "width != 0 OR height != 0 OR duration_ms != 0 OR waveform IS NOT NULL OR download_state != 'none' OR " +
++                "target_id != '' OR shortcode != '' OR title != '' OR subtitle != '' OR target_url != '')"
++
++        // The transcript column is present only in v18 and later.
++        internal const val REDACT_RESTRICTED_TRANSCRIPTS_SQL =
++            "UPDATE attachments SET transcript = NULL WHERE (view_once != 0 OR view_mode != '') AND transcript IS NOT NULL"
++
+         /** v2 adds voice-note waveforms to attachments. */
+         val MIGRATION_1_2 = object : Migration(1, 2) {
+             override fun migrate(db: SupportSQLiteDatabase) {
+@@ -274,6 +292,13 @@ abstract class InstaDmDatabase : RoomDatabase() {
+                     MIGRATION_16_17,
+                     MIGRATION_17_18,
+                 )
++                .addCallback(object : RoomDatabase.Callback() {
++                    override fun onOpen(db: SupportSQLiteDatabase) {
++                        super.onOpen(db)
++                        db.execSQL(REDACT_RESTRICTED_ATTACHMENTS_SQL)
++                        db.execSQL(REDACT_RESTRICTED_TRANSCRIPTS_SQL)
++                    }
++                })
+                 .build()
+     }
+ }
+diff --git a/app/src/main/java/com/goldrift/instadm/data/db/MessageDao.kt b/app/src/main/java/com/goldrift/instadm/data/db/MessageDao.kt
+index 65554a3d84e7625e841300b0412c5c4ba0ea263c..6a9f537d47079c7edc1af76eb21ef0a5a04d0993 100644
+--- a/app/src/main/java/com/goldrift/instadm/data/db/MessageDao.kt
++++ b/app/src/main/java/com/goldrift/instadm/data/db/MessageDao.kt
+@@ -1,5 +1,6 @@
+ package com.goldrift.instadm.data.db
+ 
++import androidx.room.ColumnInfo
+ import androidx.room.Dao
+ import androidx.room.Embedded
+ import androidx.room.Query
+@@ -17,6 +18,11 @@ data class MessageWithMedia(
+     val reactions: List<ReactionEntity>,
+ )
+ 
++data class RestrictedAttachmentPart(
++    @ColumnInfo(name = "message_id") val messageId: String,
++    @ColumnInfo(name = "part_index") val partIndex: Int,
++)
++
+ @Dao
+ interface MessageDao {
+     @Transaction
+@@ -161,23 +167,31 @@ interface MessageDao {
+     @Query("DELETE FROM attachments WHERE message_id IN (:messageIds)")
+     suspend fun deleteAttachmentsForMessages(messageIds: List<String>)
+ 
++    @Query("SELECT message_id, part_index FROM attachments WHERE (view_once != 0 OR view_mode != '') AND message_id IN (SELECT id FROM messages WHERE thread_id = :threadId)")
++    fun observeRestrictedParts(threadId: String): Flow<List<RestrictedAttachmentPart>>
++
++    @Query("SELECT attachments.* FROM attachments JOIN messages ON messages.id = attachments.message_id WHERE messages.thread_id = :threadId AND messages.status != 'deleted' AND attachments.message_id = :messageId AND attachments.part_index = :partIndex AND attachments.view_once = 0 AND attachments.view_mode = ''")
++    suspend fun downloadableAttachment(threadId: String, messageId: String, partIndex: Int): AttachmentEntity?
++
+     @Query(
+         "UPDATE attachments SET local_path = :path, download_state = 'ready' " +
+-            "WHERE message_id = :messageId AND part_index = :partIndex",
++            "WHERE message_id = :messageId AND part_index = :partIndex AND view_once = 0 AND view_mode = ''",
+     )
+     suspend fun markAttachmentReady(messageId: String, partIndex: Int, path: String)
+ 
+     @Query(
+         "UPDATE attachments SET waveform = :waveform " +
+-            "WHERE message_id = :messageId AND part_index = :partIndex",
++            "WHERE message_id = :messageId AND part_index = :partIndex AND view_once = 0 AND view_mode = ''",
+     )
+     suspend fun setAttachmentWaveform(messageId: String, partIndex: Int, waveform: String)
+ 
+     @Query(
+         "UPDATE attachments SET transcript = :transcript " +
+-            "WHERE message_id = :messageId AND part_index = :partIndex",
++            "WHERE message_id = :messageId AND part_index = :partIndex AND view_once = 0 AND view_mode = '' " +
++            "AND kind = 'audio' AND remote_fbid = :attachmentFbid AND remote_fbid != '' " +
++            "AND message_id IN (SELECT id FROM messages WHERE thread_id = :threadId AND status != 'deleted')",
+     )
+-    suspend fun setAttachmentTranscript(messageId: String, partIndex: Int, transcript: String)
++    suspend fun setAttachmentTranscript(threadId: String, messageId: String, partIndex: Int, attachmentFbid: String, transcript: String): Int
+ 
+     /**
+      * Forgets downloaded copies after the media cache is cleared. Pending and
+@@ -198,7 +212,7 @@ interface MessageDao {
+ 
+     @Query(
+         "UPDATE attachments SET local_path = :path, url = :uri, preview_url = :uri, " +
+-            "download_state = 'ready' WHERE message_id = :messageId AND part_index = :partIndex",
++            "download_state = 'ready' WHERE message_id = :messageId AND part_index = :partIndex AND view_once = 0 AND view_mode = ''",
+     )
+     suspend fun setAttachmentFile(messageId: String, partIndex: Int, path: String, uri: String)
+ 
+diff --git a/app/src/main/java/com/goldrift/instadm/ui/chat/ChatScreen.kt b/app/src/main/java/com/goldrift/instadm/ui/chat/ChatScreen.kt
+index c2617e596afe1169816d73e4b4f9aac0be586c65..2a2dc6b7c3d2a76b2bb3b4a6c5c1b896d3933fb0 100644
+--- a/app/src/main/java/com/goldrift/instadm/ui/chat/ChatScreen.kt
++++ b/app/src/main/java/com/goldrift/instadm/ui/chat/ChatScreen.kt
+@@ -1,5 +1,6 @@
+ package com.goldrift.instadm.ui.chat
+ 
++import io.github.mikeyphw.instadmx.media.ConversationMediaSheet
+ import android.app.Activity
+ import android.Manifest
+ import android.content.ClipData
+@@ -267,6 +268,14 @@ import com.goldrift.instadm.ui.profile.ProfileTarget
+ import com.goldrift.instadm.ui.search.SearchUser
+ import com.goldrift.instadm.ui.theme.InstaDMTheme
+ import com.goldrift.instadm.ui.theme.LocalMessageBubbleColors
++import io.github.mikeyphw.instadmx.appearance.appearanceAttachmentCorner
++import io.github.mikeyphw.instadmx.appearance.appearanceBubbleCorners
++import io.github.mikeyphw.instadmx.appearance.appearanceBubblePadding
++import io.github.mikeyphw.instadmx.appearance.SwipeReplyDrag
++import androidx.compose.runtime.key
++import io.github.mikeyphw.instadmx.appearance.LocalChatAppearance
++import io.github.mikeyphw.instadmx.appearance.chatWallpaper
++import io.github.mikeyphw.instadmx.appearance.withChatFont
+ import kotlinx.coroutines.Dispatchers
+ import kotlinx.coroutines.Job
+ import kotlinx.coroutines.delay
+@@ -278,14 +287,9 @@ import kotlin.math.roundToInt
+ /** Bubble corner radius, shared with nested share cards so their curves line up. */
+ internal val BubbleCornerRadius = 24.dp
+ 
+-/** Tight inner corner radius between consecutive bubbles from the same sender. */
+-private val ClusterInnerCornerRadius = 6.dp
+-
+ /** Inset between a bubble's edge and an inline attachment. */
+ internal val AttachmentInset = 4.dp
+ 
+-private val BubbleShape = RoundedCornerShape(BubbleCornerRadius)
+-
+ /** Per-corner radii shared by a bubble and the attachments nested inside it. */
+ private data class BubbleCorners(
+     val topStart: Dp,
+@@ -296,31 +300,15 @@ private data class BubbleCorners(
+     fun shape() = RoundedCornerShape(topStart, topEnd, bottomEnd, bottomStart)
+ }
+ 
+-private fun bubbleCorners(isMine: Boolean, position: ClusterPosition): BubbleCorners {
+-    val outer = BubbleCornerRadius
+-    val inner = ClusterInnerCornerRadius
+-    return when (position) {
+-        ClusterPosition.Solo -> BubbleCorners(outer, outer, outer, outer)
+-        ClusterPosition.First -> if (isMine) {
+-            BubbleCorners(outer, outer, inner, outer)
+-        } else {
+-            BubbleCorners(outer, outer, outer, inner)
+-        }
+-        ClusterPosition.Middle -> if (isMine) {
+-            BubbleCorners(outer, inner, inner, outer)
+-        } else {
+-            BubbleCorners(inner, outer, outer, inner)
+-        }
+-        ClusterPosition.Last -> if (isMine) {
+-            BubbleCorners(outer, inner, outer, outer)
+-        } else {
+-            BubbleCorners(inner, outer, outer, outer)
+-        }
+-    }
++private fun bubbleCorners(isMine: Boolean, position: ClusterPosition, radius: Int): BubbleCorners {
++    val joinsAbove = position == ClusterPosition.Middle || position == ClusterPosition.Last
++    val joinsBelow = position == ClusterPosition.Middle || position == ClusterPosition.First
++    val corners = appearanceBubbleCorners(radius, isMine, joinsAbove, joinsBelow)
++    return BubbleCorners(corners.topStart.dp, corners.topEnd.dp, corners.bottomEnd.dp, corners.bottomStart.dp)
+ }
+ 
+-private fun bubbleShape(isMine: Boolean, position: ClusterPosition): RoundedCornerShape =
+-    bubbleCorners(isMine, position).shape()
++internal fun bubbleShape(isMine: Boolean, position: ClusterPosition, radius: Int): RoundedCornerShape =
++    bubbleCorners(isMine, position, radius).shape()
+ 
+ /**
+  * Shape for a card nested in the bubble. A corner mirrors the bubble's own
+@@ -333,9 +321,10 @@ internal fun nestedCardShape(
+     position: ClusterPosition,
+     touchesTop: Boolean,
+     touchesBottom: Boolean,
++    radius: Int = 24,
+ ): RoundedCornerShape {
+-    val corners = bubbleCorners(isMine, position)
+-    val roomy = (BubbleCornerRadius - AttachmentInset).coerceAtLeast(0.dp)
++    val corners = bubbleCorners(isMine, position, radius)
++    val roomy = appearanceAttachmentCorner(radius).dp
+     fun corner(bubble: Dp, touches: Boolean): Dp =
+         if (touches) (bubble - AttachmentInset).coerceAtLeast(0.dp) else roomy
+     return RoundedCornerShape(
+@@ -356,8 +345,9 @@ internal fun quoteCardShape(
+     isMine: Boolean,
+     position: ClusterPosition,
+     inset: Dp,
++    radius: Int = 24,
+ ): RoundedCornerShape {
+-    val corners = bubbleCorners(isMine, position)
++    val corners = bubbleCorners(isMine, position, radius)
+     val topStart = (corners.topStart - inset).coerceAtLeast(0.dp)
+     val topEnd = (corners.topEnd - inset).coerceAtLeast(0.dp)
+     val bottom = maxOf(topStart, topEnd)
+@@ -1070,6 +1060,7 @@ fun ChatScreen(
+         finished = voicePlayer.finished,
+     )
+     var showPinnedSheet by remember(conversation.id) { mutableStateOf(false) }
++    var showMediaSheet by remember(conversation.id) { mutableStateOf(false) }
+     var showGroupMembersSheet by remember(conversation.id) { mutableStateOf(false) }
+     var replacePinMessageId by remember(conversation.id) { mutableStateOf<String?>(null) }
+     val showGroupMembersAction = conversation.canManageMembership() && !conversation.isMessageRequest
+@@ -1088,6 +1079,8 @@ fun ChatScreen(
+                     pinnedCount = conversation.pinnedMessages.size,
+                     showPinsAction = attachmentsEnabled && !conversation.isMessageRequest,
+                     onShowPins = { showPinnedSheet = true },
++                    showMediaAction = attachmentsEnabled,
++                    onShowMedia = { showMediaSheet = true },
+                     showGroupMembersAction = showGroupMembersAction,
+                     onShowGroupMembers = { showGroupMembersSheet = true },
+                     onOpenProfile = onOpenProfile,
+@@ -1194,7 +1187,7 @@ fun ChatScreen(
+             shape = chatContentShape,
+             color = MaterialTheme.colorScheme.surface,
+         ) {
+-            Column(Modifier.fillMaxSize()) {
++            Column(Modifier.fillMaxSize().chatWallpaper(MaterialTheme.colorScheme, LocalChatAppearance.current)) {
+                 LiveAnnouncement(arrivalAnnouncement)
+                 LiveAnnouncement(typingAnnouncement)
+                 var lastErrorMessage by remember { mutableStateOf(errorMessage) }
+@@ -1519,7 +1512,15 @@ fun ChatScreen(
+         }
+     }
+ 
+-    if (onOpenMediaViewer == null) {
++    val fallbackRestricted = fallbackViewerRequest?.items?.any { item ->
++        item.media.isRestricted || conversation.messages.any { message ->
++            message.id == item.messageId && message.media.any { it.partIndex == item.media.partIndex && it.isRestricted }
++        }
++    } == true
++    LaunchedEffect(fallbackRestricted) {
++        if (fallbackRestricted) fallbackViewerRequest = null
++    }
++    if (onOpenMediaViewer == null && !fallbackRestricted) {
+         MediaViewerOverlay(
+             request = fallbackViewerRequest,
+             loadMedia = onLoadMedia,
+@@ -1586,6 +1587,24 @@ fun ChatScreen(
+         )
+     }
+ 
++    if (showMediaSheet) {
++        ConversationMediaSheet(
++            conversation = conversation,
++            viewerName = viewerName,
++            loadMedia = onLoadMedia,
++            onLoadOlder = if (conversation.olderError) onRetryOlder else onLoadOlder,
++            onOpenMedia = { entry ->
++                val request = buildChatMediaViewerRequest(
++                    conversation.id, messages, entry.message.id, entry.media,
++                    viewerName, conversation.contact.name,
++                )
++                showMediaSheet = false
++                if (onOpenMediaViewer != null) onOpenMediaViewer(request) else fallbackViewerRequest = request
++            },
++            onDismiss = { showMediaSheet = false },
++        )
++    }
++
+     if (onForward != null) {
+         val forwarding = forwardMessageId?.let { id -> messages.firstOrNull { it.id == id } }
+         forwarding?.takeIf { it.canForward() }?.let { message ->
+@@ -1717,6 +1736,8 @@ private fun ChatTopSection(
+     pinnedCount: Int = 0,
+     showPinsAction: Boolean = true,
+     onShowPins: () -> Unit = {},
++    showMediaAction: Boolean = false,
++    onShowMedia: () -> Unit = {},
+     showGroupMembersAction: Boolean = false,
+     onShowGroupMembers: () -> Unit = {},
+     onOpenProfile: (ProfileTarget) -> Unit = {},
+@@ -1868,6 +1889,11 @@ private fun ChatTopSection(
+                 }
+             },
+             actions = {
++                if (showMediaAction) {
++                    IconButton(onClick = onShowMedia, shapes = IconButtonDefaults.shapes()) {
++                        Icon(Icons.Rounded.Image, contentDescription = stringResource(R.string.instadmx_gallery_title))
++                    }
++                }
+                 var lastPinnedCount by remember { mutableIntStateOf(pinnedCount.coerceAtLeast(1)) }
+                 if (pinnedCount > 0 && pinnedCount != lastPinnedCount) {
+                     SideEffect { lastPinnedCount = pinnedCount }
+@@ -2487,6 +2513,7 @@ private fun MessageList(
+     voicePlayer: VoicePlayer,
+     modifier: Modifier = Modifier,
+ ) {
++    val appearance = LocalChatAppearance.current
+     val reversed = messages.asReversed()
+     val messagesById = remember(messages) { messages.associateBy { it.id } }
+     val participantsByFbid = remember(participants) {
+@@ -2573,8 +2600,8 @@ private fun MessageList(
+             val clusterPos = rowLayout.clusterPosition
+             val topSpacing = when {
+                 previous == null || divider != TranscriptDivider.None -> 0.dp
+-                rowLayout.joinedWithPrevious -> 2.dp
+-                else -> 10.dp
++                rowLayout.joinedWithPrevious -> appearance.density.joinedDp.dp
++                else -> appearance.density.separatedDp.dp
+             }
+             // Direct chats show no avatars beside bubbles.
+             // Groups attribute the first bubble of each sender run with the
+@@ -2851,44 +2878,40 @@ private fun MessageRow(
+ ) {
+     val isMine = message.sender == MessageSender.Me
+     // The tap, double-tap, and long-press detectors live in a pointerInput keyed
+-    // only on the message, so read the current callbacks through state rather
++    // on the message and gesture eligibility, so read current callbacks through state rather
+     // than capturing the ones present when the bubble first composed.
+     val currentOnToggleTimestamp by rememberUpdatedState(onToggleTimestamp)
+     val currentOnLongPress by rememberUpdatedState(onLongPress)
+     val currentOnLike by rememberUpdatedState(onLike)
++    val currentOnReply by rememberUpdatedState(onReply)
+     val canShowActions by rememberUpdatedState(message.isServerMessage())
+     val bubbles = LocalMessageBubbleColors.current
+-    // Bubble and media radii come from the same per-corner source, so nested
+-    // media stays concentric, including the cluster's inner corners.
+-    val bubbleContainerShape = bubbleShape(isMine, clusterPosition)
++    val appearance = LocalChatAppearance.current
++    val bubbleContainerShape = bubbleShape(isMine, clusterPosition, appearance.bubbleRadius)
+     val haptic = LocalHapticFeedback.current
+     val density = LocalDensity.current
+     val motion = MaterialTheme.motionScheme
+-    // Outlining the bubble a quote jumped to lets the eye find it after the
+-    // scroll; the tint comes from the bubble's own content role so an outgoing
+-    // accent bubble and a neutral incoming bubble both keep it visible.
++    // Standalone emoji and stickers sit directly on the transcript surface.
++    val stickerOnly = message.isStickerOnly()
++    val emojiOnly = message.isJumboEmoji() ||
++        (reply != null && !message.isAdminNotice() && message.media.isEmpty() &&
++            message.localMedia == null && isJumboEmojiText(message.text))
++    val transparentBubble = reply == null && (stickerOnly || emojiOnly)
++    // An unfilled bubble must use a transcript foreground rather than the
++    // foreground of the (possibly custom) fill that is not actually drawn.
+     val jumpOutline by animateColorAsState(
+-        targetValue = if (highlighted) {
+-            if (isMine) bubbles.onOutgoing else bubbles.accent
+-        } else {
+-            Color.Transparent
++        targetValue = when {
++            !highlighted -> Color.Transparent
++            transparentBubble -> MaterialTheme.colorScheme.onSurface
++            isMine -> bubbles.onOutgoing
++            appearance.incomingRgb != null -> bubbles.onIncoming
++            else -> bubbles.accent
+         },
+         animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
+         label = "quoteJumpOutline",
+     )
+-    // A standalone sticker or 1 to 3 standalone emoji renders directly without
+-    // a bubble container. A reply still gets a real bubble so its quote is tied
+-    // to the content.
+-    val stickerOnly = message.isStickerOnly()
+-    val emojiOnly = message.isJumboEmoji() ||
+-        (reply != null &&
+-            !message.isAdminNotice() &&
+-            message.media.isEmpty() &&
+-            message.localMedia == null &&
+-            isJumboEmojiText(message.text))
+-    val transparentBubble = reply == null && (stickerOnly || emojiOnly)
+     var reactionBurstToken by remember(message.id) { mutableIntStateOf(0) }
+-    val canReply = message.canReply()
++    val canReply = message.canReply() && appearance.swipeReply
+     val messageStatus = when {
+         message.failed -> MessageStatus.Failed
+         message.pending -> MessageStatus.Pending
+@@ -2896,14 +2919,27 @@ private fun MessageRow(
+         else -> MessageStatus.Sent
+     }
+     val reactionSummary = remember(message.reactions) { message.reactionBadgeSummary() }
+-    val scope = rememberCoroutineScope()
++    val canEdit = message.canEdit() && appearance.swipeReply
++    val currentCanReply by rememberUpdatedState(canReply)
++    val currentCanEdit by rememberUpdatedState(canEdit)
++    val currentOnEdit by rememberUpdatedState(onEdit)
++    val canDoubleTap = message.canReact() && appearance.doubleTapReaction
++    val currentCanDoubleTap by rememberUpdatedState(canDoubleTap)
+     val replyThreshold = with(density) { SWIPE_REPLY_THRESHOLD.toPx() }
+     val maxDrag = with(density) { SWIPE_REPLY_MAX.toPx() }
+-    val canEdit = message.canEdit()
+-    val swipeOffset = remember(message.id) { Animatable(0f) }
+-    // A drag starts unknown: its direction only shows once the bubble moves.
+-    var swipeAction by remember(message.id) { mutableStateOf<SwipeAction?>(null) }
+-    var armedAction by remember(message.id) { mutableStateOf<SwipeAction?>(null) }
++    var drag by remember(message.id, canReply, canEdit, replyThreshold, maxDrag) { mutableStateOf(SwipeReplyDrag()) }
++    val animatedOffset = key(message.id, canReply, canEdit, replyThreshold, maxDrag) {
++        animateFloatAsState(targetValue = drag.offsetPx,
++            animationSpec = if (drag.active || (!canReply && !canEdit)) snap() else motion.defaultSpatialSpec(),
++            label = "swipeActionOffset")
++    }
++    val swipeOffset = animatedOffset.value.coerceIn(if (canEdit) -maxDrag else 0f, if (canReply) maxDrag else 0f)
++    val swipeAction = when {
++        swipeOffset > 0.5f -> SwipeAction.Reply
++        swipeOffset < -0.5f -> SwipeAction.Edit
++        else -> null
++    }
++    val armedAction = if (drag.active) swipeActionFor(drag.offsetPx, replyThreshold) else null
+     // Center the picture on the sender name rather than its top edge: the name
+     // line is shorter than the picture, so the bubble column starts half the
+     // difference lower and the picture's midline meets the name's midline.
+@@ -2922,63 +2958,28 @@ private fun MessageRow(
+         // from either side of it counts, not only from the bubble itself.
+         modifier = modifier
+             .fillMaxWidth()
+-            .pointerInput(message.id, canReply, canEdit) {
++            .pointerInput(message.id, canReply, canEdit, replyThreshold, maxDrag) {
+                 if (!canReply && !canEdit) return@pointerInput
+-                var dragPx = 0f
+-                var swipeJob: kotlinx.coroutines.Job? = null
+-                // A message that cannot be edited only slides right.
+-                val minDrag = if (canEdit) -maxDrag else 0f
+-                fun settle() {
+-                    swipeJob?.cancel()
+-                    swipeJob = scope.launch {
+-                        try {
+-                            swipeOffset.animateTo(0f, motion.defaultSpatialSpec())
+-                        } finally {
+-                            if (swipeOffset.value == 0f) swipeAction = null
+-                        }
+-                    }
+-                }
+-                detectHorizontalDragGestures(
+-                    onDragStart = {
+-                        swipeJob?.cancel()
+-                        dragPx = swipeOffset.value
+-                        swipeAction = null
+-                        armedAction = null
+-                    },
+-                    onHorizontalDrag = { change, dragAmount ->
+-                        change.consume()
+-                        dragPx = (dragPx + dragAmount).coerceIn(minDrag, maxDrag)
+-                        val next = dragPx
+-                        swipeJob?.cancel()
+-                        swipeJob = scope.launch { swipeOffset.snapTo(next) }
+-                        swipeAction = when {
+-                            next > 0f -> SwipeAction.Reply
+-                            next < 0f -> SwipeAction.Edit
+-                            else -> null
+-                        }
+-                        val armed = swipeActionFor(next, replyThreshold)
+-                        if (armed != armedAction) {
+-                            armedAction = armed
+-                            if (armed != null) haptic.thresholdActivated()
+-                        }
+-                    },
+-                    onDragEnd = {
+-                        val action = swipeActionFor(dragPx, replyThreshold)
+-                        dragPx = 0f
+-                        armedAction = null
+-                        settle()
+-                        when (action) {
+-                            SwipeAction.Reply -> onReply()
+-                            SwipeAction.Edit -> onEdit()
+-                            null -> Unit
+-                        }
+-                    },
+-                    onDragCancel = {
+-                        dragPx = 0f
+-                        armedAction = null
+-                        settle()
+-                    },
+-                )
++                try {
++                    detectHorizontalDragGestures(
++                        onDragStart = { drag = drag.start() },
++                        onHorizontalDrag = { change, amount ->
++                            change.consume()
++                            val previous = swipeActionFor(drag.offsetPx, replyThreshold)
++                            drag = drag.move(amount, maxDrag, canReply, canEdit)
++                            val armed = swipeActionFor(drag.offsetPx, replyThreshold)
++                            if (armed != null && armed != previous) haptic.thresholdActivated()
++                        },
++                        onDragEnd = {
++                            val shouldReply = drag.shouldReply(replyThreshold, currentCanReply)
++                            val shouldEdit = drag.shouldEdit(replyThreshold, currentCanEdit)
++                            drag = drag.reset()
++                            if (shouldReply) currentOnReply()
++                            else if (shouldEdit) currentOnEdit()
++                        },
++                        onDragCancel = { drag = drag.reset() },
++                    )
++                } finally { drag = drag.reset() }
+             },
+         horizontalArrangement = if (isMine) Arrangement.End else Arrangement.Start,
+         verticalAlignment = if (isMine) Alignment.Bottom else Alignment.Top,
+@@ -3057,7 +3058,7 @@ private fun MessageRow(
+                             SwipeAction.Edit -> Icons.Rounded.Edit
+                         },
+                         progress = {
+-                            (abs(swipeOffset.value) / replyThreshold).coerceIn(0f, 1f)
++                            (abs(swipeOffset) / replyThreshold).coerceIn(0f, 1f)
+                         },
+                         armed = armedAction == swipe,
+                         modifier = Modifier
+@@ -3083,7 +3084,7 @@ private fun MessageRow(
+                 Surface(
+                     modifier = Modifier
+                         .padding(bottom = bottomBadgeProtrusion)
+-                        .offset { IntOffset(swipeOffset.value.roundToInt(), 0) }
++                        .offset { IntOffset(swipeOffset.roundToInt(), 0) }
+                         .semantics {
+                             onToggleTimestamp?.let { toggle ->
+                                 onClick(
+@@ -3102,7 +3103,7 @@ private fun MessageRow(
+                                 true
+                             }
+                         }
+-                        .pointerInput(message.id, message.isServerMessage()) {
++                        .pointerInput(message.id, message.isServerMessage(), canDoubleTap) {
+                             detectTapGestures(
+                                 onTap = {
+                                     currentOnToggleTimestamp?.let { toggle ->
+@@ -3113,11 +3114,13 @@ private fun MessageRow(
+                                 // A double tap likes the message, so a single
+                                 // tap waits out the double-tap timeout; the
+                                 // timestamp reveal can absorb that delay.
+-                                onDoubleTap = if (message.canReact()) {
++                                onDoubleTap = if (canDoubleTap) {
+                                     {
+-                                        reactionBurstToken++
+-                                        haptic.confirm()
+-                                        currentOnLike()
++                                        if (currentCanDoubleTap) {
++                                            reactionBurstToken++
++                                            haptic.confirm()
++                                            currentOnLike()
++                                        }
+                                     }
+                                 } else {
+                                     null
+@@ -3138,7 +3141,8 @@ private fun MessageRow(
+                     } else {
+                         bubbles.incoming
+                     },
+-                    contentColor = if (isMine) bubbles.onOutgoing else bubbles.onIncoming,
++                    contentColor = if (transparentBubble) MaterialTheme.colorScheme.onSurface
++                        else if (isMine) bubbles.onOutgoing else bubbles.onIncoming,
+                     border = BorderStroke(2.dp, jumpOutline),
+                 ) {
+                     MessageBubbleContent(
+@@ -3182,7 +3186,7 @@ private fun MessageRow(
+                         Row(
+                             modifier = Modifier
+                                 .align(Alignment.BottomEnd)
+-                                .offset { IntOffset(swipeOffset.value.roundToInt(), 0) }
++                                .offset { IntOffset(swipeOffset.roundToInt(), 0) }
+                                 .padding(horizontal = 8.dp),
+                             horizontalArrangement = Arrangement.spacedBy(4.dp),
+                             verticalAlignment = Alignment.CenterVertically,
+@@ -3200,7 +3204,7 @@ private fun MessageRow(
+                             onClick = onViewEditHistory,
+                             modifier = Modifier
+                                 .align(if (isMine) Alignment.BottomEnd else Alignment.BottomStart)
+-                                .offset { IntOffset(swipeOffset.value.roundToInt(), 0) }
++                                .offset { IntOffset(swipeOffset.roundToInt(), 0) }
+                                 .padding(horizontal = 10.dp),
+                         )
+                     }
+@@ -3211,7 +3215,7 @@ private fun MessageRow(
+                             onClick = onViewReactions,
+                             modifier = Modifier
+                                 .align(Alignment.BottomEnd)
+-                                .offset { IntOffset(swipeOffset.value.roundToInt(), 0) }
++                                .offset { IntOffset(swipeOffset.roundToInt(), 0) }
+                                 .padding(end = 8.dp),
+                         )
+                     }
+@@ -3636,7 +3640,7 @@ private fun ReplyQuoteBody(
+         Column {
+             Text(
+                 text = label,
+-                style = MaterialTheme.typography.bodyMedium,
++                style = MaterialTheme.typography.bodyMedium.withChatFont(LocalChatAppearance.current),
+                 fontWeight = FontWeight.Medium,
+                 maxLines = 1,
+                 overflow = TextOverflow.Ellipsis,
+@@ -3644,7 +3648,7 @@ private fun ReplyQuoteBody(
+             Spacer(Modifier.height(2.dp))
+             Text(
+                 text = replyContent(reply),
+-                style = MaterialTheme.typography.bodyLarge,
++                style = MaterialTheme.typography.bodyLarge.withChatFont(LocalChatAppearance.current),
+                 maxLines = 3,
+                 overflow = TextOverflow.Ellipsis,
+             )
+@@ -3804,16 +3808,17 @@ private fun MessageBubbleContent(
+     noteInitials: String,
+     clusterPosition: ClusterPosition,
+ ) {
++    val appearance = LocalChatAppearance.current
+     val locationEnded = message.kind == "location-ended"
+     val media = message.media.filter { it.isVisual && !it.isReel }
+     val shares = message.media.filter {
+-        (it.isLink || it.isSharedMedia) && !it.viewOnce && !it.isLiveLocation
++        (it.isLink || it.isSharedMedia) && !it.isRestricted && !it.isLiveLocation
+     }
+     val music = message.media.filter { it.isMusic }
+     // An ended share is an edit of the same message, so a map ingested before
+     // the edit would otherwise still render under the notice.
+     val locations = message.media.filter { it.isLiveLocation && !locationEnded }
+-    val viewOnce = message.media.filter { it.viewOnce }
++    val viewOnce = message.media.filter { it.isRestricted }
+     val voiceNotes = message.media.filter { it.isVoiceNote }
+     val localMedia = message.localMedia
+     val unavailable = message.kind == "unavailable" ||
+@@ -3833,11 +3838,13 @@ private fun MessageBubbleContent(
+     )
+     val hasAttachment = tightInset
+     // Every reply quote sits on the same 4dp line as the rest of the bubble.
+-    val quoteInset = AttachmentInset
++    val padding = appearanceBubblePadding(hasAttachment || emojiOnly, message.hasEditHistory())
++    val quoteInset = padding.quoteDp.dp
+     val quoteShape = quoteCardShape(
+         isMine = message.sender == MessageSender.Me,
+         position = clusterPosition,
+         inset = quoteInset,
++        radius = appearance.bubbleRadius,
+     )
+     // Aspect-bound content cannot stretch, so the bubble narrows to the
+     // attachment's natural width and any caption wraps to the same edges.
+@@ -3910,20 +3917,12 @@ private fun MessageBubbleContent(
+             }
+         }
+ 
+-        val contentHorizontalPadding =
+-            if (tightInset || emojiOnly) AttachmentInset else 14.dp
+-        val contentTopPadding = if (tightInset || emojiOnly) AttachmentInset else 9.dp
+-        val contentBottomPadding = when {
+-            tightInset || emojiOnly -> AttachmentInset
+-            message.hasEditHistory() -> 14.dp
+-            else -> 9.dp
+-        }
+         Column(
+             modifier = Modifier.padding(
+-                start = contentHorizontalPadding,
+-                end = contentHorizontalPadding,
+-                top = contentTopPadding,
+-                bottom = contentBottomPadding,
++                start = padding.horizontalDp.dp,
++                end = padding.horizontalDp.dp,
++                top = padding.topDp.dp,
++                bottom = padding.bottomDp.dp,
+             ),
+         ) {
+             viewOnce.forEachIndexed { index, item ->
+@@ -3935,6 +3934,7 @@ private fun MessageBubbleContent(
+                     shape = nestedCardShape(
+                         isMine = isMine,
+                         position = clusterPosition,
++                        radius = appearance.bubbleRadius,
+                         touchesTop = topFree && index == 0,
+                         touchesBottom = viewOnceTouchesBottom && index == viewOnce.lastIndex,
+                     ),
+@@ -3960,6 +3960,7 @@ private fun MessageBubbleContent(
+                     shape = nestedCardShape(
+                         isMine = isMine,
+                         position = clusterPosition,
++                        radius = appearance.bubbleRadius,
+                         touchesTop = mediaTouchesTop && index == 0,
+                         touchesBottom = mediaTouchesBottom && index == media.lastIndex,
+                     ),
+@@ -3981,6 +3982,7 @@ private fun MessageBubbleContent(
+                     shape = nestedCardShape(
+                         isMine = isMine,
+                         position = clusterPosition,
++                        radius = appearance.bubbleRadius,
+                         touchesTop = musicTouchesTop && index == 0,
+                         touchesBottom = musicTouchesBottom && index == music.lastIndex,
+                     ),
+@@ -3999,6 +4001,7 @@ private fun MessageBubbleContent(
+                     shape = nestedCardShape(
+                         isMine = isMine,
+                         position = clusterPosition,
++                        radius = appearance.bubbleRadius,
+                         touchesTop = sharesTouchesTop && index == 0,
+                         touchesBottom = sharesTouchesBottom && index == shares.lastIndex,
+                     ),
+@@ -4019,6 +4022,7 @@ private fun MessageBubbleContent(
+                     shape = nestedCardShape(
+                         isMine = isMine,
+                         position = clusterPosition,
++                        radius = appearance.bubbleRadius,
+                         touchesTop = locationsTouchesTop && index == 0,
+                         touchesBottom = locationsTouchesBottom && index == locations.lastIndex,
+                     ),
+@@ -4039,6 +4043,7 @@ private fun MessageBubbleContent(
+                     shape = nestedCardShape(
+                         isMine = isMine,
+                         position = clusterPosition,
++                        radius = appearance.bubbleRadius,
+                         touchesTop = endedTouchesTop,
+                         touchesBottom = endedTouchesBottom,
+                     ),
+@@ -4066,6 +4071,7 @@ private fun MessageBubbleContent(
+                         shape = nestedCardShape(
+                             isMine = isMine,
+                             position = clusterPosition,
++                            radius = appearance.bubbleRadius,
+                             touchesTop = voiceTouchesTop && index == 0,
+                             touchesBottom = voiceTouchesBottom &&
+                                 index == voiceNotes.lastIndex,
+@@ -4089,6 +4095,7 @@ private fun MessageBubbleContent(
+                     shape = nestedCardShape(
+                         isMine = isMine,
+                         position = clusterPosition,
++                        radius = appearance.bubbleRadius,
+                         touchesTop = localTouchesTop,
+                         touchesBottom = !textBelow,
+                     ),
+@@ -4103,6 +4110,7 @@ private fun MessageBubbleContent(
+                     shape = nestedCardShape(
+                         isMine = isMine,
+                         position = clusterPosition,
++                        radius = appearance.bubbleRadius,
+                         touchesTop = unavailableTouchesTop,
+                         touchesBottom = true,
+                     ),
+@@ -4113,7 +4121,7 @@ private fun MessageBubbleContent(
+                     style = MaterialTheme.typography.bodyLarge.copy(
+                         fontSize = 38.sp,
+                         lineHeight = 44.sp,
+-                    ),
++                    ).withChatFont(appearance),
+                     modifier = Modifier.padding(horizontal = 2.dp, vertical = 2.dp),
+                 )
+             } else if (message.text.isNotBlank() && !locationEnded) {
+@@ -4124,17 +4132,18 @@ private fun MessageBubbleContent(
+                 if (message.mentions.isEmpty()) {
+                     Text(
+                         text = message.text,
+-                        style = MaterialTheme.typography.bodyLarge,
++                        style = MaterialTheme.typography.bodyLarge.withChatFont(appearance),
+                         modifier = textModifier,
+                     )
+                 } else {
+                     val isMe = message.sender == MessageSender.Me
+-                    val highlightColor = if (isMe) {
++                    val customIncoming = appearance.incomingRgb != null
++                    val highlightColor = if (isMe || customIncoming) {
+                         LocalContentColor.current
+                     } else {
+                         MaterialTheme.colorScheme.primary
+                     }
+-                    val highlightBackground = if (isMe) {
++                    val highlightBackground = if (isMe || customIncoming) {
+                         LocalContentColor.current.copy(alpha = 0.16f)
+                     } else {
+                         MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+@@ -4154,7 +4163,7 @@ private fun MessageBubbleContent(
+                     }
+                     Text(
+                         text = styled,
+-                        style = MaterialTheme.typography.bodyLarge,
++                        style = MaterialTheme.typography.bodyLarge.withChatFont(appearance),
+                         modifier = textModifier,
+                     )
+                 }
+@@ -4843,11 +4852,11 @@ private fun TypingBubble(
+             Spacer(Modifier.width(SenderAvatarGap))
+         }
+         Surface(
+-            shape = BubbleShape,
++            shape = RoundedCornerShape(LocalChatAppearance.current.bubbleRadius.dp),
+             color = bubbles.incoming,
+         ) {
+             TypingDots(
+-                color = MaterialTheme.colorScheme.onSurfaceVariant,
++                color = bubbles.onIncoming,
+                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+             )
+         }
+diff --git a/app/src/main/java/com/goldrift/instadm/ui/chat/InboxState.kt b/app/src/main/java/com/goldrift/instadm/ui/chat/InboxState.kt
+index 85ecace740a847e9b4b95820bb7968d06b960030..f73857f75f97cb628de0b4092e13e299705794db 100644
+--- a/app/src/main/java/com/goldrift/instadm/ui/chat/InboxState.kt
++++ b/app/src/main/java/com/goldrift/instadm/ui/chat/InboxState.kt
+@@ -14,6 +14,7 @@ import com.goldrift.instadm.data.ForwardMediaItem
+ import com.goldrift.instadm.data.ImageCompressor
+ import com.goldrift.instadm.data.MailboxSync
+ import com.goldrift.instadm.data.MediaReader
++import io.github.mikeyphw.instadmx.appearance.inboxCursorAdvanced
+ import com.goldrift.instadm.data.MessageMedia
+ import com.goldrift.instadm.data.OfflineThreadingIds
+ import com.goldrift.instadm.data.Outbox
+@@ -27,6 +28,8 @@ import com.goldrift.instadm.data.ReplySnapshot
+ import com.goldrift.instadm.data.SettingsStore
+ import com.goldrift.instadm.data.ShareEnqueueResult
+ import com.goldrift.instadm.data.db.ParticipantEntity
++import io.github.mikeyphw.instadmx.media.currentSentCacheFile
++import io.github.mikeyphw.instadmx.media.usableCacheFile
+ import com.goldrift.instadm.data.extractAudioWaveform
+ import com.goldrift.instadm.data.participants
+ import com.goldrift.instadm.service.AppVisibility
+@@ -286,6 +289,7 @@ class InboxState(
+         private set
+ 
+     private var inboxCursor = ""
++    private var inboxPageEpoch = 0L
+ 
+     /** Conversations for the currently selected folder. */
+     val visibleConversations: List<Conversation>
+@@ -688,6 +692,7 @@ class InboxState(
+     fun refresh() {
+         if (refreshInFlight) return
+         refreshInFlight = true
++        inboxPageEpoch++
+         scope.launch {
+             try {
+                 status = InboxStatus.Loading
+@@ -713,6 +718,7 @@ class InboxState(
+                     presenceByFbid.clear()
+                     PresenceSubscriptions.shared.clear()
+                     hasMoreConversations = false
++                    moreConversationsError = false
+                     inboxCursor = ""
+                     status = InboxStatus.NoSession
+                     return@launch
+@@ -753,6 +759,7 @@ class InboxState(
+     fun applyMailbox(mailbox: JSONObject) {
+         // A mailbox means the session is live. Leaving the inbox on NoSession
+         // until the ingest finishes would bounce the reader back to login.
++        inboxPageEpoch++
+         status = InboxStatus.Loading
+         scope.launch {
+             runCatching { chatStore.ingestMailbox(mailbox) }
+@@ -1087,32 +1094,45 @@ class InboxState(
+      * `end_cursor` of the previous one and reports its own `has_next_page`.
+      */
+     fun loadMoreConversations() {
+-        if (isLoadingMoreConversations || !hasMoreConversations) return
+-        if (inboxCursor.isBlank()) return
++        if (refreshInFlight || status == InboxStatus.Loading || isLoadingMoreConversations || !hasMoreConversations) return
++        val requestedCursor = inboxCursor
++        val requestedEpoch = inboxPageEpoch
++        if (requestedCursor.isBlank()) return
+ 
+         isLoadingMoreConversations = true
+         moreConversationsError = false
+         scope.launch {
+-            runCatching { mailboxSync.fetchOlder(inboxCursor) }
+-                .onSuccess { page ->
++            try {
++                val page = mailboxSync.fetchOlder(requestedCursor)
++                // A fresh mailbox owns its pagination cursor, even if the value is unchanged.
++                if (inboxPageEpoch != requestedEpoch || inboxCursor != requestedCursor) return@launch
++                val nextCursor = page.optString("end_cursor").trim()
++                if (page.optBoolean("has_next_page") && !inboxCursorAdvanced(requestedCursor, nextCursor)) {
++                    moreConversationsError = true
++                } else {
+                     applyInboxPage(page)
+                     scope.launch { mailboxSync.reconcileUnreadThreads() }
+                 }
+-                .onFailure { error ->
++            } catch (error: CancellationException) {
++                throw error
++            } catch (error: Exception) {
++                if (inboxPageEpoch == requestedEpoch && inboxCursor == requestedCursor) {
+                     errorMessage = describeError(error)
+                     moreConversationsError = true
+                 }
+-            isLoadingMoreConversations = false
++            } finally {
++                isLoadingMoreConversations = false
++            }
+         }
+     }
+ 
+     /** Retries a failed older inbox page; automatic paging stays paused until then. */
+     fun retryMoreConversations() {
+-        moreConversationsError = false
+         loadMoreConversations()
+     }
+ 
+     private fun applyInboxPage(page: JSONObject) {
++        moreConversationsError = false
+         inboxCursor = page.optString("end_cursor").trim()
+         hasMoreConversations = hasOlderConversations(inboxCursor, page.optBoolean("has_next_page"))
+     }
+@@ -1247,11 +1267,9 @@ class InboxState(
+ 
+         for (media in attachments) {
+             try {
+-                val cached = media.localPath
+-                    .takeIf { it.isNotBlank() }
+-                    ?.let(::File)
+-                    ?.takeIf { withContext(Dispatchers.IO) { it.isFile && it.length() > 0L } }
+-                val file = cached ?: downloadMedia(sourceThreadId, message.id, media)
++                // Always revalidate the stored attachment; a stale UI snapshot may
++                // have become restricted since the forward sheet was opened.
++                val file = downloadMedia(sourceThreadId, message.id, media)
+                 val mimeType = inferForwardMimeType(file, media)
+                 val kind = when {
+                     media.isAudio -> "audio"
+@@ -2213,14 +2231,33 @@ class InboxState(
+         clearTyping(threadId)
+     }
+ 
++    internal fun observeRestrictedParts(threadId: String) = chatStore.observeRestrictedParts(threadId)
++
+     /** Downloads an attachment through the Go client into the app cache. */
+     suspend fun downloadMedia(
+         threadId: String,
+         messageId: String,
+         media: MessageMedia,
+     ): File {
+-        val file = repository.downloadMedia(threadId, messageId, media)
++        require(!media.isRestricted) { "Attachment is unavailable or restricted" }
++        suspend fun current(): MessageMedia {
++            val stored = requireNotNull(chatStore.downloadableAttachment(threadId, messageId, media.partIndex)) {
++                "Attachment is unavailable or restricted"
++            }.toMessageMedia()
++            require(!stored.isRestricted && stored.type == media.type && stored.targetId == media.targetId) {
++                "Attachment identity changed; reopen the media"
++            }
++            return stored
++        }
++        val stored = current()
++        val sentFile = withContext(Dispatchers.IO) {
++            currentSentCacheFile(File(appContext.cacheDir, "media"), stored.localPath)
++        }
++        val file = sentFile ?: repository.downloadMedia(threadId, messageId, stored)
++        current()
++        require(withContext(Dispatchers.IO) { usableCacheFile(file) }) { "Media cache file is unavailable" }
+         chatStore.markAttachmentReady(messageId, media.partIndex, file.absolutePath)
++        current()
+         if (media.isVoiceNote && media.waveform.isEmpty()) {
+             launchWaveformExtraction(messageId, media.partIndex, file)
+         }
+@@ -2229,12 +2266,23 @@ class InboxState(
+ 
+     /** Asks Instagram to transcribe one voice-note attachment and persists the result in Room. */
+     suspend fun transcribeAudio(
++        threadId: String,
+         messageId: String,
+         partIndex: Int,
+         attachmentFbid: String,
+     ): String {
++        suspend fun verify() {
++            require(settings.current.voiceTranscriptionConsent) { "Voice transcription requires consent" }
++            val stored = requireNotNull(chatStore.downloadableAttachment(threadId, messageId, partIndex))
++            require(stored.kind == "audio" && attachmentFbid.isNotBlank() && stored.remoteFbid == attachmentFbid) {
++                "Voice attachment changed or is unavailable"
++            }
++        }
++        verify()
+         val text = repository.transcribeAudio(attachmentFbid)
+-        chatStore.setAttachmentTranscript(messageId, partIndex, text)
++        verify()
++        require(chatStore.setAttachmentTranscript(threadId, messageId, partIndex, attachmentFbid, text)) { "Voice attachment changed or transcription was empty" }
++        verify()
+         return text
+     }
+ 
+@@ -2249,14 +2297,19 @@ class InboxState(
+         if (!waveformRequested.add(key)) return
+ 
+         scope.launch {
+-            val localFile = withContext(Dispatchers.IO) { localVoiceFile(media) }
+-            if (localFile != null) {
+-                launchWaveformExtraction(messageId, media.partIndex, localFile)
+-            } else if (!messageId.startsWith("local:")) {
+-                runCatching { downloadMedia(threadId, messageId, media) }
+-                    .onFailure { waveformRequested.remove(key) }
++            if (!messageId.startsWith("local:")) {
++                try {
++                    downloadMedia(threadId, messageId, media)
++                } catch (cancelled: CancellationException) {
++                    waveformRequested.remove(key)
++                    throw cancelled
++                } catch (_: Exception) {
++                    waveformRequested.remove(key)
++                }
+             } else {
+-                waveformRequested.remove(key)
++                val localFile = withContext(Dispatchers.IO) { localVoiceFile(media) }
++                if (localFile != null) launchWaveformExtraction(messageId, media.partIndex, localFile)
++                else waveformRequested.remove(key)
+             }
+         }
+     }
+diff --git a/app/src/main/java/com/goldrift/instadm/ui/chat/LinkPreview.kt b/app/src/main/java/com/goldrift/instadm/ui/chat/LinkPreview.kt
+index c024886750583f698fe46d9b98ff4668139e8ada..64338431e96d8642924c56a43e71e237eab82f21 100644
+--- a/app/src/main/java/com/goldrift/instadm/ui/chat/LinkPreview.kt
++++ b/app/src/main/java/com/goldrift/instadm/ui/chat/LinkPreview.kt
+@@ -54,6 +54,8 @@ import com.goldrift.instadm.R
+ import com.goldrift.instadm.data.LiveLocation
+ import com.goldrift.instadm.data.MessageMedia
+ import com.goldrift.instadm.data.parseLiveLocation
++import io.github.mikeyphw.instadmx.appearance.LocalChatAppearance
++import io.github.mikeyphw.instadmx.appearance.appearanceAttachmentCorner
+ import java.net.URI
+ import kotlin.math.roundToInt
+ 
+@@ -118,7 +120,7 @@ fun ShareCard(
+     onOpenReel: () -> Unit,
+     onLongClick: (() -> Unit)? = null,
+     fillWidth: Boolean = false,
+-    shape: Shape = RoundedCornerShape(ShareCorner),
++    shape: Shape = RoundedCornerShape(appearanceAttachmentCorner(LocalChatAppearance.current.bubbleRadius).dp),
+     modifier: Modifier = Modifier,
+ ) {
+     val shareUrl = media.shareUrl
+@@ -203,7 +205,7 @@ fun LocationCard(
+     fromViewer: Boolean = false,
+     onLongClick: (() -> Unit)? = null,
+     fillWidth: Boolean = false,
+-    shape: Shape = RoundedCornerShape(ShareCorner),
++    shape: Shape = RoundedCornerShape(appearanceAttachmentCorner(LocalChatAppearance.current.bubbleRadius).dp),
+     modifier: Modifier = Modifier,
+ ) {
+     val location = parseLiveLocation(media.url.ifBlank { media.targetUrl }) ?: return
+@@ -292,7 +294,7 @@ fun LocationEndedCard(
+     fromViewer: Boolean = false,
+     onLongClick: (() -> Unit)? = null,
+     fillWidth: Boolean = false,
+-    shape: Shape = RoundedCornerShape(ShareCorner),
++    shape: Shape = RoundedCornerShape(appearanceAttachmentCorner(LocalChatAppearance.current.bubbleRadius).dp),
+     modifier: Modifier = Modifier,
+ ) {
+     Column(
+@@ -569,7 +571,6 @@ private fun LinkTargetRow(
+  * Default solo-bubble corner for a share card. The chat passes the per-corner
+  * attachment shape so clustered bubbles stay concentric too.
+  */
+-private val ShareCorner = BubbleCornerRadius - AttachmentInset
+ 
+ /** Tallest inline preview; portrait covers are clamped to this for links. */
+ private val MaxPreviewHeight = 200.dp
+diff --git a/app/src/main/java/com/goldrift/instadm/ui/chat/MediaPlayerMath.kt b/app/src/main/java/com/goldrift/instadm/ui/chat/MediaPlayerMath.kt
+index a1b344acaf991aaf22e0397b05b4a4aa091d72ac..35c624181053c64e7c2f88854dfb2592ab1bbc85 100644
+--- a/app/src/main/java/com/goldrift/instadm/ui/chat/MediaPlayerMath.kt
++++ b/app/src/main/java/com/goldrift/instadm/ui/chat/MediaPlayerMath.kt
+@@ -1,6 +1,7 @@
+ package com.goldrift.instadm.ui.chat
+ 
+ import com.goldrift.instadm.data.MessageMedia
++import io.github.mikeyphw.instadmx.media.limitedMediaPolicy
+ import org.json.JSONArray
+ import org.json.JSONObject
+ import kotlin.math.abs
+@@ -25,7 +26,7 @@ data class MediaViewerRequest(
+ )
+ 
+ internal fun isViewableChatMedia(media: MessageMedia): Boolean =
+-    !media.viewOnce && (media.isVisual || media.isSharedMedia)
++    !media.isRestricted && (media.isVisual || media.isSharedMedia)
+ 
+ /**
+  * Collects all openable visual media across a chat transcript in chronological
+@@ -40,6 +41,7 @@ internal fun buildChatMediaViewerRequest(
+     fallbackSenderName: String,
+     resolveSenderName: (ChatMessage) -> String = { it.senderName },
+ ): MediaViewerRequest {
++    require(isViewableChatMedia(tappedMedia)) { "Media is not viewable in the gallery" }
+     val items = buildList {
+         for (message in messages) {
+             if (!message.isServerMessage() || message.isReactionLog() || message.isAdminNotice()) {
+@@ -268,6 +270,7 @@ internal fun encodeMediaViewerRequest(
+ ): String {
+     if (request.items.isEmpty()) return ""
+     val limit = maxItems.coerceAtLeast(1)
++    if (request.items.any { !isViewableChatMedia(it.media) }) return ""
+     val activeIndex = request.initialIndex.coerceIn(0, request.items.lastIndex)
+     val startIndex = if (request.items.size <= limit) {
+         0
+@@ -320,6 +323,9 @@ internal fun decodeMediaViewerRequest(encoded: String): MediaViewerRequest? {
+             val itemJson = itemsJson.optJSONObject(index) ?: continue
+             val messageId = itemJson.optString("messageId")
+             val type = itemJson.optString("type")
++            if (limitedMediaPolicy(itemJson.opt("viewOnce"), itemJson.opt("viewMode")).restricted ||
++                limitedMediaPolicy(itemJson.opt("view_once"), itemJson.opt("view_mode")).restricted
++            ) return@runCatching null
+             if (messageId.isEmpty() || type.isEmpty()) continue
+             items += MediaViewerItem(
+                 messageId = messageId,
+@@ -343,7 +349,7 @@ internal fun decodeMediaViewerRequest(encoded: String): MediaViewerRequest? {
+                 timestamp = itemJson.optString("timestamp"),
+             )
+         }
+-        if (items.isEmpty()) return@runCatching null
++        if (items.isEmpty() || items.any { !isViewableChatMedia(it.media) }) return@runCatching null
+         MediaViewerRequest(
+             threadId = root.optString("threadId"),
+             items = items,
+diff --git a/app/src/main/java/com/goldrift/instadm/ui/chat/MediaViewer.kt b/app/src/main/java/com/goldrift/instadm/ui/chat/MediaViewer.kt
+index 3b6bae109661372b7c291b0ccf4e6404fba220d7..783da5e0e305eb70285d20590946e23d62358c79 100644
+--- a/app/src/main/java/com/goldrift/instadm/ui/chat/MediaViewer.kt
++++ b/app/src/main/java/com/goldrift/instadm/ui/chat/MediaViewer.kt
+@@ -1,5 +1,6 @@
+ package com.goldrift.instadm.ui.chat
+ 
++import io.github.mikeyphw.instadmx.media.openInstagramInbox
+ import android.content.Context
+ import android.net.Uri
+ import androidx.annotation.StringRes
+@@ -84,6 +85,9 @@ import coil.compose.AsyncImagePainter
+ import coil.request.ImageRequest
+ import com.goldrift.instadm.R
+ import com.goldrift.instadm.data.MessageMedia
++import io.github.mikeyphw.instadmx.media.usableCacheFile
++import kotlinx.coroutines.CancellationException
++import io.github.mikeyphw.instadmx.media.LimitedMediaPolicy
+ import kotlinx.coroutines.Dispatchers
+ import kotlinx.coroutines.withContext
+ import java.io.File
+@@ -398,7 +402,7 @@ internal val LocalInlineGifPool = staticCompositionLocalOf { InlineGifPool() }
+ internal fun resolveCachedMediaFile(localPath: String): File? {
+     if (localPath.isBlank()) return null
+     val candidate = File(localPath)
+-    return candidate.takeIf { it.isFile && it.length() > 0L }
++    return candidate.takeIf { usableCacheFile(it) && !it.name.endsWith(".download") }
+ }
+ 
+ private val IMAGE_MEDIA_EXTENSIONS = setOf("gif", "webp", "png", "jpg", "jpeg")
+@@ -491,10 +495,10 @@ private fun InlineGif(
+     val pool = LocalInlineGifPool.current
+     val gifKey = remember(messageId, media.partIndex) { "$messageId:${media.partIndex}" }
+     var visible by remember(gifKey) { mutableStateOf(false) }
+-    var resolved by remember(gifKey) { mutableStateOf<ResolvedInlineGif?>(null) }
+-    var failed by remember(gifKey) { mutableStateOf(false) }
+-    var playbackFailed by remember(gifKey) { mutableStateOf(false) }
+-    val needsVideoSlot = visible && resolved?.isImage != true && !playbackFailed
++    var resolved by remember(gifKey, media) { mutableStateOf<ResolvedInlineGif?>(null) }
++    var failed by remember(gifKey, media) { mutableStateOf(false) }
++    var playbackFailed by remember(gifKey, media) { mutableStateOf(false) }
++    val needsVideoSlot = !media.isRestricted && visible && resolved?.isImage != true && !playbackFailed
+     val canPlay by remember(pool, gifKey) {
+         derivedStateOf { pool.isActive(gifKey) }
+     }
+@@ -507,32 +511,27 @@ private fun InlineGif(
+         pool.setVisible(gifKey, needsVideoSlot)
+     }
+ 
+-    LaunchedEffect(gifKey, media.localPath, visible) {
+-        if (!visible || resolved != null) return@LaunchedEffect
+-        val cached = if (media.localPath.isNotBlank()) {
+-            withContext(Dispatchers.IO) {
+-                resolveCachedMediaFile(media.localPath)?.let { file ->
+-                    ResolvedInlineGif(file = file, isImage = isImageMediaFile(file))
+-                }
++    LaunchedEffect(gifKey, threadId, media, visible) {
++        resolved = null
++        failed = false
++        playbackFailed = false
++        if (!visible || media.isRestricted) return@LaunchedEffect
++        try {
++            val file = if (messageId.startsWith("local:")) {
++                withContext(Dispatchers.IO) { resolveCachedMediaFile(media.localPath) }
++            } else {
++                loadMedia?.invoke(threadId, messageId, media)
+             }
+-        } else {
+-            null
+-        }
+-        if (cached != null) {
+-            resolved = cached
+-            failed = false
+-            playbackFailed = false
+-            return@LaunchedEffect
+-        }
+-        if (failed) return@LaunchedEffect
+-        val loader = loadMedia ?: return@LaunchedEffect
+-        runCatching { loader(threadId, messageId, media) }
+-            .onSuccess { downloaded ->
+-                val isImage = withContext(Dispatchers.IO) { isImageMediaFile(downloaded) }
+-                resolved = ResolvedInlineGif(file = downloaded, isImage = isImage)
+-                playbackFailed = false
++            if (file != null) {
++                resolved = ResolvedInlineGif(file, withContext(Dispatchers.IO) { isImageMediaFile(file) })
++            } else {
++                failed = true
+             }
+-            .onFailure { failed = true }
++        } catch (cancelled: CancellationException) {
++            throw cancelled
++        } catch (_: Exception) {
++            failed = true
++        }
+     }
+ 
+     Box(
+@@ -763,10 +762,12 @@ fun ViewOnceNotice(
+     shape: Shape = MaterialTheme.shapes.medium,
+     modifier: Modifier = Modifier,
+ ) {
++    val context = LocalContext.current
+     NoticeCard(
+         icon = Icons.Rounded.VisibilityOff,
+         text = stringResource(viewOnceNoticeText(media)),
+         onLongClick = onLongClick,
++        onClick = { openInstagramInbox(context) },
+         fillWidth = fillWidth,
+         shape = shape,
+         modifier = modifier,
+@@ -804,6 +805,7 @@ private fun NoticeCard(
+     fillWidth: Boolean = false,
+     shape: Shape = MaterialTheme.shapes.medium,
+     modifier: Modifier = Modifier,
++    onClick: (() -> Unit)? = null,
+ ) {
+     val longClickLabel = stringResource(R.string.chat_message_actions)
+     Row(
+@@ -820,7 +822,7 @@ private fun NoticeCard(
+             .combinedClickable(
+                 onLongClickLabel = longClickLabel,
+                 onLongClick = onLongClick,
+-                onClick = {},
++                onClick = { onClick?.invoke() },
+             )
+             .padding(horizontal = 12.dp, vertical = 12.dp),
+         verticalAlignment = Alignment.CenterVertically,
+@@ -844,11 +846,10 @@ private fun NoticeCard(
+ @StringRes
+ internal fun viewOnceNoticeText(media: MessageMedia): Int {
+     val video = media.type == "video"
+-    return when {
+-        media.viewMode == "replayed" && video -> R.string.chat_view_twice_video
+-        media.viewMode == "replayed" -> R.string.chat_view_twice_photo
+-        video -> R.string.chat_view_once_video
+-        else -> R.string.chat_view_once_photo
++    return when (media.limitedPolicy) {
++        LimitedMediaPolicy.Once -> if (video) R.string.chat_view_once_video else R.string.chat_view_once_photo
++        LimitedMediaPolicy.Replay -> if (video) R.string.chat_view_twice_video else R.string.chat_view_twice_photo
++        else -> R.string.idmx_limited_unknown
+     }
+ }
+ 
+diff --git a/app/src/main/java/com/goldrift/instadm/ui/chat/MediaViewerOverlay.kt b/app/src/main/java/com/goldrift/instadm/ui/chat/MediaViewerOverlay.kt
+index ee6ad8618741a65c5e5879b2e10e360c506fcb45..484b7db40b3d72231094653e0cc4b9a99dcbc163 100644
+--- a/app/src/main/java/com/goldrift/instadm/ui/chat/MediaViewerOverlay.kt
++++ b/app/src/main/java/com/goldrift/instadm/ui/chat/MediaViewerOverlay.kt
+@@ -1,7 +1,10 @@
+ package com.goldrift.instadm.ui.chat
+ 
++import io.github.mikeyphw.instadmx.media.MediaExportRequest
++import io.github.mikeyphw.instadmx.media.rememberMediaExporter
+ import android.app.Activity
+ import android.content.Context
++import android.content.ClipData
+ import android.content.ContextWrapper
+ import android.content.Intent
+ import android.net.Uri
+@@ -62,11 +65,14 @@ import androidx.compose.material.icons.rounded.PlayArrow
+ import androidx.compose.material.icons.rounded.Refresh
+ import androidx.compose.material.icons.rounded.Replay
+ import androidx.compose.material.icons.rounded.Replay5
++import androidx.compose.material.icons.rounded.MoreVert
+ import androidx.compose.material.icons.rounded.Share
+ import androidx.compose.material3.Button
+ import androidx.compose.material3.ButtonDefaults
+ import androidx.compose.material3.ButtonGroup
+ import androidx.compose.material3.ContainedLoadingIndicator
++import androidx.compose.material3.DropdownMenu
++import androidx.compose.material3.DropdownMenuItem
+ import androidx.compose.material3.ExperimentalMaterial3Api
+ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+ import androidx.compose.material3.FilledIconToggleButton
+@@ -155,6 +161,8 @@ import coil.compose.SubcomposeAsyncImage
+ import coil.request.ImageRequest
+ import com.goldrift.instadm.R
+ import com.goldrift.instadm.data.MessageMedia
++import io.github.mikeyphw.instadmx.media.exportFormat
++import io.github.mikeyphw.instadmx.media.usableCacheFile
+ import com.goldrift.instadm.ui.components.segmentFrequentTick
+ import com.goldrift.instadm.ui.components.segmentTick
+ import com.goldrift.instadm.ui.components.thresholdActivated
+@@ -163,6 +171,7 @@ import com.goldrift.instadm.ui.theme.InstaDMTheme
+ import kotlinx.coroutines.Dispatchers
+ import kotlinx.coroutines.delay
+ import kotlinx.coroutines.flow.distinctUntilChanged
++import kotlinx.coroutines.flow.Flow
+ import kotlinx.coroutines.launch
+ import kotlinx.coroutines.withContext
+ import java.io.File
+@@ -190,6 +199,7 @@ fun MediaViewerOverlay(
+     onDismiss: () -> Unit,
+     modifier: Modifier = Modifier,
+     onPageChanged: (Int) -> Unit = {},
++    observeRestrictedParts: ((String) -> Flow<Set<Pair<String, Int>>>)? = null,
+ ) {
+     var shownRequest by remember { mutableStateOf<MediaViewerRequest?>(null) }
+     // Keep generation and open state saveable so configuration changes preserve the
+@@ -206,9 +216,31 @@ fun MediaViewerOverlay(
+         wasOpen = false
+     }
+ 
++    // Do not render a restored viewer until the persisted policy is known.
++    // When an observed restriction arrives, remove the viewer content before dismissing it.
++    val activeRequest = request ?: shownRequest
++    var policyAllowed by remember(activeRequest?.threadId, activeRequest?.items, openGeneration, observeRestrictedParts) {
++        mutableStateOf(observeRestrictedParts == null)
++    }
++    val latestDismiss by rememberUpdatedState(onDismiss)
++    LaunchedEffect(request?.threadId, request?.items, openGeneration, observeRestrictedParts) {
++        val active = request ?: return@LaunchedEffect
++        val observer = observeRestrictedParts ?: return@LaunchedEffect
++        try {
++            observer(active.threadId).collect { restricted ->
++                policyAllowed = active.items.none { it.media.isRestricted || (it.messageId to it.media.partIndex) in restricted }
++                if (!policyAllowed) latestDismiss()
++            }
++        } catch (cancelled: kotlinx.coroutines.CancellationException) {
++            throw cancelled
++        } catch (_: Exception) {
++            policyAllowed = false
++            latestDismiss()
++        }
++    }
+     val motion = MaterialTheme.motionScheme
+     AnimatedVisibility(
+-        visible = request != null,
++        visible = request != null && policyAllowed,
+         modifier = modifier.fillMaxSize(),
+         enter = fadeIn(motion.fastEffectsSpec()) +
+             scaleIn(initialScale = 0.94f, animationSpec = motion.defaultSpatialSpec()),
+@@ -217,6 +249,7 @@ fun MediaViewerOverlay(
+         label = "mediaViewerOverlay",
+     ) {
+         val active = shownRequest ?: return@AnimatedVisibility
++        if (!policyAllowed) return@AnimatedVisibility
+         key(openGeneration) {
+             InstaDMTheme(darkTheme = true, dynamicColor = dynamicColor) {
+                 MediaViewerContent(
+@@ -240,6 +273,10 @@ private fun MediaViewerContent(
+     onPageChanged: (Int) -> Unit,
+     onDismiss: () -> Unit,
+ ) {
++    if (request.items.isEmpty() || request.items.any { !isViewableChatMedia(it.media) }) {
++        LaunchedEffect(request) { onDismiss() }
++        return
++    }
+     val context = LocalContext.current
+     val view = LocalView.current
+     val density = LocalDensity.current
+@@ -269,8 +306,6 @@ private fun MediaViewerContent(
+         }
+     }
+ 
+-    if (request.items.isEmpty()) return
+-
+     val safeInitial = request.initialIndex.coerceIn(0, (request.items.size - 1).coerceAtLeast(0))
+     // Key the pager state on the window shape so an oversized gallery sliced during
+     // state restoration starts at the rebased initialIndex instead of the pre-slice index.
+@@ -288,7 +323,10 @@ private fun MediaViewerContent(
+     }
+     val currentItem = request.items.getOrElse(pagerState.currentPage) { request.items.first() }
+     val readyFiles = remember { mutableStateMapOf<String, File>() }
++    val loopOverrides = remember { mutableStateMapOf<String, Boolean>() }
++    val currentLoop = loopOverrides[currentItem.key] ?: (currentItem.media.isReel || currentItem.media.type == "gif")
+     val currentReadyFile = readyFiles[currentItem.key]
++    val exporter = rememberMediaExporter(loadMedia)
+ 
+     var chromeVisible by rememberSaveable { mutableStateOf(false) }
+     var activePageZoomed by remember { mutableStateOf(false) }
+@@ -484,6 +522,7 @@ private fun MediaViewerContent(
+                     threadId = request.threadId,
+                     messageId = item.messageId,
+                     media = item.media,
++                    loopVideo = loopOverrides[item.key] ?: (item.media.isReel || item.media.type == "gif"),
+                     isActivePage = isCurrentPage,
+                     chromeVisible = chromeVisible,
+                     chromeAlpha = combinedChromeAlpha,
+@@ -524,7 +563,34 @@ private fun MediaViewerContent(
+                 media = currentItem.media,
+                 readyFile = currentReadyFile,
+                 onClose = onDismiss,
+-                onShare = { file -> shareMediaFile(context, file, currentItem.media) },
++                onShare = {
++                    scope.launch {
++                        try {
++                            val file = requireNotNull(loadMedia)(request.threadId, currentItem.messageId, currentItem.media)
++                            shareMediaFile(context, file, currentItem.media)
++                        } catch (cancelled: kotlinx.coroutines.CancellationException) {
++                            throw cancelled
++                        } catch (_: Exception) {
++                            Toast.makeText(context, R.string.media_viewer_share_error, Toast.LENGTH_SHORT).show()
++                        }
++                    }
++                },
++                exportBusy = exporter.busy,
++                loopVideo = currentLoop,
++                onToggleLoop = { loopOverrides[currentItem.key] = !currentLoop },
++                onSave = { exporter.choose(listOf(MediaExportRequest(request.threadId, currentItem.messageId, currentItem.media))) },
++                onOpenFile = {
++                    scope.launch {
++                        try {
++                            val file = requireNotNull(loadMedia)(request.threadId, currentItem.messageId, currentItem.media)
++                            shareMediaFile(context, file, currentItem.media, open = true)
++                        } catch (cancelled: kotlinx.coroutines.CancellationException) {
++                            throw cancelled
++                        } catch (_: Exception) {
++                            Toast.makeText(context, R.string.media_viewer_share_error, Toast.LENGTH_SHORT).show()
++                        }
++                    }
++                },
+             )
+         }
+     }
+@@ -539,6 +605,11 @@ private fun ViewerTopBar(
+     readyFile: File?,
+     onClose: () -> Unit,
+     onShare: (File) -> Unit,
++    exportBusy: Boolean,
++    loopVideo: Boolean,
++    onToggleLoop: () -> Unit,
++    onSave: (File) -> Unit,
++    onOpenFile: (File) -> Unit,
+ ) {
+     val context = LocalContext.current
+     val uriHandler = LocalUriHandler.current
+@@ -662,7 +733,34 @@ private fun ViewerTopBar(
+                 }
+             }
+ 
+-            if (readyFile != null) {
++            if (readyFile != null && media.exportCategory != null) {
++                var expanded by remember(media) { mutableStateOf(false) }
++                Box {
++                    FilledTonalIconButton(
++                        onClick = { expanded = true },
++                        enabled = !exportBusy,
++                        shapes = topBarButtonShapes,
++                        modifier = Modifier.size(44.dp),
++                    ) {
++                        Icon(Icons.Rounded.MoreVert, contentDescription = stringResource(R.string.instadmx_media_actions))
++                    }
++                    DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
++                        DropdownMenuItem(text = { Text(stringResource(R.string.instadmx_export_save)) }, onClick = {
++                            expanded = false
++                            onSave(readyFile)
++                        })
++                        DropdownMenuItem(text = { Text(stringResource(R.string.instadmx_media_open_file)) }, onClick = {
++                            expanded = false
++                            onOpenFile(readyFile)
++                        })
++                        if (media.isVideo && media.type != "gif") {
++                            DropdownMenuItem(text = { Text(stringResource(if (loopVideo) R.string.instadmx_loop_off else R.string.instadmx_loop_on)) }, onClick = {
++                                expanded = false
++                                onToggleLoop()
++                            })
++                        }
++                    }
++                }
+                 FilledTonalIconButton(
+                     onClick = { onShare(readyFile) },
+                     shapes = topBarButtonShapes,
+@@ -688,6 +786,7 @@ private fun MediaViewerPage(
+     threadId: String,
+     messageId: String,
+     media: MessageMedia,
++    loopVideo: Boolean,
+     isActivePage: Boolean,
+     chromeVisible: Boolean,
+     chromeAlpha: Float,
+@@ -699,62 +798,27 @@ private fun MediaViewerPage(
+     onReadyFile: (File?) -> Unit,
+ ) {
+     var retryToken by remember(messageId, media.partIndex) { mutableIntStateOf(0) }
+-    var savedFilePath by rememberSaveable(messageId, media.partIndex) {
+-        mutableStateOf<String?>(null)
+-    }
+-    var savedFileIsImage by rememberSaveable(messageId, media.partIndex) {
+-        mutableStateOf(false)
+-    }
+-    var state by remember(messageId, media.partIndex) {
+-        mutableStateOf<ViewerLoadState>(
+-            savedFilePath?.let { ViewerLoadState.Ready(File(it), savedFileIsImage) }
+-                ?: ViewerLoadState.Loading,
+-        )
++    var state by remember(messageId, media.partIndex, media) {
++        mutableStateOf<ViewerLoadState>(ViewerLoadState.Loading)
+     }
+ 
+-    LaunchedEffect(messageId, media.partIndex, retryToken, isActivePage) {
+-        val cachedPath = savedFilePath
+-        if (retryToken == 0 && cachedPath != null) {
+-            val cachedFile = File(cachedPath)
+-            val cached = withContext(Dispatchers.IO) {
+-                if (cachedFile.isFile) isImageMediaFile(cachedFile) else null
+-            }
+-            if (cached != null) {
+-                savedFileIsImage = cached
+-                state = ViewerLoadState.Ready(cachedFile, cached)
+-                return@LaunchedEffect
+-            }
+-            savedFilePath = null
+-        }
+-        // Defer shared-media resolution (reels, posts, stories) until the page
+-        // is actually active so an off-screen expired story or large reel in
+-        // HorizontalPager's prefetch window never blocks the tapped item.
+-        if (media.isSharedMedia && !isActivePage) {
+-            return@LaunchedEffect
+-        }
++    LaunchedEffect(messageId, media.partIndex, media, retryToken, isActivePage) {
++        if (media.isSharedMedia && !isActivePage) return@LaunchedEffect
+         state = ViewerLoadState.Loading
+         onReadyFile(null)
+         val loader = loadMedia
+-        if (loader == null) {
++        if (loader == null || media.isRestricted) {
+             state = ViewerLoadState.Failed
+             return@LaunchedEffect
+         }
+-        state = runCatching {
++        state = try {
+             val file = loader(threadId, messageId, media)
+-            val isImage = withContext(Dispatchers.IO) { isImageMediaFile(file) }
+-            file to isImage
+-        }.fold(
+-            onSuccess = { (file, isImage) ->
+-                savedFilePath = file.absolutePath
+-                savedFileIsImage = isImage
+-                ViewerLoadState.Ready(file, isImage)
+-            },
+-            onFailure = {
+-                savedFilePath = null
+-                savedFileIsImage = false
+-                ViewerLoadState.Failed
+-            },
+-        )
++            ViewerLoadState.Ready(file, withContext(Dispatchers.IO) { isImageMediaFile(file) })
++        } catch (cancelled: kotlinx.coroutines.CancellationException) {
++            throw cancelled
++        } catch (_: Exception) {
++            ViewerLoadState.Failed
++        }
+     }
+ 
+     LaunchedEffect(state) {
+@@ -780,6 +844,7 @@ private fun MediaViewerPage(
+                     ExpressiveVideoPlayer(
+                         file = current.file,
+                         media = media,
++                        loopVideo = loopVideo,
+                         isActivePage = isActivePage,
+                         chromeVisible = chromeVisible,
+                         chromeAlpha = chromeAlpha,
+@@ -1055,6 +1120,7 @@ private fun ZoomableImagePage(
+ private fun ExpressiveVideoPlayer(
+     file: File,
+     media: MessageMedia,
++    loopVideo: Boolean,
+     isActivePage: Boolean,
+     chromeVisible: Boolean,
+     chromeAlpha: Float,
+@@ -1067,7 +1133,7 @@ private fun ExpressiveVideoPlayer(
+     val haptic = LocalHapticFeedback.current
+     val motion = MaterialTheme.motionScheme
+     val isGif = media.type == "gif"
+-    val loop = isGif || media.isReel
++    val loop = isGif || loopVideo
+ 
+     var preferSoftwareDecoder by rememberSaveable(file.absolutePath) { mutableStateOf(false) }
+     var resumePositionMs by rememberSaveable(file.absolutePath) { mutableLongStateOf(0L) }
+@@ -1094,6 +1160,10 @@ private fun ExpressiveVideoPlayer(
+         }
+     }
+ 
++    LaunchedEffect(exoPlayer, loop) {
++        exoPlayer.repeatMode = if (loop) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
++    }
++
+     var isBuffering by remember(exoPlayer) { mutableStateOf(true) }
+     var isEnded by remember(exoPlayer) { mutableStateOf(false) }
+     var playbackError by remember(exoPlayer) { mutableStateOf(false) }
+@@ -1882,31 +1952,32 @@ private sealed interface ViewerLoadState {
+     data object Failed : ViewerLoadState
+ }
+ 
+-private fun shareMediaFile(
++internal fun shareMediaFile(
+     context: Context,
+     file: File,
+     media: MessageMedia,
++    open: Boolean = false,
+ ) {
+     runCatching {
++        require(usableCacheFile(file)) { "Media file is unavailable" }
++        val category = requireNotNull(media.exportCategory)
++        val format = requireNotNull(exportFormat(file.name, category))
+         val uri = FileProvider.getUriForFile(
+             context,
+             "${context.packageName}.fileprovider",
+             file,
+         )
+-        val mime = when {
+-            file.extension.equals("gif", ignoreCase = true) -> "image/gif"
+-            media.isSticker || file.extension.equals("webp", ignoreCase = true) -> "image/webp"
+-            media.isVideo -> "video/mp4"
+-            else -> "image/*"
+-        }
+-        val intent = Intent(Intent.ACTION_SEND).apply {
+-            type = mime
++        val intent = if (open) Intent(Intent.ACTION_VIEW).apply {
++            setDataAndType(uri, format.mime)
++        } else Intent(Intent.ACTION_SEND).apply {
++            type = format.mime
+             putExtra(Intent.EXTRA_STREAM, uri)
+-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+         }
+-        context.startActivity(
+-            Intent.createChooser(intent, context.getString(R.string.media_viewer_share)),
+-        )
++        intent.clipData = ClipData.newRawUri("media", uri)
++        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
++        context.startActivity(Intent.createChooser(intent, context.getString(
++            if (open) R.string.instadmx_media_open_file else R.string.media_viewer_share,
++        )))
+     }.onFailure {
+         Toast.makeText(context, R.string.media_viewer_share_error, Toast.LENGTH_SHORT).show()
+     }
+diff --git a/app/src/main/java/com/goldrift/instadm/ui/chat/ProtocolMapper.kt b/app/src/main/java/com/goldrift/instadm/ui/chat/ProtocolMapper.kt
+index 55e4a52935a4eb81ad38c0b73c19708bb0d74a08..ab1e16db52f6881dc493d841e66ecdf58db2c82d 100644
+--- a/app/src/main/java/com/goldrift/instadm/ui/chat/ProtocolMapper.kt
++++ b/app/src/main/java/com/goldrift/instadm/ui/chat/ProtocolMapper.kt
+@@ -14,6 +14,7 @@ import com.goldrift.instadm.data.parseAdminUserIds
+ import com.goldrift.instadm.data.parseEditHistoryJson
+ import com.goldrift.instadm.data.parseMentionsJson
+ import com.goldrift.instadm.data.parseWaveform
++import io.github.mikeyphw.instadmx.media.restrictedNotice
+ import java.util.Locale
+ import java.util.TimeZone
+ 
+@@ -158,26 +159,28 @@ fun ChatMessage.toReplySnapshot(senderNameOverride: String = ""): ReplySnapshot
+     mediaCount = media.size,
+ )
+ 
+-private fun AttachmentEntity.toMessageMedia(): MessageMedia = MessageMedia(
+-    type = kind,
+-    url = url,
+-    previewUrl = previewUrl,
+-    width = width,
+-    height = height,
+-    durationMs = durationMs.toInt(),
+-    partIndex = partIndex,
+-    localPath = localPath,
+-    waveform = parseWaveform(waveform),
+-    attachmentFbid = remoteFbid,
+-    transcript = transcript.orEmpty(),
+-    viewOnce = viewOnce,
+-    viewMode = viewMode,
+-    targetId = targetId,
+-    shortcode = shortcode,
+-    targetUrl = targetUrl,
+-    title = title,
+-    subtitle = subtitle,
+-)
++internal fun AttachmentEntity.toMessageMedia(): MessageMedia = restrictedNotice().let { safe ->
++    MessageMedia(
++        type = safe.kind,
++        url = safe.url,
++        previewUrl = safe.previewUrl,
++        width = safe.width,
++        height = safe.height,
++        durationMs = safe.durationMs.toInt(),
++        partIndex = safe.partIndex,
++        localPath = safe.localPath,
++        waveform = parseWaveform(safe.waveform),
++        attachmentFbid = safe.remoteFbid,
++        transcript = safe.transcript.orEmpty(),
++        viewOnce = safe.viewOnce,
++        viewMode = safe.viewMode,
++        targetId = safe.targetId,
++        shortcode = safe.shortcode,
++        targetUrl = safe.targetUrl,
++        title = safe.title,
++        subtitle = safe.subtitle,
++    )
++}
+ 
+ internal const val UNKNOWN_CONVERSATION_TITLE = "(unknown)"
+ 
+diff --git a/app/src/main/java/com/goldrift/instadm/ui/chat/VoiceNote.kt b/app/src/main/java/com/goldrift/instadm/ui/chat/VoiceNote.kt
+index f9c71d36b51ea10686765ad69016d870b45de1c5..8cef65af5b9f5570e3ca8fe04959c8c75ca6908e 100644
+--- a/app/src/main/java/com/goldrift/instadm/ui/chat/VoiceNote.kt
++++ b/app/src/main/java/com/goldrift/instadm/ui/chat/VoiceNote.kt
+@@ -112,6 +112,8 @@ import coil.compose.AsyncImage
+ import com.goldrift.instadm.R
+ import com.goldrift.instadm.service.VoicePlaybackNotifier
+ import com.goldrift.instadm.data.MessageMedia
++import io.github.mikeyphw.instadmx.media.usableCacheFile
++import kotlinx.coroutines.CancellationException
+ import com.goldrift.instadm.ui.components.confirm
+ import com.goldrift.instadm.ui.components.longPress
+ import com.goldrift.instadm.ui.components.segmentFrequentTick
+@@ -606,9 +608,6 @@ fun VoiceNoteBubble(
+         }
+     }
+     val scope = rememberCoroutineScope()
+-    var file by remember(messageId, media.partIndex, media.localPath) {
+-        mutableStateOf<File?>(null)
+-    }
+     var loading by remember { mutableStateOf(false) }
+     var failed by remember(messageId, media.partIndex) { mutableStateOf(false) }
+ 
+@@ -635,33 +634,28 @@ fun VoiceNoteBubble(
+             player.pause()
+             return
+         }
+-        val cached = file
+-        if (cached != null) {
+-            haptic.toggle(true)
+-            player.play(nowPlaying, cached, media.durationMs)
+-            return
+-        }
+-        if (loading) return
++        if (loading || media.isRestricted) return
+         haptic.toggle(true)
+         failed = false
++        loading = true
+         scope.launch {
+-            val local = withContext(Dispatchers.IO) { localVoiceFile(media) }
+-            if (local != null) {
+-                file = local
+-                player.play(nowPlaying, local, media.durationMs)
+-                return@launch
+-            }
+-            val loader = loadMedia ?: return@launch
+-            loading = true
+-            val downloaded = runCatching {
+-                loader(threadId, messageId, media)
+-            }.getOrNull()
+-            loading = false
+-            if (downloaded != null) {
+-                file = downloaded
+-                player.play(nowPlaying, downloaded, media.durationMs)
+-            } else {
++            try {
++                val downloaded = if (messageId.startsWith("local:")) {
++                    withContext(Dispatchers.IO) { localVoiceFile(media) }
++                } else {
++                    loadMedia?.invoke(threadId, messageId, media)
++                }
++                if (downloaded != null) {
++                    player.play(nowPlaying, downloaded, media.durationMs)
++                } else {
++                    failed = true
++                }
++            } catch (cancelled: CancellationException) {
++                throw cancelled
++            } catch (_: Exception) {
+                 failed = true
++            } finally {
++                loading = false
+             }
+         }
+     }
+@@ -876,8 +870,15 @@ private fun VoiceTranscription(
+         failed = false
+         loading = true
+         scope.launch {
+-            val text = runCatching { transcribe() }.getOrNull()
+-            loading = false
++            val text = try {
++                transcribe()
++            } catch (cancelled: CancellationException) {
++                throw cancelled
++            } catch (_: Exception) {
++                null
++            } finally {
++                loading = false
++            }
+             if (text.isNullOrBlank()) {
+                 failed = true
+             } else {
+@@ -889,7 +890,7 @@ private fun VoiceTranscription(
+     fun requestTranscription() {
+         if (transcript != null || loading) return
+         haptic.segmentTick()
+-        if (!failed && !consentGiven) {
++        if (!consentGiven) {
+             showConsent = true
+         } else {
+             fetch()
+@@ -1131,33 +1132,29 @@ fun MusicCard(
+             player.pause()
+             return
+         }
+-        val cached = file
+-        if (cached != null) {
+-            haptic.toggle(true)
+-            player.play(nowPlaying, cached, MUSIC_PREVIEW_MS)
+-            return
+-        }
+-        if (loading) return
++        if (loading || media.isRestricted) return
+         haptic.toggle(true)
+         failed = false
++        loading = true
+         scope.launch {
+-            val local = withContext(Dispatchers.IO) { localVoiceFile(media) }
+-            if (local != null) {
+-                file = local
+-                player.play(nowPlaying, local, MUSIC_PREVIEW_MS)
+-                return@launch
+-            }
+-            val loader = loadMedia ?: return@launch
+-            loading = true
+-            val downloaded = runCatching {
+-                loader(threadId, messageId, media)
+-            }.getOrNull()
+-            loading = false
+-            if (downloaded != null) {
+-                file = downloaded
+-                player.play(nowPlaying, downloaded, MUSIC_PREVIEW_MS)
+-            } else {
++            try {
++                val downloaded = if (messageId.startsWith("local:")) {
++                    withContext(Dispatchers.IO) { localVoiceFile(media) }
++                } else {
++                    loadMedia?.invoke(threadId, messageId, media)
++                }
++                if (downloaded != null) {
++                    file = downloaded
++                    player.play(nowPlaying, downloaded, MUSIC_PREVIEW_MS)
++                } else {
++                    failed = true
++                }
++            } catch (cancelled: CancellationException) {
++                throw cancelled
++            } catch (_: Exception) {
+                 failed = true
++            } finally {
++                loading = false
+             }
+         }
+     }
+@@ -1468,14 +1465,15 @@ fun RecordingWaveform(
+ 
+ /** Playable local file for an outgoing or already-downloaded note. */
+ internal fun localVoiceFile(media: MessageMedia): File? {
++    if (media.isRestricted) return null
+     if (media.localPath.isNotBlank()) {
+         val file = File(media.localPath)
+-        if (file.isFile) return file
++        if (usableCacheFile(file) && !file.name.endsWith(".download")) return file
+     }
+     val url = media.url
+     if (url.startsWith("file:")) {
+         val path = runCatching { url.toUri().path }.getOrNull() ?: return null
+-        return File(path).takeIf { it.isFile }
++        return File(path).takeIf { usableCacheFile(it) && !it.name.endsWith(".download") }
+     }
+     return null
+ }
+diff --git a/app/src/test/java/com/goldrift/instadm/AttachmentShapeTest.kt b/app/src/test/java/com/goldrift/instadm/AttachmentShapeTest.kt
+index eab2e11e75ed10415e351314ccf412a95033757f..3107140957596008e9aa6472e6043d24b229dcf0 100644
+--- a/app/src/test/java/com/goldrift/instadm/AttachmentShapeTest.kt
++++ b/app/src/test/java/com/goldrift/instadm/AttachmentShapeTest.kt
+@@ -94,6 +94,15 @@ class AttachmentShapeTest {
+         )
+     }
+ 
++    @Test
++    fun customizedRadiusAppliesToNestedCardsAndQuotes() {
++        assertEquals(RoundedCornerShape(0.dp), nestedCardShape(false, ClusterPosition.Middle, true, true, radius = 0))
++        assertEquals(RoundedCornerShape(28.dp, 28.dp, 2.dp, 28.dp),
++            nestedCardShape(true, ClusterPosition.First, true, true, radius = 32))
++        assertEquals(RoundedCornerShape(2.dp, 28.dp, 28.dp, 28.dp),
++            quoteCardShape(false, ClusterPosition.Last, inset = 4.dp, radius = 32))
++    }
++
+     @Test
+     fun voiceNotesTakeTheTightAttachmentInset() {
+         val voice = MessageMedia(type = "audio", url = "https://example.com/a.m4a")
+diff --git a/app/src/test/java/com/goldrift/instadm/MediaCacheTest.kt b/app/src/test/java/com/goldrift/instadm/MediaCacheTest.kt
+index e6598c4e4e361aeb65308400376a93cdec0d5044..7533e210c2533ad228765b7a410c8d67a8e8faaa 100644
+--- a/app/src/test/java/com/goldrift/instadm/MediaCacheTest.kt
++++ b/app/src/test/java/com/goldrift/instadm/MediaCacheTest.kt
+@@ -1,6 +1,6 @@
+ package com.goldrift.instadm
+ 
+-import com.goldrift.instadm.data.pruneMediaCache
++import io.github.mikeyphw.instadmx.media.pruneMediaCache
+ import org.junit.Assert.assertFalse
+ import org.junit.Assert.assertTrue
+ import org.junit.Rule
+@@ -50,6 +50,18 @@ class MediaCacheTest {
+         assertTrue(second.exists())
+     }
+ 
++    @Test
++    fun activeDownloadsAreNotPruned() {
++        val dir = temp.newFolder("active")
++        val pending = mediaFile(dir, "active.download", 300, 500)
++        val old = mediaFile(dir, "old.jpg", 100, 1000)
++        val keep = mediaFile(dir, "new.jpg", 100, 2000)
++        pruneMediaCache(dir, maxBytes = 100, keep = keep)
++        assertTrue(pending.exists())
++        assertFalse(old.exists())
++        assertTrue(keep.exists())
++    }
++
+     private fun mediaFile(directory: File, name: String, size: Int, modifiedAt: Long): File =
+         File(directory, name).apply {
+             writeBytes(ByteArray(size))
+diff --git a/app/src/test/java/com/goldrift/instadm/ProtocolRepositoryConcurrencyTest.kt b/app/src/test/java/com/goldrift/instadm/ProtocolRepositoryConcurrencyTest.kt
+index f2a14e57a81f70b13bf66f09317656d1ff1d5d6b..8700464fc4016d3381d7a4a4e6995026509180fd 100644
+--- a/app/src/test/java/com/goldrift/instadm/ProtocolRepositoryConcurrencyTest.kt
++++ b/app/src/test/java/com/goldrift/instadm/ProtocolRepositoryConcurrencyTest.kt
+@@ -25,7 +25,7 @@ class ProtocolRepositoryConcurrencyTest {
+     @Test
+     fun cachedMediaReturnsWithoutCreatingClientOrBlockingOnRpc() = runBlocking(Dispatchers.Default) {
+         val cacheDir = tempFolder.newFolder("media")
+-        val cached = File(cacheDir, "t1_m1_0.jpg").apply { writeText("cached-image") }
++        val cached = File(cacheDir, "media_80ba238595e98ee24e5888e0e8d066916b3e8abbbadcfa3f534d2fba6899d4cb.jpg").apply { writeText("cached-image") }
+         val session = FakeSessionBacking(cacheDir, cookies = """{"sessionid":"s"}""")
+         val created = AtomicInteger(0)
+         val repo = ProtocolRepository(session) {
+@@ -90,7 +90,7 @@ class ProtocolRepositoryConcurrencyTest {
+                     )
+                     assertTrue("downloads timed out", releaseDownloads.await(5, TimeUnit.SECONDS))
+                     File(destPath).writeText("payload")
+-                    JSONObject("""{"mime_type":"audio/mp4"}""")
++                    JSONObject("""{"mime_type":"audio/mp4","size_bytes":7}""")
+                 },
+                 onSendText = {
+                     JSONObject("""{"message_id":"mid.fast"}""")
+@@ -113,8 +113,8 @@ class ProtocolRepositoryConcurrencyTest {
+         assertEquals("mid.fast", textResult.getString("message_id"))
+ 
+         releaseDownloads.countDown()
+-        assertEquals("t1_m1_0.m4a", dl1.await().name)
+-        assertEquals("t1_m2_0.m4a", dl2.await().name)
++        assertEquals("media_80ba238595e98ee24e5888e0e8d066916b3e8abbbadcfa3f534d2fba6899d4cb.m4a", dl1.await().name)
++        assertEquals("media_47407ad2b81f4fab27797c59272512a656c52cc86b525f01069d06054920a4cd.m4a", dl2.await().name)
+     }
+ 
+     @Test
+@@ -131,7 +131,7 @@ class ProtocolRepositoryConcurrencyTest {
+                     started.countDown()
+                     assertTrue(release.await(5, TimeUnit.SECONDS))
+                     File(destPath).writeText("same-voice")
+-                    JSONObject("""{"mime_type":"audio/mp4"}""")
++                    JSONObject("""{"mime_type":"audio/mp4","size_bytes":10}""")
+                 },
+             )
+         }
+diff --git a/app/src/test/java/com/goldrift/instadm/ViewOnceNoticeTextTest.kt b/app/src/test/java/com/goldrift/instadm/ViewOnceNoticeTextTest.kt
+index 5e0ee1679c5341af3bcb07e30807d1a00ef75c3c..9f81497c573c0da51b8a7ccd080fe785bfd55621 100644
+--- a/app/src/test/java/com/goldrift/instadm/ViewOnceNoticeTextTest.kt
++++ b/app/src/test/java/com/goldrift/instadm/ViewOnceNoticeTextTest.kt
+@@ -20,7 +20,7 @@ class ViewOnceNoticeTextTest {
+             viewOnceNoticeText(media("image", "viewed")),
+         )
+         assertEquals(
+-            R.string.chat_view_once_photo,
++            R.string.idmx_limited_unknown,
+             viewOnceNoticeText(media("image", "")),
+         )
+     }
+diff --git a/go-core/README.md b/go-core/README.md
+index 4ee51fc0a98092f7bd4171794d7fc2a1e6154706..101ac52e39173567e914dbd36ea0d38348b4443d 100644
+--- a/go-core/README.md
++++ b/go-core/README.md
+@@ -300,9 +300,10 @@ without drawing a bubble. The message's top-level `content_type` is preserved in
+ output; unknown admin subtypes stay `kind=admin`, so clients should treat every admin
+ kind as an activity notice and must not parse the text for the activity type.
+ View-once and replayable ("raven") attachments instead carry
+-`view_once: true` plus `view_mode` (`viewed` or `replayed`) and omit every CDN URL, because
+-the allowed views belong to the official app; the item is still present when Instagram has
+-not sent an attachment yet, so clients can show a notice. Replies carry
++`view_once: true` plus `view_mode` (`viewed`, `replayed`, or `unknown`) and omit every CDN URL.
++The mode describes the sender policy, not actual remaining views or media availability.
++Only an explicit keep-in-chat mode is normalized as ordinary media. Unknown modes and
++missing restricted attachments stay as metadata-only notices; allowed views belong to the official app. Replies carry
+ `replied_to_message_id` plus a `replied_to_message` snapshot (ID, sender, kind, text, and
+ media count) so a client can render the quote without loading the original.
+ CDN URLs are sensitive and expire; do not put them in shared fixtures.
+diff --git a/go-core/igcore/media.go b/go-core/igcore/media.go
+index 97f95d0106a453e7938117111674ae062a1b9ae5..ced0b4a5b031cc9dd951afd6e335e50bc49cc761 100644
+--- a/go-core/igcore/media.go
++++ b/go-core/igcore/media.go
+@@ -597,6 +597,9 @@ func (c *Client) downloadMediaPart(ctx context.Context, threadID, messageID stri
+ // item. Shared reels, posts, and stories carry no playable CDN URL in the DM
+ // payload, so they are resolved on demand through FetchMedia or FetchReel.
+ func (c *Client) mediaDownloadTarget(ctx context.Context, media MediaView) (rawURL, downloadType string, maxBytes int64, err error) {
++	if media.ViewOnce || media.ViewMode != "" {
++		return "", "", 0, errors.New("view-once media can only be viewed in the Instagram app")
++	}
+ 	switch media.Type {
+ 	case "reel", "post", "story":
+ 		resolved, resolveErr := c.resolveSharedMedia(ctx, media.TargetID, media.Shortcode, media.TargetURL)
+@@ -622,7 +625,7 @@ func selectMediaPart(message *MessageView, partIndex int) (MediaView, error) {
+ 		return MediaView{}, fmt.Errorf("media part %d is out of range; message has %d part(s)", partIndex, len(message.Media))
+ 	}
+ 	media := message.Media[partIndex]
+-	if media.ViewOnce {
++	if media.ViewOnce || media.ViewMode != "" {
+ 		return MediaView{}, errors.New("view-once media can only be viewed in the Instagram app")
+ 	}
+ 	return media, nil
+diff --git a/go-core/igcore/media_test.go b/go-core/igcore/media_test.go
+index c838b64f89f3f28e68e0708edd6684b4a73a06be..c79ef955da950c9523dc68bcb3c561c91a766d70 100644
+--- a/go-core/igcore/media_test.go
++++ b/go-core/igcore/media_test.go
+@@ -247,6 +247,19 @@ func TestSelectMediaPartRefusesViewOnce(t *testing.T) {
+ 	}
+ }
+ 
++func TestUnknownOrContradictoryLimitedMediaCannotDownload(t *testing.T) {
++	client := &Client{}
++	for _, mode := range []string{"viewed", "replayed", "unknown", "future"} {
++		media := MediaView{Type: "image", URL: "https://cdn.example/full.jpg", ViewMode: mode}
++		if _, err := selectMediaPart(&MessageView{Media: []MediaView{media}}, 0); err == nil {
++			t.Fatalf("selected limited media with mode %q", mode)
++		}
++		if _, _, _, err := client.mediaDownloadTarget(context.Background(), media); err == nil {
++			t.Fatalf("resolved limited media with mode %q", mode)
++		}
++	}
++}
++
+ func TestSelectMediaPartAllowsReelWithoutURL(t *testing.T) {
+ 	message := &MessageView{Media: []MediaView{{
+ 		Type:      "reel",
+diff --git a/go-core/igcore/view.go b/go-core/igcore/view.go
+index 395548c4a481922a74f62c1eaf8cd3442d2747a0..6ce6e6d49b56533104f542ecab1d247c04f7286b 100644
+--- a/go-core/igcore/view.go
++++ b/go-core/igcore/view.go
+@@ -445,7 +445,8 @@ type MediaView struct {
+ 	// must show a notice instead of rendering or downloading the attachment.
+ 	ViewOnce bool `json:"view_once,omitempty"`
+ 	// ViewMode is the raven replay policy: "viewed" for a single view or
+-	// "replayed" when Instagram allows one replay. Empty for permanent media.
++	// "replayed" when Instagram allows one replay, or "unknown" for an
++	// unrecognized Raven policy. Empty for permanent media.
+ 	ViewMode string `json:"view_mode,omitempty"`
+ }
+ 
+@@ -1453,14 +1454,17 @@ func applyXMAPreview(view *MediaView, xma *slidetypes.XMAContent) {
+ // it is treated like a normal attachment.
+ func appendRavenMedia(media []MediaView, attachment *slidetypes.Attachment, mode slidetypes.RavenViewMode, kind string) []MediaView {
+ 	viewType := mode.ViewType()
+-	if viewType == "" {
++	if mode == slidetypes.RavenViewModeKeepInChat {
+ 		if view, ok := attachmentView(attachment, kind); ok {
+ 			media = append(media, view)
+ 		}
+ 		return media
+ 	}
+-	// Keep the item even when the attachment is missing so clients can show
+-	// the notice instead of an empty bubble.
++	// Unknown policy is not proof of permission to retain the attachment.
++	if viewType == "" {
++		viewType = "unknown"
++	}
++	// Keep the item even when the attachment is missing.
+ 	return append(media, MediaView{Type: kind, ViewOnce: true, ViewMode: viewType})
+ }
+ 
+diff --git a/go-core/igcore/view_test.go b/go-core/igcore/view_test.go
+index 23d6fdc92d52291a0de66d5c2bd7b1b95c09a2e1..34ae0f23c7c11b1fd9ce9855224af23786c7d961 100644
+--- a/go-core/igcore/view_test.go
++++ b/go-core/igcore/view_test.go
+@@ -421,6 +421,19 @@ func TestNewMessageViewViewOnceMedia(t *testing.T) {
+ 		}
+ 	})
+ 
++	t.Run("unknown policy is restricted even with a CDN URL", func(t *testing.T) {
++		for _, mode := range []slidetypes.RavenViewMode{-1, 3, 99} {
++			view := newMessageView(ravenImage(mode, attachment), 111, nil)
++			if len(view.Media) != 1 || (!view.Media[0].ViewOnce || view.Media[0].ViewMode != "unknown") {
++				t.Fatalf("mode %v: want restricted placeholder", mode)
++			}
++			m := view.Media[0]
++			if m.URL != "" || m.FallbackURL != "" || m.PreviewURL != "" || m.PreviewFallbackURL != "" || m.AttachmentFBID != "" {
++				t.Fatalf("unknown policy exposed attachment metadata: %+v", m)
++			}
++		}
++	})
++
+ 	t.Run("keeps keep-in-chat media", func(t *testing.T) {
+ 		view := newMessageView(ravenImage(slidetypes.RavenViewModeKeepInChat, attachment), 111, nil)
+ 		if len(view.Media) != 1 {

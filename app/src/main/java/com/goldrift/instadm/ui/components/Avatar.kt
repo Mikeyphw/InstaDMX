@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
@@ -16,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -23,6 +25,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import com.goldrift.instadm.R
 import com.goldrift.instadm.ui.chat.Contact
 import com.goldrift.instadm.ui.chat.ConversationParticipant
 
@@ -59,6 +62,7 @@ fun Avatar(
     imageUrl: String? = null,
     contentDescription: String? = null,
     colorSeed: String = initials,
+    online: Boolean = false,
 ) {
     Box(
         modifier = modifier
@@ -69,20 +73,49 @@ fun Avatar(
                     Modifier
                 },
             )
-            .size(size)
-            .clip(CircleShape)
-            .background(avatarColor(colorSeed), CircleShape),
+            .size(size),
         contentAlignment = Alignment.Center,
     ) {
-        AvatarInitials(initials = initials, size = size)
-        if (!imageUrl.isNullOrBlank()) {
-            AsyncImage(
-                model = imageUrl,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.matchParentSize(),
-            )
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .clip(CircleShape)
+                .background(avatarColor(colorSeed), CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            AvatarInitials(initials = initials, size = size)
+            if (!imageUrl.isNullOrBlank()) {
+                AsyncImage(
+                    model = imageUrl,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.matchParentSize(),
+                )
+            }
         }
+        if (online) OnlineDot(size, Modifier.align(Alignment.BottomEnd))
+    }
+}
+
+/** Green active-now dot overlapping the avatar's bottom-end edge. */
+@Composable
+private fun OnlineDot(size: Dp, modifier: Modifier = Modifier) {
+    val dotSize = (size * 0.34f).coerceAtLeast(10.dp)
+    val activeNow = stringResource(R.string.chat_active_now)
+    Box(
+        modifier = modifier
+            .size(dotSize)
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.surface)
+            .semantics { contentDescription = activeNow },
+    ) {
+        Box(
+            Modifier
+                .matchParentSize()
+                .padding(dotSize * 0.14f)
+                .clip(CircleShape)
+                .background(Color(0xFF31A24C)),
+        )
     }
 }
 
@@ -99,6 +132,7 @@ fun ConversationAvatar(
     size: Dp,
     modifier: Modifier = Modifier,
     contentDescription: String? = null,
+    online: Boolean = false,
 ) {
     val seed = contact.id.ifBlank { contact.name }
     val memberPhotos = if (isGroup && contact.avatarUrl.isBlank()) {
@@ -124,6 +158,7 @@ fun ConversationAvatar(
             imageUrl = contact.avatarUrl.ifBlank { memberPhotos.firstOrNull() },
             contentDescription = contentDescription,
             colorSeed = seed,
+            online = online,
         )
     }
 }

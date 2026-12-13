@@ -34,11 +34,18 @@ func textMessage(id string, sender int64, body string) *slidetypes.Message {
 	}
 }
 
-func TestHandleEventIgnoresReconnectionState(t *testing.T) {
+func TestHandleEventReconnectionStateEmitsTokenFreeSignal(t *testing.T) {
 	client, events := newEventCapture()
 	client.handleEvent(&slidetypes.ReconnectionStateUpdate{State: []byte(`{"tokens":"secret"}`)})
-	if len(*events) != 0 {
-		t.Errorf("emitted %d events, want 0", len(*events))
+	if len(*events) != 1 || (*events)[0].Type != "sync.state" {
+		t.Fatalf("events = %+v, want single sync.state signal", *events)
+	}
+	encoded, err := json.Marshal((*events)[0])
+	if err != nil {
+		t.Fatalf("marshal event: %v", err)
+	}
+	if strings.Contains(string(encoded), "secret") {
+		t.Errorf("sync.state event leaked reconnection token: %s", encoded)
 	}
 }
 
@@ -359,6 +366,148 @@ func TestHandleDeltaThreadNameAndImage(t *testing.T) {
 	}
 	if strings.Contains(string(raw), `"thread_image_url":""`) {
 		t.Errorf("empty image URL serialized: %s", raw)
+	}
+}
+
+func TestHandleDeltaMuteThread(t *testing.T) {
+	client, events := newEventCapture()
+	client.handleEvent(&slidetypes.Delta{
+		TypeName:   "SlideUQPPChangeMuteSettings",
+		ThreadIGID: "thread-1",
+		UQSeqID:    201,
+		Data:       &slidetypes.MuteThreadEvent{IsMutedNow: true},
+	})
+	client.handleEvent(&slidetypes.Delta{
+		TypeName:   "SlideUQPPChangeMuteSettings",
+		ThreadIGID: "thread-1",
+		UQSeqID:    202,
+		Data:       &slidetypes.MuteThreadEvent{IsMutedNow: false},
+	})
+
+	if len(*events) != 2 {
+		t.Fatalf("emitted %d events, want 2", len(*events))
+	}
+
+	muted := (*events)[0]
+	if muted.Type != "thread.mute" || muted.ThreadID != "thread-1" || muted.SeqID != 201 {
+		t.Errorf("muted event = %+v", muted)
+	}
+	if muted.IsMuted == nil || !*muted.IsMuted {
+		t.Errorf("muted.IsMuted = %v, want true", muted.IsMuted)
+	}
+	mutedJSON, err := json.Marshal(muted)
+	if err != nil {
+		t.Fatalf("marshal muted event: %v", err)
+	}
+	if !strings.Contains(string(mutedJSON), `"is_muted":true`) {
+		t.Errorf("muted event JSON = %s", mutedJSON)
+	}
+
+	unmuted := (*events)[1]
+	if unmuted.Type != "thread.mute" || unmuted.ThreadID != "thread-1" || unmuted.SeqID != 202 {
+		t.Errorf("unmuted event = %+v", unmuted)
+	}
+	if unmuted.IsMuted == nil || *unmuted.IsMuted {
+		t.Errorf("unmuted.IsMuted = %v, want false", unmuted.IsMuted)
+	}
+	unmutedJSON, err := json.Marshal(unmuted)
+	if err != nil {
+		t.Fatalf("marshal unmuted event: %v", err)
+	}
+	if !strings.Contains(string(unmutedJSON), `"is_muted":false`) {
+		t.Errorf("unmuted event JSON = %s", unmutedJSON)
+	}
+}
+
+func TestHandleDeltaPinThread(t *testing.T) {
+	client, events := newEventCapture()
+	client.handleEvent(&slidetypes.Delta{
+		TypeName:   "SlideUQPPPinnedThread",
+		ThreadIGID: "thread-1",
+		UQSeqID:    301,
+		Data:       &slidetypes.PinThreadEvent{IsPinned: true},
+	})
+	client.handleEvent(&slidetypes.Delta{
+		TypeName:   "SlideUQPPPinnedThread",
+		ThreadIGID: "thread-1",
+		UQSeqID:    302,
+		Data:       &slidetypes.PinThreadEvent{IsPinned: false},
+	})
+
+	if len(*events) != 2 {
+		t.Fatalf("emitted %d events, want 2", len(*events))
+	}
+
+	pinned := (*events)[0]
+	if pinned.Type != "thread.pin" || pinned.ThreadID != "thread-1" || pinned.SeqID != 301 {
+		t.Errorf("pinned event = %+v", pinned)
+	}
+	if pinned.IsPinned == nil || !*pinned.IsPinned {
+		t.Errorf("pinned.IsPinned = %v, want true", pinned.IsPinned)
+	}
+	pinnedJSON, err := json.Marshal(pinned)
+	if err != nil {
+		t.Fatalf("marshal pinned event: %v", err)
+	}
+	if !strings.Contains(string(pinnedJSON), `"is_pinned":true`) {
+		t.Errorf("pinned event JSON = %s", pinnedJSON)
+	}
+
+	unpinned := (*events)[1]
+	if unpinned.Type != "thread.pin" || unpinned.ThreadID != "thread-1" || unpinned.SeqID != 302 {
+		t.Errorf("unpinned event = %+v", unpinned)
+	}
+	if unpinned.IsPinned == nil || *unpinned.IsPinned {
+		t.Errorf("unpinned.IsPinned = %v, want false", unpinned.IsPinned)
+	}
+	unpinnedJSON, err := json.Marshal(unpinned)
+	if err != nil {
+		t.Fatalf("marshal unpinned event: %v", err)
+	}
+	if !strings.Contains(string(unpinnedJSON), `"is_pinned":false`) {
+		t.Errorf("unpinned event JSON = %s", unpinnedJSON)
+	}
+}
+
+func TestHandleDeltaDeleteThread(t *testing.T) {
+	client, events := newEventCapture()
+	client.handleEvent(&slidetypes.Delta{
+		TypeName:   "SlideUQPPDeleteThread",
+		ThreadIGID: "thread-1",
+		UQSeqID:    401,
+		Data:       &slidetypes.DeleteThreadEvent{},
+	})
+
+	if len(*events) != 1 {
+		t.Fatalf("emitted %d events, want 1", len(*events))
+	}
+
+	deleted := (*events)[0]
+	if deleted.Type != "thread.delete" || deleted.ThreadID != "thread-1" || deleted.SeqID != 401 || deleted.RawType != "SlideUQPPDeleteThread" {
+		t.Errorf("deleted event = %+v", deleted)
+	}
+}
+
+func TestHandleDeltaUpdateThreadFolder(t *testing.T) {
+	client, events := newEventCapture()
+	client.handleEvent(&slidetypes.Delta{
+		TypeName:   "SlideUQPPUpdateThreadFolder",
+		ThreadIGID: "thread-2",
+		UQSeqID:    402,
+		Data: &slidetypes.UpdateThreadFolderEvent{
+			Folder:        "INBOX",
+			IGInboxFolder: "PRIMARY",
+		},
+	})
+
+	if len(*events) != 1 {
+		t.Fatalf("emitted %d events, want 1", len(*events))
+	}
+
+	moved := (*events)[0]
+	if moved.Type != "thread.folder" || moved.ThreadID != "thread-2" || moved.SeqID != 402 ||
+		moved.RawType != "SlideUQPPUpdateThreadFolder" || moved.Folder != "INBOX" || moved.IGInboxFolder != "PRIMARY" {
+		t.Errorf("folder event = %+v", moved)
 	}
 }
 

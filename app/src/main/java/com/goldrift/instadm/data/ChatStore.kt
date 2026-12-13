@@ -120,6 +120,11 @@ class ChatStore(
 
     fun observeInbox(): Flow<List<ThreadWithParticipants>> = threadDao.observeInbox()
 
+    fun observeFolder(folder: String): Flow<List<ThreadWithParticipants>> =
+        threadDao.observeFolder(folder)
+
+    fun observeFolderCount(folder: String): Flow<Int> = threadDao.observeFolderCount(folder)
+
     /** Unread incoming messages per thread, used by the inbox badges. */
     fun observeUnreadCounts(): Flow<List<ThreadUnreadCount>> = threadDao.observeUnreadCounts()
 
@@ -226,6 +231,24 @@ class ChatStore(
 
     /** Applies `PolarisDirectInboxQuery` output: thread metadata and previews. */
     suspend fun ingestMailbox(json: JSONObject) {
+        ingestFolderInternal(json, defaultSystemFolder = "", markInboxSynced = true)
+    }
+
+    /** Applies `IGDThreadListOffMsysPaginationQuery` output for a specific folder (`PENDING`, `SPAM`, or `INBOX`). */
+    suspend fun ingestFolder(json: JSONObject, folder: String) {
+        val normalized = folder.trim().uppercase()
+        ingestFolderInternal(
+            json = json,
+            defaultSystemFolder = normalized,
+            markInboxSynced = normalized == "INBOX",
+        )
+    }
+
+    private suspend fun ingestFolderInternal(
+        json: JSONObject,
+        defaultSystemFolder: String,
+        markInboxSynced: Boolean,
+    ) {
         val parsed = withContext(Dispatchers.Default) { parseMailboxPayload(json) } ?: return
         val now = clock()
 
@@ -233,7 +256,14 @@ class ChatStore(
             val ids = parsed.threads.map { it.id }
             val existing = chunkedQuery(ids) { threadDao.threads(it) }.associateBy { it.id }
 
-            val rows = parsed.threads.map { it.toEntity(existing[it.id], now) }
+            val rows = parsed.threads.map { parsedThread ->
+                val resolved = if (parsedThread.systemFolder.isBlank() && defaultSystemFolder.isNotBlank()) {
+                    parsedThread.copy(systemFolder = defaultSystemFolder)
+                } else {
+                    parsedThread
+                }
+                resolved.toEntity(existing[resolved.id], now)
+            }
             if (rows.isNotEmpty()) threadDao.upsertAll(rows)
 
             // Participants reference the thread row, so replace them afterwards.
@@ -246,8 +276,12 @@ class ChatStore(
 
             parsed.viewerFbid?.let { cachedViewerFbid = it.takeIf { id -> id > 0 } }
             parsed.viewerIgId?.takeIf { it.isNotBlank() }?.let { cachedViewerIgId = it }
-            val metaEntries = parsed.viewerMeta + AppMetaEntity(META_INBOX_SYNCED_AT, now.toString())
-            metaDao.putAll(metaEntries)
+            val metaEntries = if (markInboxSynced) {
+                parsed.viewerMeta + AppMetaEntity(META_INBOX_SYNCED_AT, now.toString())
+            } else {
+                parsed.viewerMeta
+            }
+            if (metaEntries.isNotEmpty()) metaDao.putAll(metaEntries)
         }
     }
 
@@ -431,9 +465,22 @@ class ChatStore(
         val now = clock()
         db.withTransaction {
             if (threadDao.thread(threadId) == null) return@withTransaction
+            val existing = threadDao.participants(threadId).associateBy { it.igUserId }
             val normalized = participants.mapNotNull { participant ->
                 val igId = participant.igUserId.trim()
-                if (igId.isEmpty()) null else participant.copy(threadId = threadId, igUserId = igId)
+                if (igId.isEmpty()) {
+                    null
+                } else {
+                    // Realtime membership deltas carry no nickname, so keep the
+                    // one a thread fetch already stored for this member.
+                    participant.copy(
+                        threadId = threadId,
+                        igUserId = igId,
+                        nickname = participant.nickname.ifBlank {
+                            existing[igId]?.nickname.orEmpty()
+                        },
+                    )
+                }
             }
             if (normalized.isNotEmpty()) {
                 threadDao.upsertParticipants(normalized)
@@ -524,6 +571,37 @@ class ChatStore(
         }
     }
 
+    /** Updates a thread's mute flag from a local toggle or a realtime `thread.mute` delta. */
+    suspend fun updateMuted(threadId: String, isMuted: Boolean) {
+        if (threadId.isBlank()) return
+        val now = clock()
+        db.withTransaction {
+            if (threadDao.thread(threadId) == null) return@withTransaction
+            threadDao.updateMuted(threadId, isMuted, now)
+        }
+    }
+
+    /** Updates a thread's pin flag from a local toggle or a realtime `thread.pin` delta. */
+    suspend fun updatePinned(threadId: String, isPinned: Boolean) {
+        if (threadId.isBlank()) return
+        val now = clock()
+        db.withTransaction {
+            if (threadDao.thread(threadId) == null) return@withTransaction
+            threadDao.updatePinned(threadId, isPinned, now)
+        }
+    }
+
+    /** Moves a thread between system folders (`INBOX`, `PENDING`, `SPAM`). */
+    suspend fun updateFolder(threadId: String, systemFolder: String, folder: String = "") {
+        val normalized = systemFolder.trim().uppercase()
+        if (threadId.isBlank() || normalized.isBlank()) return
+        val now = clock()
+        db.withTransaction {
+            if (threadDao.thread(threadId) == null) return@withTransaction
+            threadDao.updateFolder(threadId, normalized, folder.trim(), now)
+        }
+    }
+
     /**
      * Inserts the group a create call just made, so the chat opens before the
      * inbox page is fetched again. An existing row is left untouched.
@@ -563,7 +641,7 @@ class ChatStore(
         }
     }
 
-    /** Removes a thread and all its local rows after the viewer leaves a group. */
+    /** Removes a thread and all its local rows after deletion or leaving a group. */
     suspend fun deleteThread(threadId: String) {
         if (threadId.isBlank()) return
         db.withTransaction {
@@ -616,12 +694,23 @@ class ChatStore(
             val realtimeEditedAt = message.editedAtMs.takeIf { it > 0 }
                 ?: message.editHistory.maxOfOrNull { it.timestampMs }?.takeIf { it > 0 }
                 ?: 0L
+            // Realtime deltas do not carry nicknames; prefer the stored chat nickname
+            // so cached search, replies, and pins stay consistent with the thread fetch.
+            val resolvedSenderName = if (!message.isFromViewer && message.senderFbid != 0L) {
+                val participant = threadDao.participantByFbid(threadId, message.senderFbid)
+                participant?.nickname?.takeIf { it.isNotBlank() }
+                    ?: message.senderName.ifBlank {
+                        participant?.name?.ifBlank { participant.username }.orEmpty()
+                    }
+            } else {
+                message.senderName
+            }
             val entity = MessageEntity(
                 id = message.id,
                 localId = previous?.localId,
                 threadId = threadId,
                 senderFbid = message.senderFbid,
-                senderName = message.senderName,
+                senderName = resolvedSenderName,
                 timestampMs = timestamp,
                 kind = message.kind.ifBlank {
                     if (message.media.isEmpty()) "text" else "media"
@@ -646,6 +735,7 @@ class ChatStore(
                 editHistoryJson = realtimeEditHistory.ifBlank {
                     previous?.editHistoryJson.orEmpty()
                 },
+                isForwarded = message.isForwarded || (previous?.isForwarded == true),
             )
             messageDao.upsertMessage(entity)
 
@@ -695,6 +785,7 @@ class ChatStore(
                     otid = result.optString("offline_threading_id"),
                     isFromViewer = true,
                     status = MessageStatus.SENT,
+                    isForwarded = result.optBoolean("is_forwarded"),
                 ),
             )
             threadDao.updateLastMessage(
@@ -767,6 +858,8 @@ class ChatStore(
                     otid = result.optString("offline_threading_id"),
                     isFromViewer = true,
                     status = MessageStatus.SENT,
+                    isForwarded = result.optBoolean("is_forwarded") ||
+                        (previous?.isForwarded == true),
                 ),
             )
             updatePreviewAfterReplace(
@@ -945,17 +1038,25 @@ class ChatStore(
     ) {
         if (messageId.isBlank() || emoji.isBlank()) return
         if (senderFbid == 0L && !isFromViewer) return
-        messageDao.upsertReactions(
-            listOf(
-                ReactionEntity(
-                    messageId = messageId,
-                    senderFbid = senderFbid,
-                    emoji = emoji,
-                    isFromViewer = isFromViewer,
-                    timestampMs = clock(),
+        db.withTransaction {
+            // Viewer reactions can carry a 0 placeholder FBID before metadata
+            // loads or a different ID across sync paths; clearing prior viewer
+            // rows keeps the one-reaction-per-viewer invariant intact.
+            if (isFromViewer) {
+                messageDao.deleteViewerReaction(messageId)
+            }
+            messageDao.upsertReactions(
+                listOf(
+                    ReactionEntity(
+                        messageId = messageId,
+                        senderFbid = senderFbid,
+                        emoji = emoji,
+                        isFromViewer = isFromViewer,
+                        timestampMs = clock(),
+                    ),
                 ),
-            ),
-        )
+            )
+        }
     }
 
     suspend fun removeReaction(messageId: String, senderFbid: Long) {
@@ -1087,9 +1188,27 @@ class ChatStore(
         messageDao.setAttachmentWaveform(messageId, partIndex, encoded)
     }
 
+    /** Persists a fetched transcription for a voice attachment. */
+    suspend fun setAttachmentTranscript(threadId: String, messageId: String, partIndex: Int, attachmentFbid: String, transcript: String): Boolean {
+        val trimmed = transcript.trim()
+        if (messageId.isBlank() || attachmentFbid.isBlank() || trimmed.isEmpty()) return false
+        return messageDao.setAttachmentTranscript(threadId, messageId, partIndex, attachmentFbid, trimmed) == 1
+    }
+
     /** Drops delivered attachments' local paths after the media cache is cleared. */
     suspend fun clearDownloadedMediaFiles() = withContext(Dispatchers.IO) {
         messageDao.clearAttachmentFiles()
+    }
+
+    suspend fun diagnosticsStats(): DiagnosticsStoreStats = withContext(Dispatchers.IO) {
+        val outboxCounts = db.outbox().stateCounts().associate { it.state to it.count }
+        DiagnosticsStoreStats(
+            threadCount = threadDao.countAll(),
+            messageCount = messageDao.countAll(),
+            outboxPending = outboxCounts["pending"] ?: 0,
+            outboxSending = outboxCounts["sending"] ?: 0,
+            outboxFailed = outboxCounts["failed"] ?: 0,
+        )
     }
 
     /** Removes every cached thread, message, and queue entry. */
@@ -1464,6 +1583,7 @@ internal data class ParsedServerMessage(
     val mediaCount: Int,
     val editedAt: Long = 0,
     val editHistoryJson: String = "",
+    val isForwarded: Boolean = false,
     val attachments: List<AttachmentEntity>,
     val reactions: List<ReactionEntity>,
 ) {
@@ -1505,6 +1625,7 @@ internal data class ParsedServerMessage(
             editedAt = editedAt.takeIf { it > 0 } ?: previous?.editedAt ?: 0,
             editHistoryJson = editHistoryJson.ifBlank { previous?.editHistoryJson.orEmpty() },
             deletedAt = previous?.deletedAt ?: 0,
+            isForwarded = isForwarded || (previous?.isForwarded == true),
         )
     }
 }
@@ -1814,6 +1935,7 @@ internal fun parseThreadMessages(messages: JSONArray?): List<ParsedServerMessage
             mediaCount = message.optInt("media_count"),
             editedAt = editedAt,
             editHistoryJson = editHistoryToJson(editHistory),
+            isForwarded = message.optBoolean("is_forwarded"),
             attachments = attachments(message, id),
             reactions = reactions(message, id),
         )
@@ -1834,6 +1956,7 @@ internal fun participants(json: JSONObject, threadId: String): List<ParticipantE
             fbid = participant.optLong("fbid"),
             username = participant.optString("username"),
             name = participant.optString("name"),
+            nickname = participant.optString("nickname"),
             avatarUrl = participant.optString("avatar_url"),
             isViewer = participant.optBoolean("is_viewer"),
         )
@@ -1863,6 +1986,7 @@ internal fun completedMediaMessage(
     isFromViewer = true,
     status = MessageStatus.SENT,
     mediaCount = 1,
+    isForwarded = previous?.isForwarded == true,
 )
 
 /**
@@ -1935,18 +2059,31 @@ internal fun attachments(json: JSONObject, messageId: String): List<AttachmentEn
 internal fun reactions(json: JSONObject, messageId: String): List<ReactionEntity> {
     val array = json.optJSONArray("reactions") ?: return emptyList()
     val result = ArrayList<ReactionEntity>(array.length())
+    var viewerIndex = -1
     for (index in 0 until array.length()) {
         val reaction = array.optJSONObject(index) ?: continue
         val emoji = reaction.optString("emoji")
         val sender = reaction.optLong("sender_fbid")
         if (emoji.isEmpty() || sender == 0L) continue
-        result += ReactionEntity(
+        val entity = ReactionEntity(
             messageId = messageId,
             senderFbid = sender,
             emoji = emoji,
             isFromViewer = reaction.optBoolean("is_from_viewer"),
             timestampMs = reaction.optLong("timestamp_ms"),
         )
+        if (entity.isFromViewer) {
+            if (viewerIndex >= 0) {
+                if (entity.timestampMs >= result[viewerIndex].timestampMs) {
+                    result[viewerIndex] = entity
+                }
+            } else {
+                viewerIndex = result.size
+                result += entity
+            }
+        } else {
+            result += entity
+        }
     }
     return result
 }
@@ -1963,6 +2100,8 @@ internal fun MessageMedia.toAttachmentEntity(messageId: String, partIndex: Int):
         height = height,
         durationMs = durationMs.toLong(),
         waveform = waveformJson(waveform).takeIf { it.isNotBlank() },
+        transcript = transcript.takeIf { it.isNotBlank() },
+        remoteFbid = attachmentFbid,
         viewOnce = isRestricted,
         viewMode = limitedPolicy.wireMode,
         targetId = targetId,

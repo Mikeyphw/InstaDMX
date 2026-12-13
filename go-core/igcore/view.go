@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"math"
 	"net/url"
+	"path"
 	"regexp"
 	"sort"
 	"strconv"
@@ -36,10 +37,11 @@ type MailboxView struct {
 	Threads         []ThreadView `json:"threads"`
 }
 
-// MailboxPageView is one older inbox page. It mirrors ThreadPageView: the app
-// appends it to the inbox it already has, so there is no viewer or seq ID.
+// MailboxPageView is one folder page. It mirrors ThreadPageView: the app
+// appends it to the folder it already has, so there is no viewer or seq ID.
 type MailboxPageView struct {
 	ProtocolVersion string       `json:"protocol_version"`
+	Folder          string       `json:"folder,omitempty"`
 	HasNextPage     bool         `json:"has_next_page"`
 	EndCursor       string       `json:"end_cursor,omitempty"`
 	Threads         []ThreadView `json:"threads"`
@@ -55,10 +57,13 @@ type ViewerView struct {
 }
 
 type ParticipantView struct {
-	IGID      string `json:"ig_id"`
-	FBID      int64  `json:"fbid"`
-	Username  string `json:"username"`
-	Name      string `json:"name"`
+	IGID     string `json:"ig_id"`
+	FBID     int64  `json:"fbid"`
+	Username string `json:"username"`
+	Name     string `json:"name"`
+	// Nickname is the chat-specific name Instagram stores for this participant.
+	// It overrides Name for display inside the thread only.
+	Nickname  string `json:"nickname,omitempty"`
 	AvatarURL string `json:"avatar_url,omitempty"`
 	// IsViewer marks the logged-in account when Instagram includes it in the
 	// participant list. The app excludes it from group avatar collages.
@@ -162,8 +167,13 @@ func newMailboxView(viewer *types.PolarisViewer, mailbox *slidetypes.Mailbox, ow
 // newMailboxPageView normalizes one older inbox page from
 // IGDThreadListOffMsysPaginationQuery, which carries no viewer or seq ID.
 func newMailboxPageView(page *slidetypes.MailboxPage, ownFBID int64) *MailboxPageView {
+	return newMailboxPageViewForFolder(page, ownFBID, "")
+}
+
+func newMailboxPageViewForFolder(page *slidetypes.MailboxPage, ownFBID int64, folder string) *MailboxPageView {
 	view := &MailboxPageView{
 		ProtocolVersion: ProtocolVersion,
+		Folder:          folder,
 		HasNextPage:     page.ThreadsByFolder.PageInfo.HasNextPage,
 		EndCursor:       page.ThreadsByFolder.PageInfo.EndCursor,
 		Threads:         make([]ThreadView, 0, len(page.ThreadsByFolder.Edges)),
@@ -173,7 +183,11 @@ func newMailboxPageView(page *slidetypes.MailboxPage, ownFBID int64) *MailboxPag
 		if thread == nil {
 			continue
 		}
-		view.Threads = append(view.Threads, newThreadView(thread, ownFBID))
+		item := newThreadView(thread, ownFBID)
+		if item.SystemFolder == "" && folder != "" {
+			item.SystemFolder = folder
+		}
+		view.Threads = append(view.Threads, item)
 	}
 	return view
 }
@@ -208,6 +222,7 @@ func newThreadView(thread *slidetypes.ThreadInfo, ownFBID int64) ThreadView {
 		}
 	}
 
+	nicknames := newThreadNicknames(thread)
 	for _, user := range thread.Users {
 		if user == nil {
 			continue
@@ -217,6 +232,7 @@ func newThreadView(thread *slidetypes.ThreadInfo, ownFBID int64) ThreadView {
 			FBID:      user.InteropMessagingUserFBID,
 			Username:  user.Username,
 			Name:      user.FullName,
+			Nickname:  nicknames.lookup(user.InteropMessagingUserFBID, user.ID),
 			AvatarURL: user.ProfilePicURL,
 			IsViewer:  ownFBID != 0 && user.InteropMessagingUserFBID == ownFBID,
 			IsAdmin:   adminSet[strings.TrimSpace(user.ID)],
@@ -225,6 +241,14 @@ func newThreadView(thread *slidetypes.ThreadInfo, ownFBID int64) ThreadView {
 
 	view.AvatarURL = threadAvatarURL(thread, view.Participants, ownFBID)
 
+	if !view.IsGroup {
+		for _, participant := range view.Participants {
+			if !participant.IsViewer && participant.Nickname != "" {
+				view.Title = participant.Nickname
+				break
+			}
+		}
+	}
 	if view.Title == "" {
 		view.Title = displayTitle(view.Participants, ownFBID)
 	}
@@ -269,8 +293,8 @@ func lastMessagePreview(page *slidetypes.SlideMessages, ownFBID int64, participa
 			senderName = displayName(&newest.Sender.UserDict)
 		}
 	}
-	if senderName == "" {
-		senderName = participants[senderFBID]
+	if name := participants[senderFBID]; name != "" {
+		senderName = name
 	}
 
 	id := newest.MessageID
@@ -321,7 +345,10 @@ func displayTitle(participants []ParticipantView, ownFBID int64) string {
 		if ownFBID != 0 && participant.FBID == ownFBID {
 			continue
 		}
-		name := participant.Name
+		name := participant.Nickname
+		if name == "" {
+			name = participant.Name
+		}
 		if name == "" {
 			name = participant.Username
 		}
@@ -486,6 +513,8 @@ type MessageView struct {
 	Seen bool `json:"seen"`
 	// IsPinned is true when the message is pinned in its thread.
 	IsPinned bool `json:"is_pinned,omitempty"`
+	// IsForwarded is true when Instagram flagged the message as forwarded.
+	IsForwarded bool `json:"is_forwarded,omitempty"`
 	// NeedsSync is true when Instagram delivered a degraded stub (for example,
 	// DGW downgrades GEN_AI_RICH_RESPONSE_XMA to SlideMessagePlaceholderXMA
 	// with only igd_snippet) and the full body requires IGDThreadDetailQuery.
@@ -762,13 +791,76 @@ func messageSender(message *slidetypes.Message, participants map[int64]string) (
 			senderName = displayName(&message.Sender.UserDict)
 		}
 	}
-	if senderName == "" {
-		senderName = participants[senderFBID]
+	if name := participants[senderFBID]; name != "" {
+		// The thread's participant list carries the chat nickname, which takes
+		// precedence over the account name attached to the message.
+		senderName = name
 	}
 	return senderFBID, senderName
 }
 
 // newReplyView normalizes the quoted message embedded in a reply.
+func isNoteReplyMessage(message *slidetypes.Message) bool {
+	if message == nil {
+		return false
+	}
+	if message.ContentType == "INSTAGRAM_MESSAGING_NOTE_XMA" {
+		return true
+	}
+	content, ok := message.Content.Content.(*slidetypes.MessageContentXMA)
+	return ok && content != nil && content.XMA != nil && content.XMA.Typename == "SlideMessageNoteXMA"
+}
+
+func noteXMATextBody(message *slidetypes.Message) string {
+	content, ok := message.Content.Content.(*slidetypes.MessageContentXMA)
+	if !ok || content == nil {
+		return ""
+	}
+	return content.XMATextBody
+}
+
+// noteReplyQuote renders a note reply's quoted note when the message
+// carries one. The quoted author is the other side of the conversation:
+// the note's author is whoever did not send this reply. The fresh XMA
+// carries the note text in its caption; expired placeholders fall back
+// to the composed fallback sentence.
+func noteReplyQuote(message *slidetypes.Message, ownFBID int64, participants map[int64]string, senderFBID int64) *ReplyView {
+	if !isNoteReplyMessage(message) {
+		return nil
+	}
+	content, ok := message.Content.Content.(*slidetypes.MessageContentXMA)
+	if !ok || content == nil || content.XMA == nil {
+		return nil
+	}
+	quoteText := strings.TrimSpace(content.XMA.CaptionBodyText)
+	if content.XMA.Typename != "SlideMessageNoteXMA" || quoteText == "" {
+		quoteText = xmaFallbackText(content.XMA)
+	}
+	if quoteText == "" {
+		return nil
+	}
+	quotedFBID := ownFBID
+	if senderFBID == ownFBID {
+		quotedFBID = 0
+		for fbid := range participants {
+			if fbid != senderFBID && (quotedFBID == 0 || fbid < quotedFBID) {
+				quotedFBID = fbid
+			}
+		}
+	}
+	kind := "note-expired"
+	if content.XMA.Typename == "SlideMessageNoteXMA" {
+		kind = "note"
+	}
+	return &ReplyView{
+		SenderFBID:   quotedFBID,
+		SenderName:   participants[quotedFBID],
+		IsFromViewer: ownFBID != 0 && quotedFBID == ownFBID,
+		Kind:         kind,
+		Text:         quoteText,
+	}
+}
+
 func newReplyView(message *slidetypes.Message, ownFBID int64, participants map[int64]string) *ReplyView {
 	if message == nil {
 		return nil
@@ -821,6 +913,16 @@ func newMessageView(message *slidetypes.Message, ownFBID int64, participants map
 		repliedToID = reply.ID
 	}
 
+	media := messageMedia(message)
+	if quote := noteReplyQuote(message, ownFBID, participants, senderFBID); quote != nil {
+		reply = quote
+		repliedToID = ""
+		kind = "text"
+		text = firstNonEmpty(strings.TrimSpace(message.TextBody), strings.TrimSpace(noteXMATextBody(message)))
+		mediaCount = 0
+		media = nil
+	}
+
 	reactions := make([]ReactionView, 0, len(message.Reactions))
 	for _, reaction := range message.Reactions {
 		if reaction == nil || reaction.Reaction == "" {
@@ -852,13 +954,14 @@ func newMessageView(message *slidetypes.Message, ownFBID int64, participants map
 		Text:               text,
 		Mentions:           normalizeMentions(message.Mentions),
 		MediaCount:         mediaCount,
-		Media:              messageMedia(message),
+		Media:              media,
 		RepliedToMessageID: repliedToID,
 		RepliedToMessage:   reply,
 		Reactions:          reactions,
 		EditHistory:        editHistory,
 		EditedAtMS:         editedAtMS,
 		IsPinned:           message.IsPinned,
+		IsForwarded:        message.IGDIsForwarded,
 		NeedsSync:          messageNeedsSync(message),
 	}
 }
@@ -1012,7 +1115,7 @@ func messageMedia(message *slidetypes.Message) []MediaView {
 			})
 		}
 	case *slidetypes.MessageContentXMA:
-		if view, ok := sharedReelMedia(content); ok {
+		if view, ok := sharedMedia(content); ok {
 			media = append(media, view)
 		} else if view, ok := xmaLinkMedia(content); ok {
 			media = append(media, view)
@@ -1049,9 +1152,20 @@ func messageMedia(message *slidetypes.Message) []MediaView {
 	return media
 }
 
-// sharedReelPathPattern matches Instagram's reel share URLs. Post and story
-// URLs deliberately do not match: they stay link shares.
-var sharedReelPathPattern = regexp.MustCompile(`/(?:reel|reels)/([A-Za-z0-9_-]+)`)
+// sharedReelPathPattern and sharedPostPathPattern match Instagram's reel and
+// post share URLs.
+var (
+	sharedReelPathPattern = regexp.MustCompile(`/(?:reel|reels)/([A-Za-z0-9_-]+)`)
+	sharedPostPathPattern = regexp.MustCompile(`/p/([A-Za-z0-9_-]+)`)
+)
+
+func isNumericID(value string) bool {
+	if value == "" {
+		return false
+	}
+	_, err := strconv.ParseInt(value, 10, 64)
+	return err == nil
+}
 
 // sharedReelTarget recognizes a native reel share. The DM payload carries the
 // media ID and a public reel URL, but no playable video URL.
@@ -1060,10 +1174,7 @@ func sharedReelTarget(xma *slidetypes.XMAContent) (targetID, shortcode string, o
 		return "", "", false
 	}
 	targetID = strings.TrimSpace(xma.TargetID)
-	if targetID == "" {
-		return "", "", false
-	}
-	if _, err := strconv.ParseInt(targetID, 10, 64); err != nil {
+	if !isNumericID(targetID) {
 		return "", "", false
 	}
 
@@ -1079,6 +1190,47 @@ func sharedReelTarget(xma *slidetypes.XMAContent) (targetID, shortcode string, o
 	return targetID, shortcode, true
 }
 
+// sharedPostTarget recognizes a native post share resolvable through FetchMedia.
+func sharedPostTarget(xma *slidetypes.XMAContent) (targetID, shortcode string, ok bool) {
+	if xma == nil {
+		return "", "", false
+	}
+	targetID = strings.TrimSpace(xma.TargetID)
+	if !isNumericID(targetID) {
+		return "", "", false
+	}
+	targetURL := unwrapInstagramRedirect(strings.TrimSpace(xma.TargetURL))
+	if parsed, err := url.Parse(targetURL); err == nil {
+		if match := sharedPostPathPattern.FindStringSubmatch(parsed.Path); len(match) > 1 {
+			shortcode = match[1]
+		}
+	}
+	if shortcode == "" && !strings.Contains(strings.ToLower(xma.Typename), "mediashare") {
+		return "", "", false
+	}
+	return targetID, shortcode, true
+}
+
+// sharedStoryTarget recognizes a shared story URL whose path carries a numeric
+// story media ID (or whose XMA carries a numeric target ID).
+func sharedStoryTarget(xma *slidetypes.XMAContent) (targetID string, ok bool) {
+	if xma == nil {
+		return "", false
+	}
+	targetURL := unwrapInstagramRedirect(strings.TrimSpace(xma.TargetURL))
+	parsed, err := url.Parse(targetURL)
+	if err != nil || !strings.HasPrefix(parsed.Path, "/stories/") {
+		return "", false
+	}
+	if base := strings.TrimSpace(path.Base(parsed.Path)); isNumericID(base) {
+		return base, true
+	}
+	if id := strings.TrimSpace(xma.TargetID); isNumericID(id) {
+		return id, true
+	}
+	return "", false
+}
+
 // unwrapInstagramRedirect resolves the link wrapper Instagram sometimes uses
 // for share URLs. Other URLs are returned unchanged.
 func unwrapInstagramRedirect(raw string) string {
@@ -1092,8 +1244,7 @@ func unwrapInstagramRedirect(raw string) string {
 	return raw
 }
 
-// xmaTargetURL returns the public URL carried by an XMA attachment. It is used
-// for link shares (posts, stories, external pages) that have no playable media.
+// xmaTargetURL returns the public URL carried by an XMA attachment.
 func xmaTargetURL(content *slidetypes.MessageContentXMA) string {
 	if content == nil || content.XMA == nil {
 		return ""
@@ -1101,24 +1252,43 @@ func xmaTargetURL(content *slidetypes.MessageContentXMA) string {
 	return unwrapInstagramRedirect(strings.TrimSpace(content.XMA.TargetURL))
 }
 
-// sharedReelMedia normalizes a native reel share into a media item. The item
-// keeps the preview image and the identifiers needed to resolve the video.
-func sharedReelMedia(content *slidetypes.MessageContentXMA) (MediaView, bool) {
+// sharedMedia normalizes a native reel, post, or story share into a media item.
+// The item keeps the preview image and the identifiers needed to resolve the
+// underlying image or video on demand.
+func sharedMedia(content *slidetypes.MessageContentXMA) (MediaView, bool) {
 	if content == nil {
 		return MediaView{}, false
 	}
-	targetID, shortcode, ok := sharedReelTarget(content.XMA)
-	if !ok {
-		return MediaView{}, false
+	if targetID, shortcode, ok := sharedReelTarget(content.XMA); ok {
+		view := MediaView{
+			Type:      "reel",
+			TargetID:  targetID,
+			TargetURL: xmaTargetURL(content),
+			Shortcode: shortcode,
+		}
+		applyXMAPreview(&view, content.XMA)
+		return view, true
 	}
-	view := MediaView{
-		Type:      "reel",
-		TargetID:  targetID,
-		TargetURL: xmaTargetURL(content),
-		Shortcode: shortcode,
+	if targetID, shortcode, ok := sharedPostTarget(content.XMA); ok {
+		view := MediaView{
+			Type:      "post",
+			TargetID:  targetID,
+			TargetURL: xmaTargetURL(content),
+			Shortcode: shortcode,
+		}
+		applyXMAPreview(&view, content.XMA)
+		return view, true
 	}
-	applyXMAPreview(&view, content.XMA)
-	return view, true
+	if targetID, ok := sharedStoryTarget(content.XMA); ok {
+		view := MediaView{
+			Type:      "story",
+			TargetID:  targetID,
+			TargetURL: xmaTargetURL(content),
+		}
+		applyXMAPreview(&view, content.XMA)
+		return view, true
+	}
+	return MediaView{}, false
 }
 
 // xmaLinkMedia normalizes a non-reel XMA share into a link card. The target URL
@@ -1377,17 +1547,58 @@ func attachmentView(attachment *slidetypes.Attachment, kind string) (MediaView, 
 	}, true
 }
 
-func participantNames(thread *slidetypes.ThreadInfo) map[int64]string {
-	names := make(map[int64]string, len(thread.Users)+1)
-	for _, user := range thread.Users {
-		if user == nil {
+// threadNicknames indexes Instagram's per-chat nicknames by FBID and IG ID.
+// Entries carry either identifier, so a participant can be matched by the one
+// that is present.
+type threadNicknames struct {
+	byFBID map[int64]string
+	byIGID map[string]string
+}
+
+func newThreadNicknames(thread *slidetypes.ThreadInfo) threadNicknames {
+	index := threadNicknames{
+		byFBID: make(map[int64]string, len(thread.Nicknames)),
+		byIGID: make(map[string]string, len(thread.Nicknames)),
+	}
+	for _, nickname := range thread.Nicknames {
+		text := strings.TrimSpace(nickname.Nickname)
+		if text == "" {
 			continue
 		}
-		names[user.InteropMessagingUserFBID] = displayName(user)
+		if nickname.EIMUID != 0 {
+			index.byFBID[nickname.EIMUID] = text
+		}
+		if igID := strings.TrimSpace(nickname.IGID); igID != "" {
+			index.byIGID[igID] = text
+		}
 	}
-	if thread.Viewer != nil {
-		names[thread.Viewer.InteropMessagingUserFBID] = displayName(thread.Viewer)
+	return index
+}
+
+func (index threadNicknames) lookup(fbid int64, igID string) string {
+	if name := index.byFBID[fbid]; name != "" {
+		return name
 	}
+	return index.byIGID[strings.TrimSpace(igID)]
+}
+
+func participantNames(thread *slidetypes.ThreadInfo) map[int64]string {
+	nicknames := newThreadNicknames(thread)
+	names := make(map[int64]string, len(thread.Users)+1)
+	add := func(user *slidetypes.User) {
+		if user == nil {
+			return
+		}
+		name := nicknames.lookup(user.InteropMessagingUserFBID, user.ID)
+		if name == "" {
+			name = displayName(user)
+		}
+		names[user.InteropMessagingUserFBID] = name
+	}
+	for _, user := range thread.Users {
+		add(user)
+	}
+	add(thread.Viewer)
 	return names
 }
 
@@ -1478,6 +1689,12 @@ func describeMessageContent(message *slidetypes.Message) (kind, text string, med
 		text = content.XMATextBody
 		if _, _, ok := sharedReelTarget(content.XMA); ok {
 			kind = "reel"
+			mediaCount = 1
+		} else if _, _, ok := sharedPostTarget(content.XMA); ok {
+			kind = "post"
+			mediaCount = 1
+		} else if _, ok := sharedStoryTarget(content.XMA); ok {
+			kind = "story"
 			mediaCount = 1
 		} else if targetURL := xmaTargetURL(content); targetURL != "" {
 			kind = xmaShareKind(targetURL)

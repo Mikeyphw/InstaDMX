@@ -63,4 +63,5 @@ data class MessageEntity(
     @ColumnInfo(name = "edited_at") val editedAt: Long = 0,
     @ColumnInfo(name = "edit_history_json") val editHistoryJson: String = "",
     @ColumnInfo(name = "deleted_at") val deletedAt: Long = 0,
+    @ColumnInfo(name = "is_forwarded") val isForwarded: Boolean = false,
 )

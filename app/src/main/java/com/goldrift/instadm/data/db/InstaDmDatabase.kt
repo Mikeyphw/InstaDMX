@@ -27,7 +27,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         MessageFtsEntity::class,
         ReadReceiptEntity::class,
     ],
-    version = 15,
+    version = 18,
     exportSchema = true,
 )
 abstract class InstaDmDatabase : RoomDatabase() {
@@ -54,6 +54,10 @@ abstract class InstaDmDatabase : RoomDatabase() {
                 "remote_fbid != '' OR url != '' OR preview_url != '' OR local_path != '' OR mime_type != '' OR " +
                 "width != 0 OR height != 0 OR duration_ms != 0 OR waveform IS NOT NULL OR download_state != 'none' OR " +
                 "target_id != '' OR shortcode != '' OR title != '' OR subtitle != '' OR target_url != '')"
+
+        // The transcript column is present only in v18 and later.
+        internal const val REDACT_RESTRICTED_TRANSCRIPTS_SQL =
+            "UPDATE attachments SET transcript = NULL WHERE (view_once != 0 OR view_mode != '') AND transcript IS NOT NULL"
 
         /** v2 adds voice-note waveforms to attachments. */
         val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -242,6 +246,31 @@ abstract class InstaDmDatabase : RoomDatabase() {
             }
         }
 
+        /** v16 stores each member's chat-specific nickname. */
+        val MIGRATION_15_16 = object : Migration(15, 16) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE participants ADD COLUMN nickname TEXT NOT NULL DEFAULT ''",
+                )
+            }
+        }
+
+        /** v17 marks forwarded messages so bubbles can show a forwarded label. */
+        val MIGRATION_16_17 = object : Migration(16, 17) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE messages ADD COLUMN is_forwarded INTEGER NOT NULL DEFAULT 0",
+                )
+            }
+        }
+
+        /** v18 caches on-demand voice-note transcriptions on attachments. */
+        val MIGRATION_17_18 = object : Migration(17, 18) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE attachments ADD COLUMN transcript TEXT")
+            }
+        }
+
         fun build(context: Context): InstaDmDatabase =
             Room.databaseBuilder(context, InstaDmDatabase::class.java, NAME)
                 .addMigrations(
@@ -259,11 +288,15 @@ abstract class InstaDmDatabase : RoomDatabase() {
                     MIGRATION_12_13,
                     MIGRATION_13_14,
                     MIGRATION_14_15,
+                    MIGRATION_15_16,
+                    MIGRATION_16_17,
+                    MIGRATION_17_18,
                 )
                 .addCallback(object : RoomDatabase.Callback() {
                     override fun onOpen(db: SupportSQLiteDatabase) {
                         super.onOpen(db)
                         db.execSQL(REDACT_RESTRICTED_ATTACHMENTS_SQL)
+                        db.execSQL(REDACT_RESTRICTED_TRANSCRIPTS_SQL)
                     }
                 })
                 .build()

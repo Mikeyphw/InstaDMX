@@ -42,7 +42,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import android.widget.Toast
 
-private enum class GalleryFilter { All, Photo, Video, Reel, Voice, File, Limited }
+private enum class GalleryFilter { All, Photo, Video, Reel, Shared, Voice, File, Limited }
 
 private fun GalleryEntry.matches(filter: GalleryFilter): Boolean = when (filter) {
     GalleryFilter.All -> true
@@ -50,6 +50,7 @@ private fun GalleryEntry.matches(filter: GalleryFilter): Boolean = when (filter)
     GalleryFilter.Photo -> category == ExportCategory.Photo
     GalleryFilter.Video -> category == ExportCategory.Video
     GalleryFilter.Reel -> category == ExportCategory.Reel
+    GalleryFilter.Shared -> category == ExportCategory.Shared
     GalleryFilter.Voice -> category == ExportCategory.Voice
     GalleryFilter.File -> category == ExportCategory.File
 }
@@ -60,6 +61,7 @@ private fun galleryLabel(filter: GalleryFilter): String = stringResource(when (f
     GalleryFilter.Photo -> R.string.instadmx_gallery_photos
     GalleryFilter.Video -> R.string.instadmx_gallery_videos
     GalleryFilter.Reel -> R.string.instadmx_gallery_reels
+    GalleryFilter.Shared -> R.string.instadmx_gallery_shared
     GalleryFilter.Voice -> R.string.instadmx_gallery_voice
     GalleryFilter.File -> R.string.instadmx_gallery_files
     GalleryFilter.Limited -> R.string.instadmx_gallery_limited
@@ -108,6 +110,7 @@ internal fun ConversationMediaSheet(
                         ExportCategory.Photo -> galleryLabel(GalleryFilter.Photo)
                         ExportCategory.Video -> galleryLabel(GalleryFilter.Video)
                         ExportCategory.Reel -> galleryLabel(GalleryFilter.Reel)
+                        ExportCategory.Shared -> galleryLabel(GalleryFilter.Shared)
                         ExportCategory.Voice -> galleryLabel(GalleryFilter.Voice)
                         ExportCategory.File -> galleryLabel(GalleryFilter.File)
                         null -> galleryLabel(GalleryFilter.All)

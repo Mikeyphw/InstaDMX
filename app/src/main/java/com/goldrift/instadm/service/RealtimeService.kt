@@ -9,7 +9,6 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
-import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
@@ -17,6 +16,7 @@ import com.goldrift.instadm.InstaDmApplication
 import com.goldrift.instadm.MainActivity
 import com.goldrift.instadm.R
 import com.goldrift.instadm.core.mobile.WatchCallback
+import com.goldrift.instadm.data.AppLog
 import com.goldrift.instadm.data.GoClient
 import com.goldrift.instadm.data.RealtimeBus
 import com.goldrift.instadm.data.RealtimeEvent
@@ -39,6 +39,15 @@ import java.util.concurrent.atomic.AtomicInteger
 class RealtimeService : Service() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val activeEpoch = AtomicInteger()
+    private val syncState by lazy {
+        val store = sharedSessionStore()
+        WatchSyncStatePersistence(
+            readSyncState = store::readSyncState,
+            saveSyncState = store::saveSyncState,
+            clearSyncState = store::clearSyncState,
+            scope = serviceScope,
+        )
+    }
 
     @Volatile
     private var client: GoClient? = null
@@ -88,12 +97,7 @@ class RealtimeService : Service() {
             return START_NOT_STICKY
         }
         keepStatusOnDestroy = false
-        val initialStatus = RealtimeBus.status.value
-        val initialText = if (initialStatus == RealtimeStatus.Stopped) {
-            getString(R.string.realtime_connecting)
-        } else {
-            statusText(initialStatus)
-        }
+        val initialText = lastStatusText ?: getString(R.string.realtime_connecting)
         startForegroundNow(initialText)
         if (intent?.action == ACTION_RESTART) {
             reloadWatchIfSessionChanged()
@@ -115,7 +119,7 @@ class RealtimeService : Service() {
             RealtimeBus.setStatus(RealtimeStatus.Stopped)
         }
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
-        Log.i(TAG, "service destroyed")
+        AppLog.i(TAG, "service destroyed")
         val controller = (application as? InstaDmApplication)?.backgroundSync
         serviceScope.coroutineContext[Job]!!.invokeOnCompletion {
             retiring.decrementAndGet()
@@ -158,13 +162,13 @@ class RealtimeService : Service() {
                     keepStatusOnDestroy = true
                     RealtimeBus.setStatus(RealtimeStatus.NoSession)
                     updateForeground(getString(R.string.realtime_no_session))
-                    Log.i(TAG, "no session file; stopping service")
+                    AppLog.i(TAG, "no session file; stopping service")
                     stopSelf()
                     return@launch
                 }
 
                 if (client != null && cookies == sessionCookies) {
-                    Log.i(TAG, "session unchanged; keeping watch")
+                    AppLog.i(TAG, "session unchanged; keeping watch")
                     return@launch
                 }
 
@@ -201,13 +205,14 @@ class RealtimeService : Service() {
             keepStatusOnDestroy = true
             RealtimeBus.setStatus(RealtimeStatus.NoSession)
             updateForeground(getString(R.string.realtime_no_session))
-            Log.i(TAG, "no session file; stopping service")
+            AppLog.i(TAG, "no session file; stopping service")
             stopSelf()
             return
         }
 
         try {
             val goClient = GoClient(cookies)
+            syncState.restoreInto { goClient.loadSyncStateJson(it) }
             val callback = object : WatchCallback {
                 override fun onEvent(eventJSON: String) {
                     if (activeEpoch.get() == epoch) {
@@ -223,12 +228,17 @@ class RealtimeService : Service() {
                 return
             }
             goClient.startWatch(callback)
-            Log.i(TAG, "watch started")
+            runCatching { goClient.setPresenceActive(PresenceSubscriptions.shared.isActive()) }
+            val pendingPresence = PresenceSubscriptions.shared.snapshot()
+            if (pendingPresence.isNotEmpty()) {
+                runCatching { goClient.requestPresence(pendingPresence) }
+            }
+            AppLog.i(TAG, "watch started")
         } catch (error: Throwable) {
             keepStatusOnDestroy = true
             RealtimeBus.setStatus(RealtimeStatus.Error)
             updateForeground(getString(R.string.realtime_error))
-            Log.w(TAG, "watch failed to start: ${error.javaClass.simpleName}")
+            AppLog.w(TAG, "watch failed to start: ${error.javaClass.simpleName}")
             stopWatch()
             stopSelf()
         }
@@ -242,25 +252,45 @@ class RealtimeService : Service() {
         sessionCookies = null
         if (active != null) {
             runCatching { active.stopWatch() }
+            syncState.flushAndStop { active.exportSyncStateJson() }
             runCatching { active.close() }
         }
     }
 
     private fun handleEvent(raw: String) {
         val event = RealtimeEvent.fromJson(raw) ?: return
-        if (event.type != "seq_id") {
-            Log.i(TAG, "event ${event.type} thread=${event.threadId}")
+        if (event.type != "seq_id" && event.type != "sync.state" && event.type != "presence") {
+            AppLog.i(TAG, "event ${event.type}")
         }
 
         when (event.type) {
+            "sync.state" -> {
+                client?.let { goClient ->
+                    syncState.onSyncStateChanged { goClient.exportSyncStateJson() }
+                }
+            }
+
+            "seq_id" -> {
+                client?.let { goClient ->
+                    syncState.onSeqIdAdvanced { goClient.exportSyncStateJson() }
+                }
+            }
+
             "connected" -> {
                 RealtimeBus.setStatus(RealtimeStatus.Connected)
                 updateForeground(getString(R.string.realtime_connected))
             }
 
-            "disconnected", "resnapshot" -> {
+            "disconnected" -> {
                 RealtimeBus.setStatus(RealtimeStatus.Reconnecting)
                 updateForeground(getString(R.string.realtime_reconnecting))
+            }
+
+            "resnapshot" -> {
+                syncState.onResnapshot()
+                RealtimeBus.setStatus(RealtimeStatus.Reconnecting)
+                updateForeground(getString(R.string.realtime_reconnecting))
+                RealtimeBus.publish(event)
             }
 
             "auth.error" -> {
@@ -272,23 +302,14 @@ class RealtimeService : Service() {
                 keepStatusOnDestroy = true
                 RealtimeBus.setStatus(RealtimeStatus.Error)
                 updateForeground(getString(R.string.realtime_error))
-                Log.w(TAG, "watch stopped with an error")
+                AppLog.w(TAG, "watch stopped with an error")
                 stopSelf()
             }
 
-            else -> when (event.type) {
-                "message.new", "message.admin" -> {
-                    RealtimeBus.publish(event)
-                    if (event.type == "message.new") {
-                        event.message?.id?.let { (application as? InstaDmApplication)?.backgroundSync?.onMessageActivity(it) }
-                    }
-                }
-
-                "message.edit", "message.delete", "read.receipt", "mark.read",
-                "reaction.add", "reaction.remove", "typing",
-                "member.join", "member.leave", "admin.change", "thread.name", "thread.image",
-                -> {
-                    RealtimeBus.publish(event)
+            else -> if (event.shouldPublishToBus) {
+                RealtimeBus.publish(event)
+                if (event.type == "message.new") {
+                    event.message?.id?.let { (application as? InstaDmApplication)?.backgroundSync?.onMessageActivity(it) }
                 }
             }
         }
@@ -352,15 +373,6 @@ class RealtimeService : Service() {
         )
     }
 
-    private fun statusText(status: RealtimeStatus): String = when (status) {
-        RealtimeStatus.Connected -> getString(R.string.realtime_connected)
-        RealtimeStatus.Connecting -> getString(R.string.realtime_connecting)
-        RealtimeStatus.Reconnecting -> getString(R.string.realtime_reconnecting)
-        RealtimeStatus.NoSession -> getString(R.string.realtime_no_session)
-        RealtimeStatus.Error -> getString(R.string.realtime_error)
-        RealtimeStatus.Stopped -> getString(R.string.realtime_stopped)
-    }
-
     companion object {
         private const val TAG = "RealtimeService"
         private const val ACTION_START = "com.goldrift.instadm.action.START_REALTIME"
@@ -400,6 +412,30 @@ class RealtimeService : Service() {
             val goClient = service.client ?: return
             service.serviceScope.launch {
                 runCatching { goClient.setTyping(threadId, typing) }
+            }
+        }
+
+        /**
+         * Registers FBIDs for presence updates on the service's watch socket.
+         * Recorded in [PresenceSubscriptions] so a starting or restarted watch
+         * replays them once its client is ready.
+         */
+        fun requestPresence(fbids: List<Long>) {
+            PresenceSubscriptions.shared.register(fbids)
+            if (fbids.isEmpty()) return
+            val service = active ?: return
+            val goClient = service.client ?: return
+            service.serviceScope.launch {
+                runCatching { goClient.requestPresence(fbids) }
+            }
+        }
+
+        fun setPresenceActive(active: Boolean) {
+            PresenceSubscriptions.shared.setActive(active)
+            val service = this.active ?: return
+            val goClient = service.client ?: return
+            service.serviceScope.launch {
+                runCatching { goClient.setPresenceActive(active) }
             }
         }
 

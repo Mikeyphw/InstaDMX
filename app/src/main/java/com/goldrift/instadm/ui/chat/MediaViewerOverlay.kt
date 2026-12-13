@@ -614,7 +614,7 @@ private fun ViewerTopBar(
     val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
     val shareUrl = media.shareUrl
-    val canOpenExternal = media.isReel && isOpenableLink(shareUrl)
+    val canOpenExternal = media.isSharedMedia && isOpenableLink(shareUrl)
 
     Box(
         modifier = Modifier
@@ -686,6 +686,8 @@ private fun ViewerTopBar(
                     }
                     val badge = when {
                         media.isReel -> stringResource(R.string.chat_reel_badge)
+                        media.isPost -> stringResource(R.string.chat_post_badge)
+                        media.isStory -> stringResource(R.string.chat_story_badge)
                         media.type == "gif" -> stringResource(R.string.media_viewer_gif_badge)
                         else -> null
                     }
@@ -800,7 +802,8 @@ private fun MediaViewerPage(
         mutableStateOf<ViewerLoadState>(ViewerLoadState.Loading)
     }
 
-    LaunchedEffect(messageId, media.partIndex, media, retryToken) {
+    LaunchedEffect(messageId, media.partIndex, media, retryToken, isActivePage) {
+        if (media.isSharedMedia && !isActivePage) return@LaunchedEffect
         state = ViewerLoadState.Loading
         onReadyFile(null)
         val loader = loadMedia
@@ -809,7 +812,8 @@ private fun MediaViewerPage(
             return@LaunchedEffect
         }
         state = try {
-            ViewerLoadState.Ready(loader(threadId, messageId, media))
+            val file = loader(threadId, messageId, media)
+            ViewerLoadState.Ready(file, withContext(Dispatchers.IO) { isImageMediaFile(file) })
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
         } catch (_: Exception) {
@@ -829,16 +833,14 @@ private fun MediaViewerPage(
 
             ViewerLoadState.Failed -> {
                 MediaErrorCard(
-                    message = stringResource(
-                        if (media.isReel) R.string.chat_reel_error else R.string.chat_media_error,
-                    ),
+                    message = stringResource(mediaErrorStringRes(media)),
                     onRetry = { retryToken++ },
                     modifier = Modifier.align(Alignment.Center),
                 )
             }
 
             is ViewerLoadState.Ready -> {
-                if (media.isVideo) {
+                if ((media.isVideo || media.isSharedMedia) && !current.isImage) {
                     ExpressiveVideoPlayer(
                         file = current.file,
                         media = media,
@@ -862,6 +864,13 @@ private fun MediaViewerPage(
             }
         }
     }
+}
+
+private fun mediaErrorStringRes(media: MessageMedia): Int = when {
+    media.isReel -> R.string.chat_reel_error
+    media.isPost -> R.string.chat_post_error
+    media.isStory -> R.string.chat_story_error
+    else -> R.string.chat_media_error
 }
 
 @kotlin.OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -1387,9 +1396,7 @@ private fun ExpressiveVideoPlayer(
 
         if (playbackError) {
             MediaErrorCard(
-                message = stringResource(
-                    if (media.isReel) R.string.chat_reel_error else R.string.chat_media_error,
-                ),
+                message = stringResource(mediaErrorStringRes(media)),
                 onRetry = {
                     playbackError = false
                     isBuffering = true
@@ -1941,7 +1948,7 @@ private data class SeekFeedback(
 
 private sealed interface ViewerLoadState {
     data object Loading : ViewerLoadState
-    data class Ready(val file: File) : ViewerLoadState
+    data class Ready(val file: File, val isImage: Boolean) : ViewerLoadState
     data object Failed : ViewerLoadState
 }
 

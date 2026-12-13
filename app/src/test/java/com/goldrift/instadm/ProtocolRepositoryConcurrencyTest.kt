@@ -264,6 +264,47 @@ class ProtocolRepositoryConcurrencyTest {
         )
     }
 
+    @Test
+    fun downloadSharedMediaForwardsTargetUrlAndSeparatesCarouselSlides() = runBlocking {
+        val cacheDir = tempFolder.newFolder("shared-cache")
+        val seenUrls = mutableListOf<String>()
+        val backend = FakeProtocolBackend(
+            onDownloadSharedMedia = { _, _, targetUrl, destPath ->
+                seenUrls += targetUrl
+                File(destPath).writeBytes(targetUrl.toByteArray())
+                JSONObject().put("mime_type", "image/jpeg")
+            },
+        )
+        val repo = ProtocolRepository(
+            sessionStore = FakeSessionBacking(cacheDir, """{"sessionid":"ok"}"""),
+            clientFactory = { backend },
+        )
+
+        val slide1 = MessageMedia(
+            type = "post",
+            url = "",
+            targetId = "987654321",
+            shortcode = "POST123",
+            targetUrl = "https://www.instagram.com/p/POST123/?carousel_share_child_media_id=111",
+        )
+        val slide2 = MessageMedia(
+            type = "post",
+            url = "",
+            targetId = "987654321",
+            shortcode = "POST123",
+            targetUrl = "https://www.instagram.com/p/POST123/?carousel_share_child_media_id=222",
+        )
+
+        val file1 = repo.downloadMedia("t1", "m1", slide1)
+        val file2 = repo.downloadMedia("t1", "m2", slide2)
+
+        assertEquals(listOf(slide1.targetUrl, slide2.targetUrl), seenUrls)
+        assertEquals(slide1.targetUrl, file1.readText())
+        assertEquals(slide2.targetUrl, file2.readText())
+        assertEquals("jpg", file1.extension)
+        assertEquals("jpg", file2.extension)
+    }
+
     private class FakeSessionBacking(
         override val mediaCacheDir: File,
         private var cookies: String? = null,
@@ -289,6 +330,12 @@ class ProtocolRepositoryConcurrencyTest {
         private val onSendText: () -> JSONObject = { JSONObject() },
         private val onSendMedia: (replyTo: String) -> JSONObject = { JSONObject() },
         private val onDownloadMedia: (destPath: String) -> JSONObject = { JSONObject() },
+        private val onDownloadSharedMedia: (
+            mediaId: String,
+            shortcode: String,
+            targetUrl: String,
+            destPath: String,
+        ) -> JSONObject = { _, _, _, destPath -> onDownloadMedia(destPath) },
         private val onCreateGroup: (List<String>, String, String) -> JSONObject =
             { _, _, _ -> JSONObject() },
         private val onEditGroupTitle: (String, String) -> JSONObject = { _, _ -> JSONObject() },
@@ -300,9 +347,16 @@ class ProtocolRepositoryConcurrencyTest {
         override fun exportCookiesJson(): String = exportedCookies
         override fun mailbox(limit: Int): JSONObject = JSONObject()
         override fun mailboxPage(cursor: String, limit: Int): JSONObject = JSONObject()
+        override fun folderPage(folder: String, cursor: String, limit: Int): JSONObject = JSONObject()
         override fun thread(threadId: String, limit: Int, afterCursor: String): JSONObject = JSONObject()
         override fun searchUsers(query: String): JSONObject = JSONObject()
         override fun profile(igid: String): JSONObject = JSONObject()
+        override fun notesTray(): JSONObject = JSONObject()
+        override fun createNote(text: String): JSONObject = JSONObject()
+        override fun deleteNote(trayItemId: String): JSONObject = JSONObject()
+        override fun replyNote(trayItemId: String, otherUserIGID: String, text: String): JSONObject =
+            JSONObject()
+        override fun transcribeAudio(attachmentFbid: String): JSONObject = JSONObject()
         override fun sendNewDM(recipientFbid: String, text: String, otid: String): JSONObject = JSONObject()
         override fun sendText(
             threadId: String,
@@ -310,6 +364,8 @@ class ProtocolRepositoryConcurrencyTest {
             replyTo: String,
             otid: String,
             mentionsJson: String,
+            forwardedFromThreadId: String,
+            forwardedFromOwn: Boolean,
         ): JSONObject = onSendText()
         override fun sendMedia(
             threadId: String,
@@ -320,6 +376,8 @@ class ProtocolRepositoryConcurrencyTest {
             otid: String,
             voice: Boolean,
             waveformJson: String,
+            forwardedFromThreadId: String,
+            forwardedFromOwn: Boolean,
         ): JSONObject = onSendMedia(replyTo)
         override fun markRead(
             threadId: String,
@@ -347,6 +405,14 @@ class ProtocolRepositoryConcurrencyTest {
             onAddAdmins(threadId, userIgIds)
         override fun removeAdmins(threadId: String, userIgIds: List<String>): JSONObject =
             onRemoveAdmins(threadId, userIgIds)
+        override fun mute(threadId: String, muteSeconds: Int): JSONObject =
+            JSONObject().put("thread_id", threadId).put("is_muted", muteSeconds != 0)
+        override fun pin(threadId: String, pinned: Boolean): JSONObject =
+            JSONObject().put("thread_id", threadId).put("pinned", pinned)
+        override fun deleteThread(threadId: String, markAsSpam: Boolean): JSONObject =
+            JSONObject().put("thread_id", threadId).put("mark_as_spam", markAsSpam)
+        override fun acceptMessageRequest(threadId: String): JSONObject =
+            JSONObject().put("thread_id", threadId).put("system_folder", "INBOX")
         override fun downloadMedia(
             threadId: String,
             messageId: String,
@@ -356,8 +422,9 @@ class ProtocolRepositoryConcurrencyTest {
         override fun downloadSharedMedia(
             mediaId: String,
             shortcode: String,
+            targetUrl: String,
             destPath: String,
-        ): JSONObject = onDownloadMedia(destPath)
+        ): JSONObject = onDownloadSharedMedia(mediaId, shortcode, targetUrl, destPath)
         override fun close() = Unit
     }
 }

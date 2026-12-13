@@ -22,6 +22,14 @@ private class Preferences : SharedPreferences {
     }
 }
 
+private val expectedKeys = setOf(
+    "chat_appearance", "appearance_revision", "media_cache_limit_mib",
+    "instadmx_adaptive_sync_enabled", "instadmx_adaptive_sync_standby_minutes", "instadmx_adaptive_sync_quiet_minutes",
+    "theme_mode", "dynamic_color", "double_tap_emoji", "send_typing", "send_read_receipts",
+    "show_online_status", "notification_previews", "background_sync_mode", "voice_background_playback",
+    "auto_check_updates", "notes_enabled", "voice_transcription_consent",
+)
+
 fun main() {
     val prefs = Preferences()
     val context = object : Context() {
@@ -36,6 +44,7 @@ fun main() {
         "theme_mode" to "light", "dynamic_color" to false, "appearance_revision" to 7L,
         "media_cache_limit_mib" to 500, "background_sync_mode" to "periodic", "send_read_receipts" to false,
         "send_typing" to false, "notification_previews" to false, "voice_background_playback" to false,
+        "show_online_status" to false, "notes_enabled" to false, "voice_transcription_consent" to true,
         "auto_check_updates" to false, "double_tap_emoji" to "🧪", "foreign_key" to "keep",
     ))
     val store = SettingsStore.create(context)
@@ -44,12 +53,13 @@ fun main() {
     check(old.appearance.themeMode == AppearanceThemeMode.Light && !old.appearance.dynamicColor)
     check(old.appearance.chat.accentRgb == 0x112233 && old.appearanceRevision == 7L)
     check(store.current.backgroundSyncMode == BackgroundSyncMode.Periodic && !store.current.sendReadReceipts)
+    check(!store.current.showOnlineStatus && !store.current.notesEnabled && store.current.voiceTranscriptionConsent)
     val draft = AppearanceDraft(old.appearance, revision = old.appearanceRevision).editColor(AppearanceColorSlot.Accent, "#445566")
     port.setMediaCacheLimit(MediaCacheLimit.ExtraLarge)
     store.setBackgroundSyncMode(BackgroundSyncMode.Live)
     check(port.forkSnapshot.appearanceRevision == 7L)
     check(port.applyAppearanceDraft(draft) && !port.applyAppearanceDraft(draft))
-    check(prefs.writes.size == 3 && prefs.writes.all { it.size == 15 })
+    check(prefs.writes.size == 3 && prefs.writes.all { it.keys == expectedKeys && it["show_online_status"] == false && it["notes_enabled"] == false && it["voice_transcription_consent"] == true })
     check(prefs.values["theme_mode"] == "light" && prefs.values["appearance_revision"] == 8L && prefs.values["media_cache_limit_mib"] == 1024)
     check(prefs.values["foreign_key"] == "keep")
     val reload = SettingsStore.create(context)
@@ -78,6 +88,7 @@ fun main() {
     check(appearanceReset.current.mediaCacheLimit == MediaCacheLimit.ExtraLarge)
     with(appearanceReset.current) {
         check(!sendReadReceipts && !sendTypingIndicators && !showNotificationPreviews && !voiceBackgroundPlayback && !autoCheckUpdates)
+        check(!showOnlineStatus && !notesEnabled && voiceTranscriptionConsent)
         check(doubleTapEmoji == "🧪" && backgroundSyncMode == BackgroundSyncMode.Live)
     }
     appearanceReset.reset()
@@ -89,7 +100,7 @@ fun main() {
     adaptiveStore.setAdaptiveSyncSettings(AdaptiveSyncSettings(true, 30, 10))
     check(adaptiveStore.current.usesAdaptiveSync && adaptiveStore.current.backgroundSyncMode == BackgroundSyncMode.Periodic)
     check(SettingsStore.create(context).current == adaptiveStore.current)
-    check(adaptiveStore.appearanceRevision == revision && prefs.writes.last().size == 15)
+    check(adaptiveStore.appearanceRevision == revision && prefs.writes.last().keys == expectedKeys)
     adaptiveStore.setBackgroundSyncMode(BackgroundSyncMode.Live)
     check(!adaptiveStore.current.usesAdaptiveSync && adaptiveStore.current.adaptiveSync == AdaptiveSyncSettings(false, 30, 10))
     adaptiveStore.setBackgroundSyncMode(BackgroundSyncMode.Periodic)
@@ -98,5 +109,11 @@ fun main() {
     prefs.values["instadmx_adaptive_sync_standby_minutes"] = -1
     prefs.values["instadmx_adaptive_sync_quiet_minutes"] = "corrupt"
     check(SettingsStore.create(context).current.adaptiveSync == AdaptiveSyncSettings())
-    println("PASS: production SettingsStore/codec with controlled JVM preference fixture; atomic editor writes, reload, stale drafts, reset, adaptive mode independence and corruption isolation")
+    adaptiveStore.setShowOnlineStatus(false)
+    adaptiveStore.setNotesEnabled(false)
+    adaptiveStore.setVoiceTranscriptionConsent(true)
+    check(SettingsStore.create(context).current == adaptiveStore.current)
+    check(!adaptiveStore.current.showOnlineStatus && !adaptiveStore.current.notesEnabled && adaptiveStore.current.voiceTranscriptionConsent)
+    check(prefs.writes.all { it.keys == expectedKeys } && prefs.values["foreign_key"] == "keep")
+    println("PASS: production SettingsStore/codec with controlled JVM preference fixture; atomic editor writes, reload, stale drafts, reset, adaptive mode independence, corruption isolation and upstream preference preservation")
 }

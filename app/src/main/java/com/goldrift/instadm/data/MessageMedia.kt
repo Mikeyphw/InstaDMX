@@ -26,6 +26,8 @@ data class MessageMedia(
     val localPath: String = "",
     /** Voice-note amplitudes (0..1) for the waveform. */
     val waveform: List<Float> = emptyList(),
+    val attachmentFbid: String = "",
+    val transcript: String = "",
     /**
      * Instagram view-once media. The Go core deliberately exposes no URL for
      * it, because the one allowed view belongs to the official app.
@@ -66,7 +68,7 @@ data class MessageMedia(
             type = type,
             restricted = isRestricted,
             hasSource = localPath.isNotBlank() || url.isNotBlank() || fallbackUrl.isNotBlank() ||
-                (isReel && targetId.isNotBlank()),
+                (isSharedMedia && targetId.isNotBlank()),
         )
 
     /** Instagram's store, cutout, avatar, AI, and animated stickers. */
@@ -89,7 +91,11 @@ data class MessageMedia(
     val isReel: Boolean
         get() = !isRestricted && type == "reel"
 
-    /** A post, story, or external XMA share rendered as a link card. */
+    val isPost: Boolean get() = !isRestricted && type == "post"
+    val isStory: Boolean get() = !isRestricted && type == "story"
+    val isSharedMedia: Boolean get() = isReel || isPost || isStory
+
+    /** An external or unresolvable XMA share rendered as a link card. */
     val isLink: Boolean
         get() = !isRestricted && type == "link"
 
@@ -101,7 +107,7 @@ data class MessageMedia(
         get() = when (type) {
             "video", "gif", "reel" -> true
             // A link's URL is a web page, not a playable media file.
-            "link" -> false
+            "link", "post", "story" -> false
             // A music item's URL is the 30s preview, an mp4 carrying AAC audio.
             "music" -> false
             else -> type != "audio" && fullUrl.isVideoUrl()
@@ -117,7 +123,7 @@ data class MessageMedia(
                 // Video URLs cannot be decoded as images, a link's URL is an
                 // HTML page, and a music URL is the preview mp4; show the card
                 // instead of asking Coil to load any of them as an image.
-                if (isVideo || isLink || isMusic) "" else url.ifBlank { fallbackUrl }
+                if (isVideo || isLink || isMusic || isSharedMedia) "" else url.ifBlank { fallbackUrl }
             }
         }
 

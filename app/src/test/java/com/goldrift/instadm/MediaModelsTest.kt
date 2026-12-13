@@ -96,6 +96,27 @@ class MediaModelsTest {
     }
 
     @Test
+    fun parseMediaKeepsVoiceAttachmentFbid() {
+        val parsed = parseMedia(
+            JSONArray(
+                """
+                [
+                  {
+                    "type": "audio",
+                    "url": "https://cdn.example.invalid/voice.m4a",
+                    "attachment_fbid": "1034614268988314",
+                    "duration_ms": 5364
+                  }
+                ]
+                """.trimIndent(),
+            ),
+        )
+
+        assertEquals(1, parsed.size)
+        assertEquals("1034614268988314", parsed[0].attachmentFbid)
+    }
+
+    @Test
     fun viewOnceMediaIsNotRenderedInline() {
         val media = MessageMedia(
             type = "image",
@@ -134,6 +155,55 @@ class MediaModelsTest {
         assertEquals(9f / 16f, reel.aspectRatio)
         assertEquals("123456789", reel.targetId)
         assertEquals("ABC_123", reel.shortcode)
+    }
+
+    @Test
+    fun sharedPostsAndStoriesAreSharedMediaAndSurviveParseWithoutPreview() {
+        val parsed = parseMedia(
+            JSONArray(
+                """
+                [
+                  {
+                    "type": "post",
+                    "target_id": "987654321",
+                    "shortcode": "POST123",
+                    "target_url": "https://www.instagram.com/p/POST123/"
+                  },
+                  {
+                    "type": "story",
+                    "target_id": "555666777",
+                    "target_url": "https://www.instagram.com/stories/alice/555666777/?reel_id=42"
+                  }
+                ]
+                """.trimIndent(),
+            ),
+        )
+
+        assertEquals(2, parsed.size)
+        val post = parsed[0]
+        assertTrue(post.isPost)
+        assertTrue(post.isSharedMedia)
+        assertFalse(post.isVideo)
+        assertEquals("https://www.instagram.com/p/POST123/", post.shareUrl)
+        assertEquals(1f, post.aspectRatio)
+
+        val story = parsed[1]
+        assertTrue(story.isStory)
+        assertTrue(story.isSharedMedia)
+        assertFalse(story.isVideo)
+        assertEquals("https://www.instagram.com/stories/alice/555666777/?reel_id=42", story.shareUrl)
+        assertEquals(9f / 16f, story.aspectRatio)
+    }
+
+    @Test
+    fun postRebuildsShareUrlFromShortcodeWhenTargetUrlMissing() {
+        val post = MessageMedia(
+            type = "post",
+            url = "",
+            targetId = "987654321",
+            shortcode = "POST_ABC",
+        )
+        assertEquals("https://www.instagram.com/p/POST_ABC/", post.shareUrl)
     }
 
     @Test

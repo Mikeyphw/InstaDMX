@@ -26,7 +26,7 @@ data class MediaViewerRequest(
 )
 
 internal fun isViewableChatMedia(media: MessageMedia): Boolean =
-    !media.isRestricted && (media.isVisual || media.isReel)
+    !media.isRestricted && (media.isVisual || media.isSharedMedia)
 
 /**
  * Collects all openable visual media across a chat transcript in chronological
@@ -39,6 +39,7 @@ internal fun buildChatMediaViewerRequest(
     tappedMedia: MessageMedia,
     selfSenderName: String,
     fallbackSenderName: String,
+    resolveSenderName: (ChatMessage) -> String = { it.senderName },
 ): MediaViewerRequest {
     require(isViewableChatMedia(tappedMedia)) { "Media is not viewable in the gallery" }
     val items = buildList {
@@ -48,7 +49,7 @@ internal fun buildChatMediaViewerRequest(
             }
             val senderName = when (message.sender) {
                 MessageSender.Me -> selfSenderName
-                MessageSender.Them -> message.senderName.ifBlank { fallbackSenderName }
+                MessageSender.Them -> resolveSenderName(message).ifBlank { fallbackSenderName }
             }
             for (attachment in message.media) {
                 if (!isViewableChatMedia(attachment)) continue
@@ -84,7 +85,7 @@ internal fun buildChatMediaViewerRequest(
     val senderName = when {
         tappedMessage == null -> fallbackSenderName
         tappedMessage.sender == MessageSender.Me -> selfSenderName
-        else -> tappedMessage.senderName.ifBlank { fallbackSenderName }
+        else -> resolveSenderName(tappedMessage).ifBlank { fallbackSenderName }
     }
     return MediaViewerRequest(
         threadId = threadId,

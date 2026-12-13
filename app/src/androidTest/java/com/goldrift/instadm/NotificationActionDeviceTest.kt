@@ -10,6 +10,7 @@ import com.goldrift.instadm.data.Outbox
 import com.goldrift.instadm.data.REACTION_LOG_KIND
 import com.goldrift.instadm.data.db.InstaDmDatabase
 import com.goldrift.instadm.data.db.MessageStatus
+import com.goldrift.instadm.data.db.OutboxKind
 import com.goldrift.instadm.service.ACTION_LIKE
 import com.goldrift.instadm.service.ACTION_REPLY
 import com.goldrift.instadm.service.NotificationActions
@@ -42,7 +43,6 @@ class NotificationActionDeviceTest {
     private lateinit var scope: CoroutineScope
     private lateinit var outbox: Outbox
     private lateinit var dir: File
-    private lateinit var protocol: FakeProtocol
     private lateinit var actions: NotificationActions
     private var settings = AppSettings()
 
@@ -72,11 +72,9 @@ class NotificationActionDeviceTest {
             clock = { now },
             retryBackoffMs = 10,
         )
-        protocol = FakeProtocol(cookies = true)
         settings = AppSettings()
         actions = NotificationActions(
             chatStore = store,
-            repository = protocol,
             outbox = outbox,
             settings = { settings },
         )
@@ -113,7 +111,8 @@ class NotificationActionDeviceTest {
         actions.handle(ACTION_REPLY, target("mid.2", tsNewest), "on my way")
 
         assertEquals(tsNewest, watermark("thread-1"))
-        assertEquals("mid.2", protocol.reads.single().messageId)
+        val read = queuedAction("thread-1", OutboxKind.READ)
+        assertEquals("mid.2", read.optString("message_id"))
     }
 
     @Test
@@ -121,29 +120,27 @@ class NotificationActionDeviceTest {
         actions.handle(ACTION_REPLY, target("mid.pending", tsPending, PENDING_THREAD_ID), "hi")
 
         assertEquals(tsPending, watermark(PENDING_THREAD_ID))
-        assertTrue(protocol.reads.isEmpty())
+        assertTrue(queuedActions(PENDING_THREAD_ID, OutboxKind.READ).isEmpty())
     }
 
     @Test
     fun replyPublishesTheNewestLineItAnswers() = runBlocking {
         actions.handle(ACTION_REPLY, target("mid.2", tsNewest), "on my way")
 
-        val read = protocol.reads.single()
-        assertEquals("thread-1", read.threadId)
-        assertEquals("mid.2", read.messageId)
-        assertEquals("long-thread-1", read.longThreadId)
-        assertEquals(tsNewest, read.timestampMs)
+        val read = queuedAction("thread-1", OutboxKind.READ)
+        assertEquals("mid.2", read.optString("message_id"))
+        assertEquals("long-thread-1", read.optString("long_thread_id"))
+        assertEquals(tsNewest, read.optLong("timestamp_ms"))
     }
 
     @Test
     fun likeReactsWithTheDoubleTapEmojiAndStoresTheViewerReaction() = runBlocking {
         actions.handle(ACTION_LIKE, target("mid.2", tsNewest))
 
-        val react = protocol.reacts.single()
-        assertEquals("thread-1", react.threadId)
-        assertEquals("mid.2", react.messageId)
-        assertEquals(settings.doubleTapEmoji, react.emoji)
-        assertFalse(react.remove)
+        val react = queuedAction("thread-1", OutboxKind.REACTION)
+        assertEquals("mid.2", react.optString("message_id"))
+        assertEquals(settings.doubleTapEmoji, react.optString("emoji"))
+        assertFalse(react.optBoolean("remove"))
 
         val reaction = store.observeThread("thread-1").first()
             .single { it.message.id == "mid.2" }
@@ -177,11 +174,11 @@ class NotificationActionDeviceTest {
         store.tombstoneMessage("mid.2")
 
         actions.handle(ACTION_LIKE, target("mid.2", tsNewest))
-        assertTrue(protocol.reacts.isEmpty())
+        assertTrue(queuedActions("thread-1", OutboxKind.REACTION).isEmpty())
 
         actions.handle(ACTION_REPLY, target("mid.2", tsNewest), "on my way")
         assertEquals(tsNewest, watermark("thread-1"))
-        assertTrue("deleted message must not carry a receipt", protocol.reads.isEmpty())
+        assertTrue("deleted message must not carry a receipt", queuedActions("thread-1", OutboxKind.READ).isEmpty())
     }
 
     @Test
@@ -189,10 +186,18 @@ class NotificationActionDeviceTest {
         actions.handle(ACTION_REPLY, target("mid.gone", tsFallback), "on my way")
 
         assertEquals(tsFallback, watermark("thread-1"))
-        val read = protocol.reads.single()
-        assertEquals("mid.gone", read.messageId)
-        assertEquals(tsFallback, read.timestampMs)
+        val read = queuedAction("thread-1", OutboxKind.READ)
+        assertEquals("mid.gone", read.optString("message_id"))
+        assertEquals(tsFallback, read.optLong("timestamp_ms"))
     }
+
+    private suspend fun queuedActions(threadId: String, kind: String): List<JSONObject> =
+        db.outbox().queuedForThread(threadId)
+            .filter { it.kind == kind }
+            .map { JSONObject(it.payloadJson) }
+
+    private suspend fun queuedAction(threadId: String, kind: String): JSONObject =
+        queuedActions(threadId, kind).single()
 
     private fun target(
         messageId: String,

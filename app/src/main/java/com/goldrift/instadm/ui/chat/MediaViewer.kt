@@ -46,6 +46,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
@@ -404,9 +405,83 @@ internal fun resolveCachedMediaFile(localPath: String): File? {
     return candidate.takeIf { usableCacheFile(it) && !it.name.endsWith(".download") }
 }
 
+private val IMAGE_MEDIA_EXTENSIONS = setOf("gif", "webp", "png", "jpg", "jpeg")
+private val IMAGE_FTYP_BRANDS = setOf("avif", "heic", "heix", "mif1")
+
+/**
+ * Classifies whether a cached media file should be decoded as an image (GIF,
+ * WebP, PNG, JPEG) rather than handed to ExoPlayer. Outgoing keyboard/gallery
+ * GIFs stay cached as `.gif` files even after Instagram echoes them back as
+ * `kind = "gif"` animated media, and ExoPlayer cannot play GIF containers.
+ */
+internal fun isImageMediaFile(file: File): Boolean {
+    val header = ByteArray(12)
+    val read = runCatching {
+        file.inputStream().use { it.read(header) }
+    }.getOrDefault(0)
+
+    if (read >= 6 &&
+        header[0] == 'G'.code.toByte() &&
+        header[1] == 'I'.code.toByte() &&
+        header[2] == 'F'.code.toByte() &&
+        header[3] == '8'.code.toByte() &&
+        (header[4] == '7'.code.toByte() || header[4] == '9'.code.toByte()) &&
+        header[5] == 'a'.code.toByte()
+    ) {
+        return true
+    }
+    if (read >= 12 &&
+        header[0] == 'R'.code.toByte() &&
+        header[1] == 'I'.code.toByte() &&
+        header[2] == 'F'.code.toByte() &&
+        header[3] == 'F'.code.toByte() &&
+        header[8] == 'W'.code.toByte() &&
+        header[9] == 'E'.code.toByte() &&
+        header[10] == 'B'.code.toByte() &&
+        header[11] == 'P'.code.toByte()
+    ) {
+        return true
+    }
+    if (read >= 8 &&
+        header[0] == 0x89.toByte() &&
+        header[1] == 0x50.toByte() &&
+        header[2] == 0x4E.toByte() &&
+        header[3] == 0x47.toByte() &&
+        header[4] == 0x0D.toByte() &&
+        header[5] == 0x0A.toByte() &&
+        header[6] == 0x1A.toByte() &&
+        header[7] == 0x0A.toByte()
+    ) {
+        return true
+    }
+    if (read >= 3 &&
+        header[0] == 0xFF.toByte() &&
+        header[1] == 0xD8.toByte() &&
+        header[2] == 0xFF.toByte()
+    ) {
+        return true
+    }
+    if (read >= 12 &&
+        header[4] == 'f'.code.toByte() &&
+        header[5] == 't'.code.toByte() &&
+        header[6] == 'y'.code.toByte() &&
+        header[7] == 'p'.code.toByte()
+    ) {
+        val brand = String(header, 8, 4, Charsets.ISO_8859_1).lowercase(Locale.US)
+        return brand in IMAGE_FTYP_BRANDS
+    }
+    return file.extension.lowercase(Locale.US) in IMAGE_MEDIA_EXTENSIONS
+}
+
+private data class ResolvedInlineGif(
+    val file: File,
+    val isImage: Boolean,
+)
+
 /**
  * Resolves a GIF from its local cache or the Go client once its row settles in
- * the viewport, then loops it inline while it holds a slot in [InlineGifPool].
+ * the viewport, then animates it inline (via Coil for `.gif`/image files or
+ * ExoPlayer while it holds a slot in [InlineGifPool] for `.mp4` clips).
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -420,8 +495,10 @@ private fun InlineGif(
     val pool = LocalInlineGifPool.current
     val gifKey = remember(messageId, media.partIndex) { "$messageId:${media.partIndex}" }
     var visible by remember(gifKey) { mutableStateOf(false) }
-    var file by remember(gifKey) { mutableStateOf<File?>(null) }
-    var failed by remember(gifKey) { mutableStateOf(false) }
+    var resolved by remember(gifKey, media) { mutableStateOf<ResolvedInlineGif?>(null) }
+    var failed by remember(gifKey, media) { mutableStateOf(false) }
+    var playbackFailed by remember(gifKey, media) { mutableStateOf(false) }
+    val needsVideoSlot = !media.isRestricted && visible && resolved?.isImage != true && !playbackFailed
     val canPlay by remember(pool, gifKey) {
         derivedStateOf { pool.isActive(gifKey) }
     }
@@ -430,21 +507,26 @@ private fun InlineGif(
         onDispose { pool.setVisible(gifKey, false) }
     }
 
-    LaunchedEffect(pool, gifKey, visible) {
-        pool.setVisible(gifKey, visible)
+    LaunchedEffect(pool, gifKey, needsVideoSlot) {
+        pool.setVisible(gifKey, needsVideoSlot)
     }
 
     LaunchedEffect(gifKey, threadId, media, visible) {
-        file = null
+        resolved = null
         failed = false
+        playbackFailed = false
         if (!visible || media.isRestricted) return@LaunchedEffect
         try {
-            file = if (messageId.startsWith("local:")) {
+            val file = if (messageId.startsWith("local:")) {
                 withContext(Dispatchers.IO) { resolveCachedMediaFile(media.localPath) }
             } else {
                 loadMedia?.invoke(threadId, messageId, media)
             }
-            failed = file == null
+            if (file != null) {
+                resolved = ResolvedInlineGif(file, withContext(Dispatchers.IO) { isImageMediaFile(file) })
+            } else {
+                failed = true
+            }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
@@ -459,19 +541,61 @@ private fun InlineGif(
         ) { visible = it },
         contentAlignment = Alignment.Center,
     ) {
-        val loaded = file
-        if (loaded != null && canPlay) {
-            LoopingVideo(
-                file = loaded,
-                modifier = Modifier.fillMaxSize(),
-            )
-        } else {
-            ThumbnailImage(media = media, modifier = Modifier.fillMaxSize())
-            if (loaded == null && visible && !failed) {
-                ContainedLoadingIndicator(modifier = Modifier.size(52.dp))
+        val loaded = resolved
+        when {
+            loaded != null && loaded.isImage -> {
+                AnimatedGifImage(
+                    file = loaded.file,
+                    media = media,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+
+            loaded != null && canPlay && !playbackFailed -> {
+                LoopingVideo(
+                    file = loaded.file,
+                    shutter = { ThumbnailImage(media = media, modifier = Modifier.fillMaxSize()) },
+                    onPlaybackError = { playbackFailed = true },
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+
+            else -> {
+                ThumbnailImage(media = media, modifier = Modifier.fillMaxSize())
+                if (loaded == null && visible && !failed) {
+                    ContainedLoadingIndicator(modifier = Modifier.size(52.dp))
+                }
             }
         }
     }
+}
+
+@Composable
+private fun AnimatedGifImage(
+    file: File,
+    media: MessageMedia,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val request = remember(context, file) {
+        ImageRequest.Builder(context)
+            .data(file)
+            // A crossfade restarts the animation from frame zero.
+            .crossfade(false)
+            .build()
+    }
+    var failed by remember(file) { mutableStateOf(false) }
+    if (failed) {
+        ThumbnailImage(media = media, modifier = modifier)
+        return
+    }
+    AsyncImage(
+        model = request,
+        contentDescription = stringResource(R.string.chat_media_open),
+        contentScale = ContentScale.Crop,
+        modifier = modifier,
+        onState = { state -> failed = state is AsyncImagePainter.State.Error },
+    )
 }
 
 @androidx.annotation.OptIn(UnstableApi::class)
@@ -504,10 +628,13 @@ internal fun PlaybackException.isDecoderFailure(): Boolean = isDecoderFailureCod
 @Composable
 private fun LoopingVideo(
     file: File,
+    shutter: @Composable () -> Unit,
+    onPlaybackError: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val latestOnPlaybackError by rememberUpdatedState(onPlaybackError)
     var preferSoftwareDecoder by remember(file) { mutableStateOf(false) }
     val exoPlayer = remember(file, preferSoftwareDecoder) {
         createExoPlayer(
@@ -529,6 +656,8 @@ private fun LoopingVideo(
             override fun onPlayerError(error: PlaybackException) {
                 if (!preferSoftwareDecoder && error.isDecoderFailure()) {
                     preferSoftwareDecoder = true
+                } else {
+                    latestOnPlaybackError()
                 }
             }
         }
@@ -553,6 +682,7 @@ private fun LoopingVideo(
         modifier = modifier,
         surfaceType = SURFACE_TYPE_TEXTURE_VIEW,
         contentScale = ContentScale.Crop,
+        shutter = shutter,
     )
 }
 

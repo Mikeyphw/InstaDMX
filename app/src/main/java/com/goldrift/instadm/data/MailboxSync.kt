@@ -32,6 +32,11 @@ class MailboxSync(
         repository.loadOlderConversations(cursor).also { chatStore.ingestMailbox(it) }
     }
 
+    /** Fetches a page of [folder] (`PENDING`, `SPAM`, or `INBOX`) and stores it in Room. */
+    suspend fun fetchFolder(folder: String, cursor: String = ""): JSONObject = mutex.withLock {
+        repository.loadFolder(folder, cursor).also { chatStore.ingestFolder(it, folder) }
+    }
+
     suspend fun reconcileUnreadThreads(limit: Int = READ_RECONCILE_LIMIT) {
         if (!readSyncMutex.tryLock()) return
         try {

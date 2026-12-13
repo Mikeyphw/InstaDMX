@@ -100,6 +100,9 @@ interface MessageDao {
     @Query("SELECT COUNT(*) FROM messages WHERE thread_id = :threadId")
     suspend fun count(threadId: String): Int
 
+    @Query("SELECT COUNT(*) FROM messages WHERE status != 'deleted'")
+    suspend fun countAll(): Int
+
     @Query(
         "SELECT EXISTS(SELECT 1 FROM messages WHERE thread_id = :threadId " +
             "AND id != :excludingId AND status IN ('pending', 'sending'))",
@@ -181,6 +184,14 @@ interface MessageDao {
             "WHERE message_id = :messageId AND part_index = :partIndex AND view_once = 0 AND view_mode = ''",
     )
     suspend fun setAttachmentWaveform(messageId: String, partIndex: Int, waveform: String)
+
+    @Query(
+        "UPDATE attachments SET transcript = :transcript " +
+            "WHERE message_id = :messageId AND part_index = :partIndex AND view_once = 0 AND view_mode = '' " +
+            "AND kind = 'audio' AND remote_fbid = :attachmentFbid AND remote_fbid != '' " +
+            "AND message_id IN (SELECT id FROM messages WHERE thread_id = :threadId AND status != 'deleted')",
+    )
+    suspend fun setAttachmentTranscript(threadId: String, messageId: String, partIndex: Int, attachmentFbid: String, transcript: String): Int
 
     /**
      * Forgets downloaded copies after the media cache is cleared. Pending and

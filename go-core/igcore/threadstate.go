@@ -27,6 +27,22 @@ type PinResult struct {
 	ResponseThreadID string `json:"response_thread_id,omitempty"`
 }
 
+type DeleteThreadResult struct {
+	ProtocolVersion  string `json:"protocol_version"`
+	ThreadID         string `json:"thread_id"`
+	MarkAsSpam       bool   `json:"mark_as_spam,omitempty"`
+	ResponseThreadID string `json:"response_thread_id,omitempty"`
+}
+
+type AcceptMessageRequestResult struct {
+	ProtocolVersion    string `json:"protocol_version"`
+	ThreadID           string `json:"thread_id"`
+	Folder             string `json:"folder,omitempty"`
+	SystemFolder       string `json:"system_folder,omitempty"`
+	ResponseThreadID   string `json:"response_thread_id,omitempty"`
+	OfflineThreadingID string `json:"offline_threading_id"`
+}
+
 // SetMuted mutes a thread for muteSeconds seconds. -1 means forever and 0
 // unmutes.
 func (c *Client) SetMuted(ctx context.Context, threadID string, muteSeconds int) (*MuteResult, error) {
@@ -120,4 +136,102 @@ func buildPinThreadRequest(threadID string, pin bool) *slidetypes.PinThreadReque
 		ThreadID: threadID,
 		Pin:      pin,
 	}
+}
+
+// DeleteThread hides a thread from the viewer's inbox. When markAsSpam is true,
+// Instagram also routes future message requests from the sender to spam.
+func (c *Client) DeleteThread(ctx context.Context, threadID string, markAsSpam bool) (*DeleteThreadResult, error) {
+	if c == nil || c.inner == nil {
+		return nil, errors.New("client is not initialized")
+	}
+	threadID = strings.TrimSpace(threadID)
+	if threadID == "" {
+		return nil, errors.New("thread ID is required")
+	}
+	if _, err := c.bootstrap(ctx); err != nil {
+		return nil, err
+	}
+
+	c.rpcMu.Lock()
+	response, err := c.inner.DeleteThread(ctx, buildDeleteThreadRequest(threadID, markAsSpam))
+	c.rpcMu.Unlock()
+	if err != nil {
+		return nil, err
+	}
+	if response == nil {
+		return nil, errors.New("Instagram returned an empty delete thread response")
+	}
+
+	return newDeleteThreadResult(threadID, markAsSpam, response), nil
+}
+
+func buildDeleteThreadRequest(threadID string, markAsSpam bool) *slidetypes.DeleteThreadRequest {
+	return &slidetypes.DeleteThreadRequest{
+		ThreadID:   threadID,
+		MarkAsSpam: markAsSpam,
+	}
+}
+
+func newDeleteThreadResult(threadID string, markAsSpam bool, response *slidetypes.DeleteThreadResponse) *DeleteThreadResult {
+	result := &DeleteThreadResult{
+		ProtocolVersion: ProtocolVersion,
+		ThreadID:        threadID,
+		MarkAsSpam:      markAsSpam,
+	}
+	if response != nil {
+		result.ResponseThreadID = response.HideThread.ID
+	}
+	return result
+}
+
+// AcceptMessageRequest moves a pending or spam message request into the main inbox.
+func (c *Client) AcceptMessageRequest(ctx context.Context, threadID string) (*AcceptMessageRequestResult, error) {
+	if c == nil || c.inner == nil {
+		return nil, errors.New("client is not initialized")
+	}
+	threadID = strings.TrimSpace(threadID)
+	if threadID == "" {
+		return nil, errors.New("thread ID is required")
+	}
+	otid := strconv.FormatInt(methods.GenerateEpochID(), 10)
+	if _, err := c.bootstrap(ctx); err != nil {
+		return nil, err
+	}
+
+	c.rpcMu.Lock()
+	response, err := c.inner.AcceptMessageRequest(ctx, buildAcceptMessageRequestRequest(threadID, otid))
+	c.rpcMu.Unlock()
+	if err != nil {
+		return nil, err
+	}
+	if response == nil {
+		return nil, errors.New("Instagram returned an empty accept message request response")
+	}
+
+	return newAcceptMessageRequestResult(threadID, otid, response), nil
+}
+
+func buildAcceptMessageRequestRequest(threadID, otid string) *slidetypes.AcceptMessageRequestRequest {
+	return &slidetypes.AcceptMessageRequestRequest{
+		ThreadID:           threadID,
+		IGInboxFolder:      nil,
+		OfflineThreadingID: otid,
+	}
+}
+
+func newAcceptMessageRequestResult(threadID, otid string, response *slidetypes.AcceptMessageRequestResponse) *AcceptMessageRequestResult {
+	result := &AcceptMessageRequestResult{
+		ProtocolVersion:    ProtocolVersion,
+		ThreadID:           threadID,
+		SystemFolder:       FolderInbox,
+		OfflineThreadingID: otid,
+	}
+	if response != nil {
+		result.Folder = strings.TrimSpace(response.Data.Folder)
+		if sf := strings.TrimSpace(response.Data.SystemFolder); sf != "" {
+			result.SystemFolder = sf
+		}
+		result.ResponseThreadID = response.Data.ThreadID
+	}
+	return result
 }

@@ -46,6 +46,11 @@ class RealtimeRecorder(
             "admin.change" -> adminChange(event)
             "thread.name" -> threadName(event)
             "thread.image" -> threadImage(event)
+            "thread.mute" -> threadMute(event)
+            "thread.pin" -> threadPin(event)
+            "thread.delete" -> threadDelete(event)
+            "thread.folder" -> threadFolder(event)
+            "resnapshot" -> scope.launch { runCatching { refreshMailbox() } }
         }
     }
 
@@ -57,6 +62,28 @@ class RealtimeRecorder(
     private suspend fun threadImage(event: RealtimeEvent) {
         if (event.threadId.isBlank()) return
         chatStore.updateAvatar(event.threadId, event.threadImageUrl)
+    }
+
+    private suspend fun threadMute(event: RealtimeEvent) {
+        if (event.threadId.isBlank()) return
+        chatStore.updateMuted(event.threadId, event.isMuted)
+    }
+
+    private suspend fun threadPin(event: RealtimeEvent) {
+        if (event.threadId.isBlank()) return
+        chatStore.updatePinned(event.threadId, event.isPinned)
+    }
+
+    private suspend fun threadDelete(event: RealtimeEvent) {
+        if (event.threadId.isBlank()) return
+        chatStore.deleteThread(event.threadId)
+    }
+
+    private suspend fun threadFolder(event: RealtimeEvent) {
+        if (event.threadId.isBlank()) return
+        val targetFolder = event.folder.trim().uppercase()
+        if (targetFolder.isBlank()) return
+        chatStore.updateFolder(event.threadId, targetFolder, event.igInboxFolder.trim())
     }
 
     private suspend fun memberJoin(event: RealtimeEvent) {
@@ -176,10 +203,11 @@ class RealtimeRecorder(
         if (event.threadId.isBlank() || messageID.isBlank() || event.reaction.isBlank()) return
 
         if (event.type == "reaction.remove") {
+            if (event.fromViewer) {
+                chatStore.removeViewerReaction(messageID)
+            }
             if (event.participantFbid != 0L) {
                 chatStore.removeReaction(messageID, event.participantFbid)
-            } else if (event.fromViewer) {
-                chatStore.removeViewerReaction(messageID)
             }
             return
         }

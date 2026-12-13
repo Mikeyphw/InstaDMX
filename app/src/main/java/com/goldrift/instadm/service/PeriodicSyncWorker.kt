@@ -1,11 +1,11 @@
 package com.goldrift.instadm.service
 
 import android.content.Context
-import android.util.Log
 import android.os.SystemClock
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.goldrift.instadm.InstaDmApplication
+import com.goldrift.instadm.data.AppLog
 import com.goldrift.instadm.data.BackgroundSyncMode
 import com.goldrift.instadm.data.RealtimeEvent
 import com.goldrift.instadm.data.RealtimeMessage
@@ -66,11 +66,12 @@ class PeriodicSyncWorker(
                 delay(nextDelay)
                 followup = true
             }
+            AppLog.i(TAG, "periodic sync completed")
             Result.success()
         } catch (error: CancellationException) {
             throw error
         } catch (error: Throwable) {
-            Log.w(TAG, "periodic sync failed: ${error.javaClass.simpleName}")
+            AppLog.w(TAG, "periodic sync failed: ${error.javaClass.simpleName}")
             Result.retry()
         } finally {
             acquired?.let { adaptive.finishWorker(it, continueAfter) }

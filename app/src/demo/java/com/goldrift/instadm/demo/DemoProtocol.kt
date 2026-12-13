@@ -26,12 +26,16 @@ import java.util.concurrent.atomic.AtomicInteger
  * are accepted and applied by the Room/outbox code paths exactly like a real
  * response would be.
  */
+private const val OWN_DEMO_NOTE_ID = "demo-own-note"
+
 internal class DemoProtocol(
     private val context: Context,
     private val chatStore: ChatStore,
     private val seeder: DemoSeeder,
     private val scope: CoroutineScope,
 ) : ProtocolApi {
+    private val demoNotes = mutableListOf<JSONObject>()
+    private var demoNotesSeeded = false
     private val olderPagesServed = mutableSetOf<String>()
     private val olderInboxServed = mutableSetOf<String>()
     private val echoCounter = AtomicInteger()
@@ -46,7 +50,43 @@ internal class DemoProtocol(
             val senders = listOf("demo_maya", "demo_design").associateWith { threadId ->
                 seeder.otherPeople(threadId).map { it.fbid }.take(2)
             }
+            val activeNowFbids = listOf("demo_maya", "demo_dev").mapNotNull { threadId ->
+                seeder.otherPeople(threadId).firstOrNull()?.fbid
+            }
+            val recentMinutesFbid = seeder.otherPeople("demo_sofia").firstOrNull()?.fbid
+            val recentHoursFbid = seeder.otherPeople("demo_noah").firstOrNull()?.fbid
             while (true) {
+                val nowSeconds = System.currentTimeMillis() / 1_000
+                activeNowFbids.forEach { fbid ->
+                    RealtimeBus.publish(
+                        RealtimeEvent(
+                            type = "presence",
+                            participantFbid = fbid,
+                            presenceStatus = 2,
+                            lastActiveSeconds = nowSeconds,
+                        ),
+                    )
+                }
+                recentMinutesFbid?.let { fbid ->
+                    RealtimeBus.publish(
+                        RealtimeEvent(
+                            type = "presence",
+                            participantFbid = fbid,
+                            presenceStatus = 0,
+                            lastActiveSeconds = nowSeconds - 12 * 60,
+                        ),
+                    )
+                }
+                recentHoursFbid?.let { fbid ->
+                    RealtimeBus.publish(
+                        RealtimeEvent(
+                            type = "presence",
+                            participantFbid = fbid,
+                            presenceStatus = 0,
+                            lastActiveSeconds = nowSeconds - 3 * 3_600,
+                        ),
+                    )
+                }
                 senders.forEach { (threadId, igIds) ->
                     igIds.forEach { igId ->
                         RealtimeBus.publish(
@@ -81,6 +121,17 @@ internal class DemoProtocol(
             .put("threads", JSONArray())
             .put("has_next_page", false)
             .put("end_cursor", "")
+    }
+
+    override suspend fun loadFolder(folder: String, cursor: String): JSONObject {
+        if (cursor.isNotBlank()) {
+            return JSONObject()
+                .put("folder", folder.trim().uppercase())
+                .put("threads", JSONArray())
+                .put("has_next_page", false)
+                .put("end_cursor", "")
+        }
+        return seeder.folderPage(folder)
     }
 
     override suspend fun loadThread(threadId: String): JSONObject = seeder.thread(threadId)
@@ -121,6 +172,100 @@ internal class DemoProtocol(
             .put("is_restricted", person.restricted)
     }
 
+    override suspend fun loadNotesTray(): JSONObject {
+        seededDemoNotes()
+        return JSONObject()
+            .put("protocol_version", "1")
+            .put("items", JSONArray(demoNotes))
+    }
+
+    override suspend fun transcribeAudio(attachmentFbid: String): String {
+        delay(600)
+        return "Hi! I just got your voice message. Let's catch up tonight."
+    }
+
+    override suspend fun createNote(text: String): JSONObject {
+        val viewer = seeder.personForFbid(DemoData.viewerFbid)
+        val author = viewer?.let(::demoAuthorJson) ?: JSONObject()
+            .put("ig_id", DemoData.viewerFbid.toString())
+            .put("fbid", DemoData.viewerFbid)
+            .put("username", "alex.rivera")
+            .put("name", "Alex Rivera")
+            .put("is_viewer", true)
+        val note = JSONObject()
+            .put("tray_item_id", OWN_DEMO_NOTE_ID)
+            .put("type", "note")
+            .put("text", text.trim())
+            .put("audience", 0)
+            .put("note_style", 0)
+            .put("is_emoji_only", false)
+            .put("created_at_ms", System.currentTimeMillis())
+            .put("author", author)
+        seededDemoNotes()
+        demoNotes.removeAll { it.optBoolean("is_own_demo_note") }
+        note.put("is_own_demo_note", true)
+        demoNotes += note
+        return note
+    }
+
+    override suspend fun deleteNote(trayItemId: String): JSONObject {
+        seededDemoNotes()
+        demoNotes.removeAll { it.optString("tray_item_id") == trayItemId }
+        return JSONObject().put("tray_item_id", trayItemId).put("deleted", true)
+    }
+
+    override suspend fun replyNote(
+        trayItemId: String,
+        otherUserIGID: String,
+        text: String,
+    ): JSONObject = JSONObject()
+        .put("tray_item_id", trayItemId)
+        .put("other_user_igid", otherUserIGID)
+        .put("sent", true)
+
+    private fun demoAuthorJson(person: DemoPerson): JSONObject = JSONObject()
+        .put("ig_id", person.fbid.toString())
+        .put("fbid", person.fbid)
+        .put("username", person.username)
+        .put("name", person.name)
+        .put("avatar_url", profilePhotoUrl(person))
+        .put("is_viewer", person.isViewer)
+
+    private suspend fun seededDemoNotes() {
+        if (demoNotesSeeded) return
+        demoNotesSeeded = true
+        seeder.ensureSeeded()
+        seeder.personForFbid(200_000_000_000_001L)?.let { maya ->
+            demoNotes += JSONObject()
+                .put("tray_item_id", "demo-maya-note")
+                .put("type", "note")
+                .put("text", "Maya demo note")
+                .put("audience", 0)
+                .put("note_style", 0)
+                .put("created_at_ms", System.currentTimeMillis() - 60_000)
+                .put("author", demoAuthorJson(maya))
+        }
+        seeder.personForFbid(200_000_000_000_002L)?.let { dev ->
+            demoNotes += JSONObject()
+                .put("tray_item_id", "demo-dev-note")
+                .put("type", "note")
+                .put("text", "")
+                .put("audience", 0)
+                .put("note_style", 1)
+                .put("created_at_ms", System.currentTimeMillis() - 30_000)
+                .put("author", demoAuthorJson(dev))
+                .put(
+                    "music",
+                    JSONObject()
+                        .put("title", "Demo Song")
+                        .put("artist", "Demo Artist")
+                        .put("audio_cluster_id", "demo-cluster")
+                        .put("start_time_ms", 0),
+                )
+        }
+        // No seeded own note: the tray's first cell stays in the "Add yours" state.
+    }
+
     override suspend fun sendNewDm(recipientFbid: String, text: String, otid: String): JSONObject {
         val fbid = recipientFbid.toLongOrNull() ?: 0
         val person = seeder.personForFbid(fbid)
@@ -146,9 +291,12 @@ internal class DemoProtocol(
         replyTo: String,
         otid: String,
         mentionsJson: String,
+        forwardedFromThreadId: String,
+        forwardedFromOwn: Boolean,
     ): JSONObject {
         scheduleReply(threadId)
         return sentMessage(threadId, text, otid)
+            .put("is_forwarded", forwardedFromThreadId.isNotBlank())
     }
 
     override suspend fun sendMedia(
@@ -160,12 +308,15 @@ internal class DemoProtocol(
         otid: String,
         voice: Boolean,
         waveformJson: String,
+        forwardedFromThreadId: String,
+        forwardedFromOwn: Boolean,
     ): JSONObject {
         scheduleReply(threadId)
         return JSONObject()
             .put("message_id", "demo_sent_${otid.ifBlank { echoCounter.incrementAndGet().toString() }}")
             .put("timestamp_ms", System.currentTimeMillis())
             .put("offline_threading_id", otid)
+            .put("is_forwarded", forwardedFromThreadId.isNotBlank())
     }
 
     override suspend fun markRead(
@@ -327,6 +478,47 @@ internal class DemoProtocol(
             .put("admin_user_ids", JSONArray().apply { admins.forEach(::put) })
     }
 
+    override suspend fun setMuted(threadId: String, muteSeconds: Int): JSONObject {
+        val muted = muteSeconds != 0
+        seeder.setMuted(threadId, muted)
+        val muteUntilMs = when {
+            muteSeconds == 0 -> 0L
+            muteSeconds < 0 -> -1L
+            else -> System.currentTimeMillis() + muteSeconds * 1_000L
+        }
+        return JSONObject()
+            .put("protocol_version", "1")
+            .put("thread_id", threadId)
+            .put("mute_seconds", muteSeconds)
+            .put("is_muted", muted)
+            .put("mute_until_ms", muteUntilMs)
+    }
+
+    override suspend fun setPinned(threadId: String, pinned: Boolean): JSONObject {
+        seeder.setPinned(threadId, pinned)
+        return JSONObject()
+            .put("protocol_version", "1")
+            .put("thread_id", threadId)
+            .put("pinned", pinned)
+    }
+
+    override suspend fun deleteThread(threadId: String, markAsSpam: Boolean): JSONObject {
+        seeder.deleteThread(threadId)
+        return JSONObject()
+            .put("protocol_version", "1")
+            .put("thread_id", threadId)
+            .put("mark_as_spam", markAsSpam)
+    }
+
+    override suspend fun acceptMessageRequest(threadId: String): JSONObject {
+        seeder.acceptMessageRequest(threadId)
+        return JSONObject()
+            .put("protocol_version", "1")
+            .put("thread_id", threadId)
+            .put("folder", "PRIMARY")
+            .put("system_folder", "INBOX")
+    }
+
     override suspend fun downloadMedia(
         threadId: String,
         messageId: String,
@@ -426,6 +618,24 @@ internal class DemoProtocol(
         )
     }
 
+    /** Updates a demo thread's mute state through the same path a `thread.mute` delta uses. */
+    suspend fun simulateThreadMute(threadId: String, isMuted: Boolean) {
+        seeder.setMuted(threadId, isMuted)
+        chatStore.updateMuted(threadId, isMuted)
+        RealtimeBus.publish(
+            RealtimeEvent(type = "thread.mute", threadId = threadId, isMuted = isMuted),
+        )
+    }
+
+    /** Updates a demo thread's pin state through the same path a `thread.pin` delta uses. */
+    suspend fun simulateThreadPin(threadId: String, isPinned: Boolean) {
+        seeder.setPinned(threadId, isPinned)
+        chatStore.updatePinned(threadId, isPinned)
+        RealtimeBus.publish(
+            RealtimeEvent(type = "thread.pin", threadId = threadId, isPinned = isPinned),
+        )
+    }
+
     private fun replyFor(threadId: String): String = when (threadId) {
         "demo_maya" -> "perfect — see you at 8!"
         "demo_design" -> "love it, let's do it"
@@ -436,7 +646,7 @@ internal class DemoProtocol(
     }
 
     private fun mediaAsset(media: MessageMedia): String {
-        if (media.isReel) return "clip.mp4"
+        if (media.isReel || media.isStory) return "clip.mp4"
         // The demo has one playable track, and a music item's artwork is never audio.
         if (media.isMusic) return "voice_note.m4a"
         val candidates = listOf(

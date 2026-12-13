@@ -5,10 +5,14 @@ import com.goldrift.instadm.ui.chat.ADMIN_KIND
 import com.goldrift.instadm.ui.chat.ADMIN_RESTRICTED_KIND
 import com.goldrift.instadm.ui.chat.CALL_KIND
 import com.goldrift.instadm.ui.chat.ChatMessage
+import com.goldrift.instadm.ui.chat.Contact
+import com.goldrift.instadm.ui.chat.ConversationParticipant
 import com.goldrift.instadm.ui.chat.EDIT_WINDOW_MS
 import com.goldrift.instadm.ui.chat.MAX_MESSAGE_LENGTH
 import com.goldrift.instadm.ui.chat.MessageReaction
 import com.goldrift.instadm.ui.chat.MessageSender
+import com.goldrift.instadm.ui.chat.ReactionBadgeSummary
+import com.goldrift.instadm.ui.chat.ResolvedReaction
 import com.goldrift.instadm.ui.chat.applyReactionDelta
 import com.goldrift.instadm.ui.chat.applyReactionToMessages
 import com.goldrift.instadm.ui.chat.assignSendReplies
@@ -16,12 +20,15 @@ import com.goldrift.instadm.ui.chat.canEdit
 import com.goldrift.instadm.ui.chat.canReact
 import com.goldrift.instadm.ui.chat.canReply
 import com.goldrift.instadm.ui.chat.canUnsend
+import com.goldrift.instadm.ui.chat.deduplicateReactions
 import com.goldrift.instadm.ui.chat.editedText
 import com.goldrift.instadm.ui.chat.isAdminNotice
 import com.goldrift.instadm.ui.chat.isAdminNoticeKind
 import com.goldrift.instadm.ui.chat.isReactionLog
 import com.goldrift.instadm.ui.chat.messagePopupPlacement
+import com.goldrift.instadm.ui.chat.reactionBadgeSummary
 import com.goldrift.instadm.ui.chat.reactionGroups
+import com.goldrift.instadm.ui.chat.resolveMessageReactions
 import com.goldrift.instadm.ui.chat.restoreViewerReaction
 import com.goldrift.instadm.ui.chat.toggleViewerReaction
 import org.junit.Assert.assertEquals
@@ -359,5 +366,207 @@ class MessageActionsTest {
         val withoutReply = assignSendReplies(hasText = false, hasMedia = true, reply = null)
         assertNull(withoutReply.textReply)
         assertNull(withoutReply.mediaReply)
+    }
+
+    @Test
+    fun reactionBadgeSummaryKeepsDistinctEmojiOnlyAndFlagsCountsWhenDuplicatesOrOverflowExist() {
+        assertNull(message(reactions = emptyList()).reactionBadgeSummary())
+        assertNull(message(reactions = listOf(MessageReaction(" "))).reactionBadgeSummary())
+
+        val single = message(
+            reactions = listOf(MessageReaction("❤️", senderFbid = 111)),
+        ).reactionBadgeSummary()!!
+        assertEquals(listOf("❤️"), single.emojis)
+        assertEquals(1, single.totalCount)
+        assertFalse(single.showCount)
+
+        val distinctThree = message(
+            reactions = listOf(
+                MessageReaction("👍", senderFbid = 111),
+                MessageReaction("😮", senderFbid = 222),
+                MessageReaction("❤️", senderFbid = 333),
+            ),
+        ).reactionBadgeSummary()!!
+        assertEquals(listOf("👍", "😮", "❤️"), distinctThree.emojis)
+        assertEquals(3, distinctThree.totalCount)
+        assertFalse(distinctThree.showCount)
+
+        val clumped = message(
+            reactions = listOf(
+                MessageReaction("👍", senderFbid = 111),
+                MessageReaction("😮", senderFbid = 222),
+                MessageReaction("👍", senderFbid = 333),
+                MessageReaction("❤️", senderFbid = 444, isFromViewer = true),
+                MessageReaction("😂", senderFbid = 555),
+                MessageReaction("🔥", senderFbid = 666),
+            ),
+        ).reactionBadgeSummary()!!
+        assertEquals(
+            ReactionBadgeSummary(
+                emojis = listOf("👍", "😮", "❤️", "😂"),
+                totalCount = 6,
+                fromViewer = true,
+            ),
+            clumped,
+        )
+        assertTrue(clumped.showCount)
+
+        val duplicateHearts = message(
+            reactions = listOf(
+                MessageReaction("❤️", senderFbid = 111),
+                MessageReaction("❤️", senderFbid = 222),
+            ),
+        ).reactionBadgeSummary()!!
+        assertEquals(
+            ReactionBadgeSummary(
+                emojis = listOf("❤️"),
+                totalCount = 2,
+                fromViewer = false,
+            ),
+            duplicateHearts,
+        )
+        assertTrue(duplicateHearts.showCount)
+    }
+
+    @Test
+    fun resolveMessageReactionsPutsViewerFirstAndResolvesGroupParticipants() {
+        val maya = ConversationParticipant(
+            fbid = 111,
+            name = "Maya Chen",
+            initials = "MC",
+            avatarUrl = "https://cdn.example/maya.jpg",
+        )
+        val reactions = listOf(
+            MessageReaction("👍", senderFbid = 111),
+            MessageReaction(" ", senderFbid = 222),
+            MessageReaction("🔥", senderFbid = 999),
+            MessageReaction("❤️", senderFbid = 555, isFromViewer = true),
+        )
+
+        val resolved = resolveMessageReactions(
+            reactions = reactions,
+            isGroup = true,
+            contact = Contact(id = "grp", name = "Design Squad", initials = "DS"),
+            participantsByFbid = mapOf(111L to maya),
+            viewerName = "Alex Rivera",
+            viewerAvatarUrl = "https://cdn.example/alex.jpg",
+        )
+
+        assertEquals(
+            listOf(
+                ResolvedReaction(
+                    emoji = "❤️",
+                    name = "You",
+                    initials = "AR",
+                    avatarUrl = "https://cdn.example/alex.jpg",
+                    colorSeed = "Alex Rivera",
+                    isFromViewer = true,
+                ),
+                ResolvedReaction(
+                    emoji = "👍",
+                    name = "Maya Chen",
+                    initials = "MC",
+                    avatarUrl = "https://cdn.example/maya.jpg",
+                    colorSeed = "111",
+                    isFromViewer = false,
+                ),
+                ResolvedReaction(
+                    emoji = "🔥",
+                    name = "Someone",
+                    initials = "S",
+                    avatarUrl = "",
+                    colorSeed = "999",
+                    isFromViewer = false,
+                ),
+            ),
+            resolved,
+        )
+    }
+
+    @Test
+    fun resolveMessageReactionsFallsBackToContactInDirectChat() {
+        val resolved = resolveMessageReactions(
+            reactions = listOf(MessageReaction("😂", senderFbid = 0, isFromViewer = false)),
+            isGroup = false,
+            contact = Contact(
+                id = "maya",
+                name = "Maya Chen",
+                initials = "MC",
+                avatarUrl = "https://cdn.example/maya.jpg",
+            ),
+            participantsByFbid = emptyMap(),
+            viewerName = "Alex",
+            viewerAvatarUrl = "",
+        )
+
+        assertEquals(
+            listOf(
+                ResolvedReaction(
+                    emoji = "😂",
+                    name = "Maya Chen",
+                    initials = "MC",
+                    avatarUrl = "https://cdn.example/maya.jpg",
+                    colorSeed = "maya",
+                    isFromViewer = false,
+                ),
+            ),
+            resolved,
+        )
+    }
+
+    @Test
+    fun applyReactionDeltaCollapsesDuplicateViewerReactions() {
+        val duplicated = listOf(
+            MessageReaction("❤️", senderFbid = 0, isFromViewer = true),
+            MessageReaction("👍", senderFbid = 222, isFromViewer = false),
+            MessageReaction("😂", senderFbid = 111, isFromViewer = true),
+        )
+
+        val replaced = applyReactionDelta(
+            reactions = duplicated,
+            emoji = "🔥",
+            senderFbid = 111,
+            fromViewer = true,
+            remove = false,
+        )
+        assertEquals(
+            listOf(
+                MessageReaction("🔥", senderFbid = 111, isFromViewer = true),
+                MessageReaction("👍", senderFbid = 222, isFromViewer = false),
+            ),
+            replaced,
+        )
+
+        val sameAsFirst = applyReactionDelta(
+            reactions = duplicated,
+            emoji = "❤️",
+            senderFbid = 111,
+            fromViewer = true,
+            remove = false,
+        )
+        assertEquals(
+            listOf(
+                MessageReaction("❤️", senderFbid = 111, isFromViewer = true),
+                MessageReaction("👍", senderFbid = 222, isFromViewer = false),
+            ),
+            sameAsFirst,
+        )
+    }
+
+    @Test
+    fun deduplicateReactionsKeepsOnlyOneViewerReaction() {
+        val duplicated = listOf(
+            MessageReaction("❤️", senderFbid = 0, isFromViewer = true),
+            MessageReaction("👍", senderFbid = 222, isFromViewer = false),
+            MessageReaction("😂", senderFbid = 111, isFromViewer = true),
+        )
+
+        assertEquals(
+            listOf(
+                MessageReaction("👍", senderFbid = 222, isFromViewer = false),
+                MessageReaction("😂", senderFbid = 111, isFromViewer = true),
+            ),
+            deduplicateReactions(duplicated),
+        )
     }
 }

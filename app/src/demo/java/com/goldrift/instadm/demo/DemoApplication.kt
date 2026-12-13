@@ -1,6 +1,7 @@
 package com.goldrift.instadm.demo
 
 import com.goldrift.instadm.InstaDmApplication
+import com.goldrift.instadm.data.DiagnosticLevel
 import com.goldrift.instadm.data.ProtocolApi
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -38,6 +39,10 @@ class DemoApplication : InstaDmApplication() {
     suspend fun resetDemoData() {
         outbox.clear()
         demoSeeder.reset()
+        diagnosticLog.clear()
+        diagnosticLog.record(DiagnosticLevel.Info, "DemoApp", "offline demo session initialized")
+        diagnosticLog.record(DiagnosticLevel.Info, "DemoSeeder", "seeded fictional threads and media")
+        diagnosticLog.record(DiagnosticLevel.Info, "Outbox", "local send queue ready")
     }
 
     /** Screenshot runs also start from default settings so captures stay stable. */

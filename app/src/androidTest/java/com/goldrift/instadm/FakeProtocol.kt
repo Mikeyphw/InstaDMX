@@ -49,6 +49,13 @@ internal class FakeProtocol(
 
     override suspend fun loadOlderConversations(cursor: String): JSONObject = unsupported()
 
+    override suspend fun loadFolder(folder: String, cursor: String): JSONObject =
+        JSONObject()
+            .put("folder", folder)
+            .put("threads", org.json.JSONArray())
+            .put("has_next_page", false)
+            .put("end_cursor", "")
+
     override suspend fun loadThread(threadId: String): JSONObject {
         loadedThreads += threadId
         if (threadId in failingThreads) error("thread fetch failed")
@@ -58,6 +65,24 @@ internal class FakeProtocol(
     override suspend fun searchUsers(query: String): JSONObject = unsupported()
 
     override suspend fun profile(igid: String): JSONObject = unsupported()
+
+    override suspend fun loadNotesTray(): JSONObject =
+        JSONObject()
+            .put("protocol_version", "1")
+            .put("items", org.json.JSONArray())
+
+    override suspend fun createNote(text: String): JSONObject = unsupported()
+
+    override suspend fun deleteNote(trayItemId: String): JSONObject = unsupported()
+
+    override suspend fun replyNote(
+        trayItemId: String,
+        otherUserIGID: String,
+        text: String,
+    ): JSONObject = unsupported()
+
+    override suspend fun transcribeAudio(attachmentFbid: String): String =
+        "fake transcript"
 
     override suspend fun sendNewDm(
         recipientFbid: String,
@@ -73,6 +98,8 @@ internal class FakeProtocol(
         replyTo: String,
         otid: String,
         mentionsJson: String,
+        forwardedFromThreadId: String,
+        forwardedFromOwn: Boolean,
     ): JSONObject = unsupported()
 
     override suspend fun sendMedia(
@@ -84,6 +111,8 @@ internal class FakeProtocol(
         otid: String,
         voice: Boolean,
         waveformJson: String,
+        forwardedFromThreadId: String,
+        forwardedFromOwn: Boolean,
     ): JSONObject = unsupported()
 
     override suspend fun markRead(
@@ -149,6 +178,21 @@ internal class FakeProtocol(
     override suspend fun removeAdmins(threadId: String, userIgIds: List<String>): JSONObject =
         JSONObject().put("thread_id", threadId)
 
+    override suspend fun setMuted(threadId: String, muteSeconds: Int): JSONObject =
+        JSONObject().put("thread_id", threadId).put("is_muted", muteSeconds != 0)
+
+    override suspend fun setPinned(threadId: String, pinned: Boolean): JSONObject =
+        JSONObject().put("thread_id", threadId).put("pinned", pinned)
+
+    override suspend fun deleteThread(threadId: String, markAsSpam: Boolean): JSONObject =
+        JSONObject().put("thread_id", threadId).put("mark_as_spam", markAsSpam)
+
+    override suspend fun acceptMessageRequest(threadId: String): JSONObject =
+        JSONObject()
+            .put("thread_id", threadId)
+            .put("folder", "PRIMARY")
+            .put("system_folder", "INBOX")
+
     override suspend fun downloadMedia(
         threadId: String,
         messageId: String,
@@ -168,6 +212,8 @@ internal object NeverSends : OutboxSender {
         replyTo: String,
         otid: String,
         mentionsJson: String,
+        forwardedFromThreadId: String,
+        forwardedFromOwn: Boolean,
     ): JSONObject = error("no network in this test")
 
     override suspend fun sendMedia(
@@ -179,5 +225,43 @@ internal object NeverSends : OutboxSender {
         otid: String,
         voice: Boolean,
         waveformJson: String,
+        forwardedFromThreadId: String,
+        forwardedFromOwn: Boolean,
+    ): JSONObject = error("no network in this test")
+
+    override suspend fun react(
+        threadId: String,
+        messageId: String,
+        emoji: String,
+        remove: Boolean,
+    ): JSONObject = error("no network in this test")
+
+    override suspend fun edit(
+        threadId: String,
+        messageId: String,
+        text: String,
+    ): JSONObject = error("no network in this test")
+
+    override suspend fun unsend(
+        threadId: String,
+        messageId: String,
+    ): JSONObject = error("no network in this test")
+
+    override suspend fun pinMessage(
+        threadId: String,
+        messageId: String,
+        replaceOldest: Boolean,
+    ): JSONObject = error("no network in this test")
+
+    override suspend fun unpinMessage(
+        threadId: String,
+        messageId: String,
+    ): JSONObject = error("no network in this test")
+
+    override suspend fun markRead(
+        threadId: String,
+        messageId: String,
+        longThreadId: String,
+        timestampMs: Long,
     ): JSONObject = error("no network in this test")
 }

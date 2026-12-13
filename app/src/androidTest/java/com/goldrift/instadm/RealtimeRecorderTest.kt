@@ -75,6 +75,20 @@ class RealtimeRecorderTest {
     }
 
     @Test
+    fun resnapshotTriggersMailboxRefresh() = runBlocking {
+        val refreshed = Channel<Unit>(Channel.CONFLATED)
+        val resnapshotRecorder = RealtimeRecorder(store, scope) {
+            mailboxRefreshes++
+            refreshed.trySend(Unit)
+        }
+
+        resnapshotRecorder.apply(RealtimeEvent(type = "resnapshot"))
+
+        withTimeout(2_000) { refreshed.receive() }
+        assertEquals(1, mailboxRefreshes)
+    }
+
+    @Test
     fun threadNameAndImageDeltasUpdateTheStoredThread() = runBlocking {
         recorder.apply(
             RealtimeEvent(
@@ -442,6 +456,73 @@ class RealtimeRecorderTest {
             ),
         )
         assertEquals(null, store.threadWithParticipants("thread-1"))
+    }
+
+    @Test
+    fun threadDeleteDeltaRemovesStoredThread() = runBlocking {
+        recorder.apply(
+            RealtimeEvent(
+                type = "message.new",
+                threadId = "thread-1",
+                message = incoming("message-2", "before delete", 1_700_000_005_000),
+            ),
+        )
+        assertTrue(store.threadExists("thread-1"))
+
+        recorder.apply(
+            RealtimeEvent(
+                type = "thread.delete",
+                threadId = "thread-1",
+                seqId = 401L,
+            ),
+        )
+
+        assertFalse(store.threadExists("thread-1"))
+        assertNull(db.threads().thread("thread-1"))
+        assertTrue(store.observeThread("thread-1").first().isEmpty())
+    }
+
+    @Test
+    fun threadFolderDeltaMovesThreadBetweenFolders() = runBlocking {
+        val pendingPayload = JSONObject(
+            """
+            {
+              "folder": "PENDING",
+              "threads": [
+                {
+                  "id": "req-1",
+                  "thread_fbid": "req-1",
+                  "thread_id": "long-req-1",
+                  "thread_key": 333,
+                  "title": "Hana Sato",
+                  "participants": [
+                    { "ig_id": "ig-hana", "fbid": 333, "name": "Hana Sato" }
+                  ],
+                  "last_activity_ms": 1700000010000
+                }
+              ]
+            }
+            """.trimIndent(),
+        )
+        store.ingestFolder(pendingPayload, "PENDING")
+
+        assertEquals(listOf("req-1"), store.observeFolder("PENDING").first().map { it.thread.id })
+        assertTrue(store.observeInbox().first().none { it.thread.id == "req-1" })
+
+        recorder.apply(
+            RealtimeEvent(
+                type = "thread.folder",
+                threadId = "req-1",
+                folder = "INBOX",
+                igInboxFolder = "PRIMARY",
+            ),
+        )
+
+        assertTrue(store.observeFolder("PENDING").first().isEmpty())
+        assertTrue(store.observeInbox().first().any { it.thread.id == "req-1" })
+        val moved = db.threads().thread("req-1")!!
+        assertEquals("INBOX", moved.systemFolder)
+        assertEquals("PRIMARY", moved.folder)
     }
 
     private fun incoming(

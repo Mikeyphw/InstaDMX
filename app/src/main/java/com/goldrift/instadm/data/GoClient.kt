@@ -20,12 +20,28 @@ class GoClient(cookiesJson: String) : Closeable {
     /** Returns the cookie jar, including values Instagram rotated in responses. */
     fun exportCookiesJson(): String = client.exportCookiesJSON()
 
+    /** Restores a previously exported realtime sync cursor and reconnection configs before [startWatch]. */
+    fun loadSyncStateJson(stateJson: String) {
+        client.loadSyncStateJSON(stateJson)
+    }
+
+    /** Returns the current realtime sync state JSON for encrypted persistence across restarts. */
+    fun exportSyncStateJson(): String = client.exportSyncStateJSON()
+
     fun mailbox(limit: Int = 0, timeoutSeconds: Int = 90): JSONObject =
         JSONObject(client.mailboxJSON(limit, timeoutSeconds))
 
     /** Fetches the older inbox page after [cursor] (a `end_cursor` value). */
     fun mailboxPage(cursor: String, limit: Int = 20, timeoutSeconds: Int = 90): JSONObject =
         JSONObject(client.mailboxPageJSON(cursor, limit, timeoutSeconds))
+
+    /** Fetches a page from INBOX, PENDING, or SPAM; pass an empty [cursor] for the first page. */
+    fun folderPage(
+        folder: String,
+        cursor: String = "",
+        limit: Int = 20,
+        timeoutSeconds: Int = 90,
+    ): JSONObject = JSONObject(client.folderPageJSON(folder, cursor, limit, timeoutSeconds))
 
     fun thread(
         threadId: String,
@@ -44,18 +60,59 @@ class GoClient(cookiesJson: String) : Closeable {
     fun profile(igid: String, timeoutSeconds: Int = 90): JSONObject =
         JSONObject(client.profileJSON(igid, timeoutSeconds))
 
+    /** Fetches the Instagram Notes tray for the signed-in account. */
+    fun notesTray(timeoutSeconds: Int = 90): JSONObject =
+        JSONObject(client.notesTrayJSON(timeoutSeconds))
+
+    /** Posts a note; posting again replaces the viewer's active note. */
+    fun createNote(text: String, timeoutSeconds: Int = 90): JSONObject =
+        JSONObject(client.createNoteJSON(text, timeoutSeconds))
+
+    /** Deletes the viewer's own tray item by its tray ID. */
+    fun deleteNote(trayItemId: String, timeoutSeconds: Int = 90): JSONObject =
+        JSONObject(client.deleteNoteJSON(trayItemId, timeoutSeconds))
+
+    /** Replies to another account's note; the delivered message quotes the note. */
+    fun replyNote(
+        trayItemId: String,
+        otherUserIgId: String,
+        text: String,
+        timeoutSeconds: Int = 90,
+    ): JSONObject = JSONObject(client.replyNoteJSON(trayItemId, otherUserIgId, text, timeoutSeconds))
+
+    /** Asks Instagram to transcribe one voice-note attachment by its attachment FBID. */
+    fun transcribeAudio(attachmentFbid: String, timeoutSeconds: Int = 90): JSONObject =
+        JSONObject(client.transcribeAudioJSON(attachmentFbid, timeoutSeconds))
+
     fun sendText(
         threadId: String,
         text: String,
         replyTo: String = "",
         otid: String = "",
         mentionsJson: String = "",
+        forwardedFromThreadId: String = "",
+        forwardedFromOwn: Boolean = false,
         timeoutSeconds: Int = 90,
     ): JSONObject = JSONObject(
-        if (mentionsJson.isBlank()) {
-            client.sendTextJSON(threadId, text, replyTo, otid, timeoutSeconds)
-        } else {
-            client.sendTextWithMentionsJSON(
+        when {
+            forwardedFromThreadId.isNotBlank() -> client.sendTextForwardedJSON(
+                threadId,
+                text,
+                replyTo,
+                otid,
+                mentionsJson,
+                forwardedFromThreadId,
+                forwardedFromOwn,
+                timeoutSeconds,
+            )
+            mentionsJson.isBlank() -> client.sendTextJSON(
+                threadId,
+                text,
+                replyTo,
+                otid,
+                timeoutSeconds,
+            )
+            else -> client.sendTextWithMentionsJSON(
                 threadId,
                 text,
                 replyTo,
@@ -76,8 +133,37 @@ class GoClient(cookiesJson: String) : Closeable {
         timeoutSeconds: Int = 180,
         voice: Boolean = false,
         waveformJson: String = "",
+        forwardedFromThreadId: String = "",
+        forwardedFromOwn: Boolean = false,
     ): JSONObject = JSONObject(
-        if (voice) {
+        if (forwardedFromThreadId.isNotBlank()) {
+            if (voice) {
+                client.sendVoicePathForwardedJSON(
+                    threadId,
+                    filePath,
+                    filename,
+                    mimeType,
+                    waveformJson,
+                    replyTo,
+                    otid,
+                    forwardedFromThreadId,
+                    forwardedFromOwn,
+                    timeoutSeconds,
+                )
+            } else {
+                client.sendMediaPathForwardedJSON(
+                    threadId,
+                    filePath,
+                    filename,
+                    mimeType,
+                    replyTo,
+                    otid,
+                    forwardedFromThreadId,
+                    forwardedFromOwn,
+                    timeoutSeconds,
+                )
+            }
+        } else if (voice) {
             client.sendVoicePathJSON(
                 threadId,
                 filePath,
@@ -187,6 +273,17 @@ class GoClient(cookiesJson: String) : Closeable {
         timeoutSeconds: Int = 90,
     ): JSONObject = JSONObject(client.leaveGroupJSON(threadId, timeoutSeconds))
 
+    fun deleteThread(
+        threadId: String,
+        markAsSpam: Boolean = false,
+        timeoutSeconds: Int = 90,
+    ): JSONObject = JSONObject(client.deleteThreadJSON(threadId, markAsSpam, timeoutSeconds))
+
+    fun acceptMessageRequest(
+        threadId: String,
+        timeoutSeconds: Int = 90,
+    ): JSONObject = JSONObject(client.acceptMessageRequestJSON(threadId, timeoutSeconds))
+
     /** Creates a group with at least two recipients and an optional title. */
     fun createGroup(
         recipientFbids: List<String>,
@@ -242,6 +339,25 @@ class GoClient(cookiesJson: String) : Closeable {
         client.setTypingJSON(threadId, typing, timeoutSeconds)
     }
 
+    /**
+     * Registers [fbids] for presence updates on the running watch socket.
+     * Updates arrive as `presence` realtime events; somebody who hid their
+     * activity status simply never sends one.
+     */
+    fun requestPresence(fbids: Collection<Long>, timeoutSeconds: Int = 30) {
+        if (fbids.isEmpty()) return
+        val idsJson = org.json.JSONArray(fbids.toList()).toString()
+        client.requestPresenceJSON(idsJson, timeoutSeconds)
+    }
+
+    /**
+     * Reports whether this client is active and foregrounded on the presence
+     * stream. Sending `false` marks the viewer idle.
+     */
+    fun setPresenceActive(active: Boolean, timeoutSeconds: Int = 30) {
+        client.setPresenceActiveJSON(active, timeoutSeconds)
+    }
+
     fun sendNewDM(
         recipientFbid: String,
         text: String,
@@ -260,17 +376,18 @@ class GoClient(cookiesJson: String) : Closeable {
     )
 
     /**
-     * Downloads a shared reel by its Instagram media ID. This does not need
-     * the source thread or message, so it also works for reels older than the
-     * newest loaded thread page.
+     * Downloads a shared reel, post, or story by its Instagram media ID and
+     * share URL. This does not need the source thread or message, so it also
+     * works for shares older than the newest loaded thread page.
      */
     fun downloadSharedMedia(
         mediaId: String,
         shortcode: String,
+        targetUrl: String,
         destPath: String,
         timeoutSeconds: Int = 180,
     ): JSONObject = JSONObject(
-        client.downloadSharedMediaJSON(mediaId, shortcode, destPath, timeoutSeconds),
+        client.downloadSharedMediaJSON(mediaId, shortcode, targetUrl, destPath, timeoutSeconds),
     )
 
     /**

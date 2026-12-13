@@ -1,0 +1,233 @@
+diff --git a/AGENTS.md b/AGENTS.md
+index 646bc5c933f3e30340713f3abe1f5c95b5f06f53..0d86263eb324e954c253ad4fdf11115e3f9243e8 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -4,11 +4,11 @@ Two build units, no root Go module:
+ - `go-core/`: Go module (`github.com/goldrift/instadm/go-core`) with protocol core (`igcore/`), CLI (`cmd/igcli/`), and gomobile wrapper (`mobile/`).
+ - `app/`: Android module (`:app`), Jetpack Compose on top of generated `app/libs/igcore.aar`. `baselineprofile/` (`:baselineprofile`) only generates the startup profile `:app` consumes.
+ 
+-For detailed Android internals, adb cookie push, and release/ABI flags, see `.agents/reference.md`.
++For detailed Android internals, adb cookie push, and release/ABI flags, see `.agents/reference.md`. For fork-owned source and test boundaries, see `docs/instadmx-fork.md`.
+ 
+ ## Workflow
+ 
+-Work on whatever branch is checked out; if asked to create one, use `feat/<slug>`, `fix/<slug>`, `chore/<slug>`, `docs/<slug>`, or `test/<slug>`. Commit only when asked; then use Conventional Commits with a scope, one logical change per commit: `type(scope): summary` (`feat(chat): ...`, `fix(inbox): ...`, `docs(readme): ...`). The scope names the area touched (`chat`, `inbox`, `search`, `data`, `media`, `ui`, `theme`, `go-core`, `demo`, `readme`, `roadmap`, `screenshots`), never the file or a when-fixed placeholder. Never push, open a PR, or create a tag unless asked. Releases use `vMAJOR.MINOR.PATCH` tags (`.github/workflows/release.yml`); the release and update-manifest notes are generated from the `feat` and `fix` commits since the previous tag, so keep user-facing changes under those prefixes and omit docs-only commits (including screenshot refreshes).
++Work on the assigned branch or dedicated worktree. Commit only when asked, using scoped Conventional Commits (`type(scope): summary`). Never push, open a PR, or create a tag unless asked. Fork releases use annotated `instadmx-vMAJOR.MINOR.PATCH-x.REVISION` tags (`.github/workflows/release.yml`); the fork release verifier generates provenance-bound notes independently of tag signatures.
+ 
+ Before returning to `main`:
+ - New or changed behavior has a test that fails without the change.
+@@ -70,10 +70,10 @@ Never run `connectedDebugAndroidTest`, `:app:lintDebug`, or real-account checks
+ 
+ ## Demo build
+ 
+-- `demo` build type (`com.goldrift.instadm.demo`) is offline, fictional, and never reads real sessions. Keep all demo hooks in `src/demo`; never add demo branches to production screens.
++- `demo` build type (`io.github.mikeyphw.instadmx.demo`) is offline, fictional, and never reads real sessions. Keep all demo hooks in `src/demo`; never add demo branches to production screens.
+ - Visible UI changes require updating `app/src/demo/.../DemoData.kt` (new message kinds, media, threads) and `DemoProtocol.kt` (simulated behavior), and must work in airplane mode.
+-- When a captured screen looks different, do not regenerate yet. `screenshots/` is pinned to the latest release tag so the README gallery keeps matching the published APK; refreshing it during feature work is misleading and must not land on `main`.
+-- Refresh screenshots only in the release commit right before creating a `v*` tag: update `app/src/androidTestDemo/`, captions in `scripts/update-readme-screenshots.py`, and expected counts in `scripts/demo-screenshots.sh`, run `./scripts/demo-screenshots.sh` (needs `Medium_Phone_API_37.0` and rewrites both `screenshots/` and the README gallery), and commit the result with the release. Never hand-edit the generated README gallery block, and leave images alone if the emulator is unavailable.
++- When a captured screen looks different, do not regenerate yet. `docs/screenshots/` is pinned to the latest release tag so the README gallery keeps matching the published APK; refreshing it during feature work is misleading and must not land on `main`.
++- Refresh screenshots only in the release commit right before creating a fork `instadmx-v*` tag: update `app/src/androidTestDemo/`, captions in `scripts/update-readme-screenshots.py`, and expected counts in `scripts/demo-screenshots.sh`, run `./scripts/demo-screenshots.sh` (needs `Medium_Phone_API_37.0` and rewrites both `docs/screenshots/` and the README gallery), and commit the result with the release. Never hand-edit the generated README gallery block, and leave images alone if the emulator is unavailable.
+ 
+ ## Build gotchas
+ 
+diff --git a/README.md b/README.md
+index e75264cccfb4991c5329001e323edb2e7225b49a..a729e38d39e955df6ae956c810eca61ed1f9dc4f 100644
+--- a/README.md
++++ b/README.md
+@@ -1,4 +1,10 @@
+-# InstaDM
++# InstaDMX
++
++InstaDMX adds a conversation media gallery and file export for ordinary attachments. Select media from the chat toolbar, choose a destination folder, or use the fullscreen viewer’s media menu. View-limited attachments remain marked and are opened in the official Instagram app.
++
++Settings also provides compact, standard and spacious inbox layouts, optional avatars, previews and timestamps, and an unread-only filter for loaded conversations. Older conversations can be loaded without clearing the filter.
++
++InstaDMX is an independent AGPL-3.0 fork of [GoldRift/InstaDM](https://github.com/GoldRift/InstaDM). It retains upstream attribution and protocol behavior. Install the fork from [its own releases](https://github.com/Mikeyphw/InstaDMX/releases), not upstream APKs. The following original documentation and screenshots describe upstream; see [the fork roadmap](docs/roadmaps/instadmx.md) for differences. For signing, release evidence and device acceptance, see the [M09 release procedure](docs/roadmaps/instadmx.md#m09-signed-release-and-device-acceptance).
+ 
+ An Android Instagram Direct client with a Go protocol core.
+ 
+@@ -92,6 +98,8 @@ for your phone. It runs on Android 7.0 and later, and most phones need
+   status is turned off in Settings.
+ - Settings cover appearance, chat behavior, background sync, notification
+   previews, and clearing cached media. They stay on the device across logouts.
++  The fork provides a staged visual editor, profile import/export, adaptive sync
++  settings and configurable inbox appearance; changes apply only after confirmation.
+ - Read receipts can stay off while you read; sending a message still marks the
+   thread read, so the app and Instagram agree on what you saw.
+ - Reaction activity entries such as "Liked a message" stay out of the
+@@ -119,7 +127,7 @@ for your phone. It runs on Android 7.0 and later, and most phones need
+   one-line preview.
+ - Material 3 Expressive with Material You colors, a two-pane inbox at 840 dp and
+   wider, and TalkBack-friendly controls.
+-- Bounded storage: at most 10,000 messages per thread and a 250 MB media cache,
++- Bounded storage: at most 10,000 messages per thread and a configurable 100/250/500/1024 MiB completed-media cache (default 250 MiB),
+   with 8 MB image and 25 MB other uploads.
+ 
+ > **Note:** Android does not let a normal app keep a connection alive in the
+@@ -128,7 +136,11 @@ for your phone. It runs on Android 7.0 and later, and most phones need
+ > connection state (`Live` when connected) and carries a **Stop** action, which
+ > ends background delivery until you open the app again. To avoid it, set
+ > **Background sync** to **Periodic**: WorkManager then checks the inbox every 15
+-> minutes or more, and the open app still receives messages live.
++> minutes or more, and the open app still receives messages live. In InstaDMX,
++> **Adaptive** adds a configurable standby interval and a rolling inactivity
++> timeout. It keeps an active conversation responsive and returns to standby
++> after inactivity. On Android 12+ an unattended service may not start; active
++> background polling is best-effort (subject to WorkManager and power limits).
+ 
+ ### Go core and CLI
+ 
+@@ -154,40 +166,34 @@ Captured from the offline demo build on an API 37 emulator.
+ 
+ <table>
+     <tr>
+-      <td align="center"><img src="screenshots/light/01-inbox-light.png" width="220" alt="Inbox"><br><sub>Inbox</sub></td>
+-      <td align="center"><img src="screenshots/light/02-chat-light.png" width="220" alt="Chat"><br><sub>Chat</sub></td>
+-      <td align="center"><img src="screenshots/light/03-media-viewer-light.png" width="220" alt="Media viewer"><br><sub>Media viewer</sub></td>
+-      <td align="center"><img src="screenshots/light/04-actions-light.png" width="220" alt="Message actions"><br><sub>Message actions</sub></td>
+-    </tr>
+-    <tr>
+-      <td align="center"><img src="screenshots/light/05-voice-light.png" width="220" alt="Voice note"><br><sub>Voice note</sub></td>
+-      <td align="center"><img src="screenshots/light/06-echo-light.png" width="220" alt="Send and reply"><br><sub>Send and reply</sub></td>
+-      <td align="center"><img src="screenshots/light/07-edit-light.png" width="220" alt="Edit"><br><sub>Edit</sub></td>
+-      <td align="center"><img src="screenshots/light/08-unsend-light.png" width="220" alt="Unsend"><br><sub>Unsend</sub></td>
++      <td align="center"><img src="docs/screenshots/light/01-inbox-light.png" width="220" alt="Inbox"><br><sub>Inbox</sub></td>
++      <td align="center"><img src="docs/screenshots/light/02-chat-light.png" width="220" alt="Chat"><br><sub>Chat</sub></td>
++      <td align="center"><img src="docs/screenshots/light/03-media-viewer-light.png" width="220" alt="Media viewer"><br><sub>Media viewer</sub></td>
++      <td align="center"><img src="docs/screenshots/light/04-actions-light.png" width="220" alt="Message actions"><br><sub>Message actions</sub></td>
+     </tr>
+     <tr>
+-      <td align="center"><img src="screenshots/light/09-link-and-voice-light.png" width="220" alt="Links and voice"><br><sub>Links and voice</sub></td>
+-      <td align="center"><img src="screenshots/light/10-group-light.png" width="220" alt="Group chat"><br><sub>Group chat</sub></td>
+-      <td align="center"><img src="screenshots/light/11-media-cards-light.png" width="220" alt="Video, reel, view-once"><br><sub>Video, reel, view-once</sub></td>
+-      <td align="center"><img src="screenshots/light/12-search-light.png" width="220" alt="Search"><br><sub>Search</sub></td>
++      <td align="center"><img src="docs/screenshots/light/05-voice-light.png" width="220" alt="Voice note"><br><sub>Voice note</sub></td>
++      <td align="center"><img src="docs/screenshots/light/06-echo-light.png" width="220" alt="Send and reply"><br><sub>Send and reply</sub></td>
++      <td align="center"><img src="docs/screenshots/light/07-edit-light.png" width="220" alt="Edit"><br><sub>Edit</sub></td>
++      <td align="center"><img src="docs/screenshots/light/08-unsend-light.png" width="220" alt="Unsend"><br><sub>Unsend</sub></td>
+     </tr>
+     <tr>
+-      <td align="center"><img src="screenshots/light/13-account-menu-light.png" width="220" alt="Account menu"><br><sub>Account menu</sub></td>
+-      <td align="center"><img src="screenshots/light/14-settings-light.png" width="220" alt="Settings"><br><sub>Settings</sub></td>
+-      <td align="center"><img src="screenshots/light/15-banner-light.png" width="220" alt="Banner for another chat"><br><sub>Banner for another chat</sub></td>
+-      <td align="center"><img src="screenshots/light/16-music-and-location-light.png" width="220" alt="Music and live location"><br><sub>Music and live location</sub></td>
++      <td align="center"><img src="docs/screenshots/light/09-link-and-voice-light.png" width="220" alt="Links and voice"><br><sub>Links and voice</sub></td>
++      <td align="center"><img src="docs/screenshots/light/10-group-light.png" width="220" alt="Group chat"><br><sub>Group chat</sub></td>
++      <td align="center"><img src="docs/screenshots/light/11-media-cards-light.png" width="220" alt="Video, reel, view-once"><br><sub>Video, reel, view-once</sub></td>
++      <td align="center"><img src="docs/screenshots/light/12-search-light.png" width="220" alt="Search"><br><sub>Search</sub></td>
+     </tr>
+     <tr>
+-      <td align="center"><img src="screenshots/light/17-pinned-messages-light.png" width="220" alt="Pinned messages"><br><sub>Pinned messages</sub></td>
+-      <td align="center"><img src="screenshots/light/18-edit-history-light.png" width="220" alt="Edit history"><br><sub>Edit history</sub></td>
+-      <td align="center"><img src="screenshots/light/19-group-members-light.png" width="220" alt="Group members"><br><sub>Group members</sub></td>
+-      <td align="center"><img src="screenshots/light/20-mentions-light.png" width="220" alt="Mentions"><br><sub>Mentions</sub></td>
++      <td align="center"><img src="docs/screenshots/light/13-account-menu-light.png" width="220" alt="Account menu"><br><sub>Account menu</sub></td>
++      <td align="center"><img src="docs/screenshots/light/14-settings-light.png" width="220" alt="Settings"><br><sub>Settings</sub></td>
++      <td align="center"><img src="docs/screenshots/light/15-banner-light.png" width="220" alt="Banner for another chat"><br><sub>Banner for another chat</sub></td>
++      <td align="center"><img src="docs/screenshots/light/16-music-and-location-light.png" width="220" alt="Music and live location"><br><sub>Music and live location</sub></td>
+     </tr>
+     <tr>
+-      <td align="center"><img src="screenshots/light/21-profile-light.png" width="220" alt="Profile"><br><sub>Profile</sub></td>
+-      <td align="center"><img src="screenshots/light/22-avatar-viewer-light.png" width="220" alt="Profile photo viewer"><br><sub>Profile photo viewer</sub></td>
+-      <td align="center"><img src="screenshots/light/23-new-group-light.png" width="220" alt="New group"><br><sub>New group</sub></td>
+-      <td align="center"><img src="screenshots/light/24-message-search-light.png" width="220" alt="Message search"><br><sub>Message search</sub></td>
++      <td align="center"><img src="docs/screenshots/light/17-pinned-messages-light.png" width="220" alt="Pinned messages"><br><sub>Pinned messages</sub></td>
++      <td align="center"><img src="docs/screenshots/light/18-edit-history-light.png" width="220" alt="Edit history"><br><sub>Edit history</sub></td>
++      <td align="center"><img src="docs/screenshots/light/19-group-members-light.png" width="220" alt="Group members"><br><sub>Group members</sub></td>
++      <td align="center"><img src="docs/screenshots/light/20-mentions-light.png" width="220" alt="Mentions"><br><sub>Mentions</sub></td>
+     </tr>
+ </table>
+ 
+@@ -195,14 +201,14 @@ Captured from the offline demo build on an API 37 emulator.
+ 
+ <table>
+     <tr>
+-      <td align="center"><img src="screenshots/dark/01-inbox-dark.png" width="220" alt="Inbox (dark)"><br><sub>Inbox (dark)</sub></td>
+-      <td align="center"><img src="screenshots/dark/02-chat-dark.png" width="220" alt="Chat (dark)"><br><sub>Chat (dark)</sub></td>
+-      <td align="center"><img src="screenshots/dark/03-media-viewer-dark.png" width="220" alt="Media viewer (dark)"><br><sub>Media viewer (dark)</sub></td>
+-      <td align="center"><img src="screenshots/dark/04-actions-dark.png" width="220" alt="Message actions (dark)"><br><sub>Message actions (dark)</sub></td>
++      <td align="center"><img src="docs/screenshots/dark/01-inbox-dark.png" width="220" alt="Inbox (dark)"><br><sub>Inbox (dark)</sub></td>
++      <td align="center"><img src="docs/screenshots/dark/02-chat-dark.png" width="220" alt="Chat (dark)"><br><sub>Chat (dark)</sub></td>
++      <td align="center"><img src="docs/screenshots/dark/03-media-viewer-dark.png" width="220" alt="Media viewer (dark)"><br><sub>Media viewer (dark)</sub></td>
++      <td align="center"><img src="docs/screenshots/dark/04-actions-dark.png" width="220" alt="Message actions (dark)"><br><sub>Message actions (dark)</sub></td>
+     </tr>
+     <tr>
+-      <td align="center"><img src="screenshots/dark/05-group-dark.png" width="220" alt="Group chat (dark)"><br><sub>Group chat (dark)</sub></td>
+-      <td align="center"><img src="screenshots/dark/06-settings-dark.png" width="220" alt="Settings (dark)"><br><sub>Settings (dark)</sub></td>
++      <td align="center"><img src="docs/screenshots/dark/05-group-dark.png" width="220" alt="Group chat (dark)"><br><sub>Group chat (dark)</sub></td>
++      <td align="center"><img src="docs/screenshots/dark/06-settings-dark.png" width="220" alt="Settings (dark)"><br><sub>Settings (dark)</sub></td>
+       <td></td>
+       <td></td>
+     </tr>
+@@ -212,8 +218,8 @@ Captured from the offline demo build on an API 37 emulator.
+ 
+ <table>
+     <tr>
+-      <td align="center"><img src="screenshots/two-pane/01-two-pane-empty-light.png" width="430" alt="Two-pane inbox"><br><sub>Two-pane inbox</sub></td>
+-      <td align="center"><img src="screenshots/two-pane/02-two-pane-chat-light.png" width="430" alt="Two-pane chat"><br><sub>Two-pane chat</sub></td>
++      <td align="center"><img src="docs/screenshots/two-pane/01-two-pane-empty-light.png" width="430" alt="Two-pane inbox"><br><sub>Two-pane inbox</sub></td>
++      <td align="center"><img src="docs/screenshots/two-pane/02-two-pane-chat-light.png" width="430" alt="Two-pane chat"><br><sub>Two-pane chat</sub></td>
+     </tr>
+ </table>
+ 
+@@ -253,7 +259,7 @@ The APK lands in `app/build/outputs/apk/debug/app-debug.apk`. The debug APK is a
+ single universal build with all four gomobile ABIs and is about 93 MB.
+ 
+ To test a release-optimized build on a phone alongside an installed release, use
+-the `dev` build type (`com.goldrift.instadm.dev`, labeled **InstaDM Dev**). It
++the `dev` build type (`io.github.mikeyphw.instadmx.dev`, labeled **InstaDMX Dev**). It
+ uses R8 shrinking like `release` and signs with your local debug keystore, so it
+ never replaces `com.goldrift.instadm` or needs the release keystore. Select the
+ `dev` build variant in Android Studio and press Run, or build a single-ABI
+@@ -460,7 +466,7 @@ APKs, push the cookie file, and invoke the runner directly.
+ 
+ `scripts/demo-screenshots.sh` builds the offline demo app, runs it on the
+ `Medium_Phone_API_37.0` emulator, replaces the light, dark, and two-pane captures
+-in `screenshots/`, and regenerates the screenshot gallery above. The block
++in `docs/screenshots/`, and regenerates the screenshot gallery above. The block
+ between the `demo-screenshots` markers is generated; do not edit it by hand:
+ 
+ ```bash
+@@ -490,7 +496,7 @@ instrumentation target, which the script passes automatically:
+ The test target defaults to `debug`, so the ordinary device tests and
+ `connectedDebugAndroidTest` are unchanged. The script leaves the latest demo APK
+ installed on the emulator when it finishes, and relinks the README gallery with
+-the newly captured files. `screenshots/` is committed; the intermediate
++the newly captured files. `docs/screenshots/` is committed; the intermediate
+ device copy lives at `/sdcard/Download/instadm-demo`.
+ 
+ Please keep real cookies and unredacted captures out of issues and pull
+diff --git a/scripts/demo-screenshots.sh b/scripts/demo-screenshots.sh
+index 72954792dbf7a0458b97d0cc16d28dc847726232..b51970ff91cc3d444b83992fb925b866147b2106 100755
+--- a/scripts/demo-screenshots.sh
++++ b/scripts/demo-screenshots.sh
+@@ -5,7 +5,7 @@
+ set -euo pipefail
+ 
+ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+-OUT="${OUT:-$ROOT/screenshots}"
++OUT="${OUT:-$ROOT/docs/screenshots}"
+ AVD_NAME="${AVD_NAME:-Medium_Phone_API_37.0}"
+ REMOTE_DIR="/sdcard/Download/instadm-demo"
+ SUITE_PACKAGE="com.goldrift.instadm.demo.screenshots"
+@@ -138,7 +138,7 @@ capture_suite() {
+     fi
+ 
+     ensure_device
+-    rm -rf "$OUT/$folder"
++    rm -rf "${OUT:?}/${folder:?}"
+     mkdir -p "$OUT/$folder"
+     "$ADB" -s "$SERIAL" pull "$REMOTE_DIR/." "$OUT/$folder/" >/dev/null 2>&1 || true
+     count="$(find "$OUT/$folder" -name '*.png' -size +0c | wc -l | tr -d ' ')"
+@@ -147,7 +147,7 @@ capture_suite() {
+       return 0
+     fi
+     echo "  expected $expected images, got $count; retrying" >&2
+-    rm -rf "$OUT/$folder"
++    rm -rf "${OUT:?}/${folder:?}"
+   done
+   echo "Could not capture $folder." >&2
+   exit 1
+diff --git a/scripts/update-readme-screenshots.py b/scripts/update-readme-screenshots.py
+old mode 100644
+new mode 100755

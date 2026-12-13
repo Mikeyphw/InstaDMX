@@ -43,6 +43,8 @@ Usage:
   igcli outbox remove --path <outbox.json> --id <otid> [flags]
   igcli mute <thread-id> --cookies <path> [flags]
   igcli pin <thread-id> --cookies <path> [flags]
+  igcli delete-thread <thread-id> --cookies <path> [flags]
+  igcli accept-request <thread-id> --cookies <path> [flags]
   igcli add-members <thread-id> <user-ig-id>... --cookies <path> [flags]
   igcli remove-member <thread-id> <user-ig-id> --cookies <path> [flags]
   igcli leave <thread-id> --cookies <path> [flags]
@@ -53,11 +55,14 @@ Usage:
   igcli add-admins <thread-id> <user-ig-id>... --cookies <path> [flags]
   igcli remove-admins <thread-id> <user-ig-id>... --cookies <path> [flags]
   igcli typing <thread-id> --cookies <path> [flags]
+  igcli notes --cookies <path> [flags]
+  igcli note-create "<text>" --cookies <path> [flags]
+  igcli note-delete <tray-item-id> --cookies <path> [flags]
   igcli watch --cookies <path> [flags]
   igcli help
 
 Commands:
-  mailbox       Validate the session and list DM threads (--limit, --after)
+  mailbox       Validate the session and list DM threads (--folder, --limit, --after)
   thread        Fetch a thread and print its most recent messages
   send          Send a text message to an existing thread
   send-media    Upload and send a file to an existing thread
@@ -71,6 +76,7 @@ Commands:
   outbox        List, retry, or remove pending sends
   mute          Mute or unmute a thread
   pin           Pin or unpin a thread
+  delete-thread Delete a thread from your inbox
   add-members   Add one or more accounts (by IG user ID) to a group thread
   remove-member Remove a member (by IG user ID) from a group thread (requires admin)
   leave         Leave a group thread
@@ -81,6 +87,9 @@ Commands:
   add-admins    Grant group admin permissions (by IG user ID)
   remove-admins Remove group admin permissions (by IG user ID)
   typing        Signal typing in a thread over the socket
+  notes         List the notes tray (your active note and other people's)
+  note-create   Post a note; posting replaces your active note
+  note-delete   Delete a tray item by ID (from notes or note-create output)
   watch         Connect to DGW and print realtime events until interrupted
 
 Common flags:
@@ -95,17 +104,21 @@ Thread flags:
   --after <cursor>        Load older messages after this cursor
 
 Send flags:
-  --reply-to <message-id> Reply to a message ID
-  --otid <otid>           Reuse a specific offline threading ID
-  --retry <n>             Retry transient failures with the same OTID (default: 0)
-  --outbox <path>         Record pending sends and remove them on success
+  --reply-to <message-id>       Reply to a message ID
+  --forwarded-from <long-id>    Mark as forwarded from this long thread ID
+  --forwarded-own               Forwarded message was originally sent by you
+  --otid <otid>                 Reuse a specific offline threading ID
+  --retry <n>                   Retry transient failures with the same OTID (default: 0)
+  --outbox <path>               Record pending sends and remove them on success
 
 Send-media flags:
-  --reply-to <message-id> Reply to a message ID
-  --otid <otid>           Reuse a specific offline threading ID
-  --outbox <path>         Record pending sends and remove them on success
-  --voice                 Upload the file as an Instagram voice note
-  --waveform <json>       JSON array of voice amplitudes (0..1) for --voice
+  --reply-to <message-id>       Reply to a message ID
+  --forwarded-from <long-id>    Mark as forwarded from this long thread ID
+  --forwarded-own               Forwarded message was originally sent by you
+  --otid <otid>                 Reuse a specific offline threading ID
+  --outbox <path>               Record pending sends and remove them on success
+  --voice                       Upload the file as an Instagram voice note
+  --waveform <json>             JSON array of voice amplitudes (0..1) for --voice
 
 Send-new flags:
   --otid <otid>           Reuse a specific offline threading ID
@@ -137,12 +150,16 @@ Mute flags:
 Pin flags:
   --off                   Unpin instead of pin
 
+Delete-thread flags:
+  --spam                  Move future message requests from this sender to spam
+
 Typing flags:
   --off                   Send "stopped typing" instead of "typing"
 
 Watch flags:
   --duration <duration>   Stop after this duration (0 = until interrupted)
   --thread <thread-id>    Only print events for this thread
+  --state <path>          Persist seq_id and reconnection state (0600) across restarts
 
 Cookie input can also be supplied through IG_COOKIES (raw header or JSON).
 
@@ -151,9 +168,9 @@ Optional cookies: mid, ig_did, rur, shbid, shbts
 
 Use the short thread ID from "igcli mailbox --json" (the "id" field) as <thread-id>.
 For thread, send, send-media, send-new, search, edit, unsend, mark-read, react, media,
-mute, pin, typing, create-group, edit-title, edit-avatar, remove-avatar, add-admins, and
-remove-admins, put all flags before or after the positional arguments; do not split them
-across both positions.
+mute, pin, delete-thread, typing, create-group, edit-title, edit-avatar, remove-avatar,
+add-admins, and remove-admins, put all flags before or after the positional arguments;
+do not split them across both positions.
 `
 
 func main() {
@@ -198,6 +215,10 @@ func run(args []string, stdout, stderr io.Writer) error {
 		return runMute(args[1:], stdout, stderr)
 	case "pin":
 		return runPin(args[1:], stdout, stderr)
+	case "delete-thread":
+		return runDeleteThread(args[1:], stdout, stderr)
+	case "accept-request":
+		return runAcceptRequest(args[1:], stdout, stderr)
 	case "add-members":
 		return runAddMembers(args[1:], stdout, stderr)
 	case "remove-member":
@@ -218,6 +239,12 @@ func run(args []string, stdout, stderr io.Writer) error {
 		return runRemoveAdmins(args[1:], stdout, stderr)
 	case "typing":
 		return runTyping(args[1:], stdout, stderr)
+	case "notes":
+		return runNotes(args[1:], stdout, stderr)
+	case "note-create":
+		return runCreateNote(args[1:], stdout, stderr)
+	case "note-delete":
+		return runDeleteNote(args[1:], stdout, stderr)
 	case "watch":
 		return runWatch(args[1:], stdout, stderr)
 	case "help", "-h", "--help":
@@ -251,7 +278,8 @@ func runMailbox(args []string, stdout, stderr io.Writer) error {
 	var options commonOptions
 	addCommonFlags(flags, &options)
 	limit := flags.Int("limit", 0, "cap the newest page to this many threads (0 = server page size)")
-	after := flags.String("after", "", "load the older inbox page after this cursor")
+	after := flags.String("after", "", "load the older page after this cursor")
+	folder := flags.String("folder", "", "folder to list: inbox, pending, or spam (default: inbox)")
 	flags.Usage = func() {
 		fmt.Fprint(stderr, usage)
 	}
@@ -277,6 +305,19 @@ func runMailbox(args []string, stdout, stderr io.Writer) error {
 
 	ctx, cancel := commandContext(options.timeout)
 	defer cancel()
+
+	selectedFolder := strings.TrimSpace(*folder)
+	if selectedFolder != "" && !strings.EqualFold(selectedFolder, igcore.FolderInbox) {
+		page, err := client.LoadFolderPage(ctx, selectedFolder, *after, *limit)
+		if err != nil {
+			return describeError(err)
+		}
+		if options.jsonOutput {
+			return encodeJSON(stdout, page)
+		}
+		printMailboxPage(stdout, page)
+		return nil
+	}
 
 	if strings.TrimSpace(*after) != "" {
 		page, err := client.LoadMailboxPage(ctx, *after, *limit)
@@ -382,6 +423,8 @@ func runSend(args []string, stdout, stderr io.Writer) error {
 	var options commonOptions
 	addCommonFlags(flags, &options)
 	replyTo := flags.String("reply-to", "", "message ID to reply to")
+	forwardedFrom := flags.String("forwarded-from", "", "long thread ID the message is forwarded from")
+	forwardedOwn := flags.Bool("forwarded-own", false, "forwarded message was originally sent by the viewer")
 	otid := flags.String("otid", "", "reuse a specific offline threading ID")
 	retries := flags.Int("retry", 0, "retry transient send failures with the same OTID")
 	outbox := flags.String("outbox", "", "record pending sends and remove them on success")
@@ -453,9 +496,14 @@ func runSend(args []string, stdout, stderr io.Writer) error {
 	ctx, cancel := commandContext(options.timeout)
 	defer cancel()
 
+	var forward *igcore.ForwardInfo
+	if src := strings.TrimSpace(*forwardedFrom); src != "" {
+		forward = &igcore.ForwardInfo{SourceThreadID: src, FromOwnMessage: *forwardedOwn}
+	}
+
 	var result *igcore.SendResult
 	for attempt := 0; ; attempt++ {
-		result, err = client.SendText(ctx, threadID, text, *replyTo, otidValue)
+		result, err = client.SendTextForwarded(ctx, threadID, text, *replyTo, otidValue, nil, forward)
 		if err == nil {
 			break
 		}
@@ -499,6 +547,8 @@ func runSendMedia(args []string, stdout, stderr io.Writer) error {
 	var options commonOptions
 	addCommonFlags(flags, &options)
 	replyTo := flags.String("reply-to", "", "message ID to reply to")
+	forwardedFrom := flags.String("forwarded-from", "", "long thread ID the message is forwarded from")
+	forwardedOwn := flags.Bool("forwarded-own", false, "forwarded message was originally sent by the viewer")
 	otid := flags.String("otid", "", "reuse a specific offline threading ID")
 	outbox := flags.String("outbox", "", "record pending sends and remove them on success")
 	voice := flags.Bool("voice", false, "upload the audio file as a voice note")
@@ -591,7 +641,12 @@ func runSendMedia(args []string, stdout, stderr io.Writer) error {
 	ctx, cancel := commandContext(options.timeout)
 	defer cancel()
 
-	result, err := sendMediaOrVoice(client, ctx, threadID, filePath, *replyTo, otidValue, *voice, waveformJSON)
+	var forward *igcore.ForwardInfo
+	if src := strings.TrimSpace(*forwardedFrom); src != "" {
+		forward = &igcore.ForwardInfo{SourceThreadID: src, FromOwnMessage: *forwardedOwn}
+	}
+
+	result, err := sendMediaOrVoice(client, ctx, threadID, filePath, *replyTo, otidValue, *voice, waveformJSON, forward)
 	if err != nil {
 		markOutboxFailed(outboxFile, otidValue, err)
 		return fmt.Errorf("%w (otid %s)", describeError(err), otidValue)
@@ -616,19 +671,16 @@ func sendMediaOrVoice(
 	threadID, filePath, replyTo, otid string,
 	voice bool,
 	waveformJSON string,
+	forward *igcore.ForwardInfo,
 ) (*igcore.MediaSendResult, error) {
 	if !voice {
-		return client.SendMedia(ctx, threadID, filePath, replyTo, otid)
+		return client.SendMediaForwarded(ctx, threadID, filePath, replyTo, otid, forward)
 	}
 	if waveformJSON == "" {
-		return client.SendVoice(ctx, threadID, filePath, replyTo, otid)
-	}
-	data, err := os.ReadFile(filePath)
-	if err != nil {
-		return nil, fmt.Errorf("media file: %w", err)
+		return client.SendVoiceForwarded(ctx, threadID, filePath, replyTo, otid, forward)
 	}
 	mimeType := mime.TypeByExtension(strings.ToLower(filepath.Ext(filePath)))
-	return client.SendVoiceBytes(ctx, threadID, filepath.Base(filePath), mimeType, data, waveformJSON, replyTo, otid)
+	return client.SendVoiceFileForwarded(ctx, threadID, filePath, filepath.Base(filePath), mimeType, waveformJSON, replyTo, otid, forward)
 }
 
 func runSendNew(args []string, stdout, stderr io.Writer) error {
@@ -753,6 +805,158 @@ func runSearch(args []string, stdout, stderr io.Writer) error {
 	}
 	printSearchResults(stdout, result)
 	return nil
+}
+
+func runNotes(args []string, stdout, stderr io.Writer) error {
+	flags := flag.NewFlagSet("notes", flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	var options commonOptions
+	addCommonFlags(flags, &options)
+	flags.Usage = func() {
+		fmt.Fprint(stderr, usage)
+	}
+
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil
+		}
+		return err
+	}
+	if flags.NArg() != 0 {
+		return errors.New("usage: igcli notes --cookies <path>")
+	}
+
+	client, err := newClient(options, stderr, nil)
+	if err != nil {
+		return err
+	}
+	defer client.Close()
+
+	ctx, cancel := commandContext(options.timeout)
+	defer cancel()
+
+	tray, err := client.GetNotesTray(ctx)
+	if err != nil {
+		return describeError(err)
+	}
+	if options.jsonOutput {
+		return encodeJSON(stdout, tray)
+	}
+	printNotesTray(stdout, tray)
+	return nil
+}
+
+func runCreateNote(args []string, stdout, stderr io.Writer) error {
+	// Accept "note-create <text> --flags" by moving the leading positional
+	// after the flags.
+	if len(args) > 1 && !strings.HasPrefix(args[0], "-") {
+		args = append(append([]string{}, args[1:]...), args[0])
+	}
+
+	flags := flag.NewFlagSet("note-create", flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	var options commonOptions
+	addCommonFlags(flags, &options)
+	flags.Usage = func() {
+		fmt.Fprint(stderr, usage)
+	}
+
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil
+		}
+		return err
+	}
+	if flags.NArg() != 1 {
+		return errors.New(`usage: igcli note-create "<text>" --cookies <path>`)
+	}
+
+	client, err := newClient(options, stderr, nil)
+	if err != nil {
+		return err
+	}
+	defer client.Close()
+
+	ctx, cancel := commandContext(options.timeout)
+	defer cancel()
+
+	note, err := client.CreateNote(ctx, flags.Arg(0))
+	if err != nil {
+		return describeError(err)
+	}
+	if options.jsonOutput {
+		return encodeJSON(stdout, note)
+	}
+	printCreatedNote(stdout, note)
+	return nil
+}
+
+func runDeleteNote(args []string, stdout, stderr io.Writer) error {
+	if len(args) > 1 && !strings.HasPrefix(args[0], "-") {
+		args = append(append([]string{}, args[1:]...), args[0])
+	}
+
+	flags := flag.NewFlagSet("note-delete", flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	var options commonOptions
+	addCommonFlags(flags, &options)
+	flags.Usage = func() {
+		fmt.Fprint(stderr, usage)
+	}
+
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil
+		}
+		return err
+	}
+	if flags.NArg() != 1 {
+		return errors.New("usage: igcli note-delete <tray-item-id> --cookies <path>")
+	}
+
+	client, err := newClient(options, stderr, nil)
+	if err != nil {
+		return err
+	}
+	defer client.Close()
+
+	ctx, cancel := commandContext(options.timeout)
+	defer cancel()
+
+	result, err := client.DeleteNote(ctx, flags.Arg(0))
+	if err != nil {
+		return describeError(err)
+	}
+	if options.jsonOutput {
+		return encodeJSON(stdout, result)
+	}
+	printDeleteNoteResult(stdout, result)
+	return nil
+}
+
+func printNotesTray(w io.Writer, tray *igcore.TrayView) {
+	if len(tray.Items) == 0 {
+		fmt.Fprintln(w, "Notes tray is empty")
+		return
+	}
+	for _, item := range tray.Items {
+		author := "-"
+		if item.Author != nil && item.Author.Username != "" {
+			author = "@" + item.Author.Username
+		}
+		fmt.Fprintf(w, "  %s [%s] %s: %s\n", valueOrDash(item.TrayItemID), valueOrDash(item.Type), author, valueOrDash(item.Text))
+	}
+}
+
+func printCreatedNote(w io.Writer, note *igcore.NoteView) {
+	fmt.Fprintln(w, "Note posted")
+	fmt.Fprintf(w, "  tray item: %s\n", valueOrDash(note.TrayItemID))
+	fmt.Fprintf(w, "  text: %s\n", valueOrDash(note.Text))
+}
+
+func printDeleteNoteResult(w io.Writer, result *igcore.DeleteNoteResult) {
+	fmt.Fprintln(w, "Note deleted")
+	fmt.Fprintf(w, "  tray item: %s\n", valueOrDash(result.TrayItemID))
 }
 
 func runEdit(args []string, stdout, stderr io.Writer) error {
@@ -1325,6 +1529,101 @@ func runLeave(args []string, stdout, stderr io.Writer) error {
 	return nil
 }
 
+func runDeleteThread(args []string, stdout, stderr io.Writer) error {
+	if len(args) > 1 && !strings.HasPrefix(args[0], "-") {
+		args = append(append([]string{}, args[1:]...), args[0])
+	}
+
+	flags := flag.NewFlagSet("delete-thread", flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	var options commonOptions
+	addCommonFlags(flags, &options)
+	markAsSpam := flags.Bool("spam", false, "move future message requests from this sender to spam")
+	flags.Usage = func() {
+		fmt.Fprint(stderr, usage)
+	}
+
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil
+		}
+		return err
+	}
+	if flags.NArg() != 1 {
+		return errors.New("usage: igcli delete-thread <thread-id> [--spam] --cookies <path>")
+	}
+	threadID := strings.TrimSpace(flags.Arg(0))
+	if threadID == "" {
+		return errors.New("thread ID is empty")
+	}
+
+	client, err := newClient(options, stderr, nil)
+	if err != nil {
+		return err
+	}
+	defer client.Close()
+
+	ctx, cancel := commandContext(options.timeout)
+	defer cancel()
+
+	result, err := client.DeleteThread(ctx, threadID, *markAsSpam)
+	if err != nil {
+		return describeError(err)
+	}
+	if options.jsonOutput {
+		return encodeJSON(stdout, result)
+	}
+	fmt.Fprintf(stdout, "deleted %s\n", result.ThreadID)
+	return nil
+}
+
+func runAcceptRequest(args []string, stdout, stderr io.Writer) error {
+	if len(args) > 1 && !strings.HasPrefix(args[0], "-") {
+		args = append(append([]string{}, args[1:]...), args[0])
+	}
+
+	flags := flag.NewFlagSet("accept-request", flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	var options commonOptions
+	addCommonFlags(flags, &options)
+	flags.Usage = func() {
+		fmt.Fprint(stderr, usage)
+	}
+
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil
+		}
+		return err
+	}
+	if flags.NArg() != 1 {
+		return errors.New("usage: igcli accept-request <thread-id> --cookies <path>")
+	}
+	threadID := strings.TrimSpace(flags.Arg(0))
+	if threadID == "" {
+		return errors.New("thread ID is empty")
+	}
+
+	client, err := newClient(options, stderr, nil)
+	if err != nil {
+		return err
+	}
+	defer client.Close()
+
+	ctx, cancel := commandContext(options.timeout)
+	defer cancel()
+
+	result, err := client.AcceptMessageRequest(ctx, threadID)
+	if err != nil {
+		return describeError(err)
+	}
+	if options.jsonOutput {
+		return encodeJSON(stdout, result)
+	}
+	fmt.Fprintf(stdout, "accepted %s (%s)\n", result.ThreadID, valueOrDash(result.SystemFolder))
+	return nil
+}
+
 func runCreateGroup(args []string, stdout, stderr io.Writer) error {
 	args = moveFlagsFirst(args)
 
@@ -1694,6 +1993,7 @@ func runWatch(args []string, stdout, stderr io.Writer) error {
 	addCommonFlags(flags, &options)
 	duration := flags.Duration("duration", 0, "stop after this duration (0 = until interrupted)")
 	threadFilter := flags.String("thread", "", "only print events for this thread")
+	statePath := flags.String("state", "", "persist realtime sync state in this JSON file (0600)")
 	flags.Usage = func() {
 		fmt.Fprint(stderr, usage)
 	}
@@ -1714,20 +2014,72 @@ func runWatch(args []string, stdout, stderr io.Writer) error {
 		jsonOutput:   options.jsonOutput,
 	}
 
-	client, err := newClient(options, stderr, printer.print)
+	resolvedStatePath := strings.TrimSpace(*statePath)
+	var client *igcore.Client
+	var stateMu sync.Mutex
+	persistState := func() {
+		if resolvedStatePath == "" || client == nil {
+			return
+		}
+		data, err := client.ExportSyncState()
+		if err != nil {
+			return
+		}
+		stateMu.Lock()
+		defer stateMu.Unlock()
+		if err := writeSyncStateFile(resolvedStatePath, data); err != nil {
+			fmt.Fprintf(stderr, "warning: save sync state: %v\n", err)
+		}
+	}
+	clearState := func() {
+		if resolvedStatePath == "" {
+			return
+		}
+		stateMu.Lock()
+		defer stateMu.Unlock()
+		if err := os.Remove(resolvedStatePath); err != nil && !errors.Is(err, os.ErrNotExist) {
+			fmt.Fprintf(stderr, "warning: clear sync state: %v\n", err)
+		}
+	}
+
+	client, err := newClient(options, stderr, func(event igcore.Event) {
+		switch event.Type {
+		case "sync.state", "seq_id":
+			persistState()
+		case "resnapshot":
+			clearState()
+		}
+		printer.print(event)
+	})
 	if err != nil {
 		return err
 	}
 	defer client.Close()
 
+	stateLoaded := false
+	if resolvedStatePath != "" {
+		if data, readErr := os.ReadFile(resolvedStatePath); readErr == nil {
+			if loadErr := client.LoadSyncState(data); loadErr != nil {
+				fmt.Fprintf(stderr, "warning: ignoring saved sync state: %v\n", loadErr)
+				clearState()
+			} else {
+				stateLoaded = true
+			}
+		} else if !errors.Is(readErr, os.ErrNotExist) {
+			fmt.Fprintf(stderr, "warning: read sync state: %v\n", readErr)
+		}
+	}
+
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	bootstrapCtx, cancelBootstrap := context.WithTimeout(ctx, options.timeout)
-	err = client.Bootstrap(bootstrapCtx)
-	cancelBootstrap()
-	if err != nil {
-		return describeError(err)
+	if !stateLoaded {
+		bootstrapCtx, cancelBootstrap := context.WithTimeout(ctx, options.timeout)
+		err = client.Bootstrap(bootstrapCtx)
+		cancelBootstrap()
+		if err != nil {
+			return describeError(err)
+		}
 	}
 
 	watchCtx := ctx
@@ -1738,11 +2090,34 @@ func runWatch(args []string, stdout, stderr io.Writer) error {
 	}
 
 	err = client.Watch(watchCtx)
+	persistState()
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return nil
 	}
 	if err != nil {
 		return describeError(err)
+	}
+	return nil
+}
+
+func writeSyncStateFile(path string, data []byte) error {
+	dir := filepath.Dir(path)
+	if dir != "" && dir != "." {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return err
+		}
+	}
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+		return err
+	}
+	if err := os.Chmod(tmp, 0o600); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		_ = os.Remove(tmp)
+		return err
 	}
 	return nil
 }
@@ -1927,7 +2302,7 @@ func printThread(w io.Writer, detail *igcore.ThreadDetailView) {
 	if len(thread.Participants) > 0 {
 		names := make([]string, 0, len(thread.Participants))
 		for _, participant := range thread.Participants {
-			name := firstNonEmpty(participant.Name, participant.Username)
+			name := firstNonEmpty(participant.Nickname, participant.Name, participant.Username)
 			if name == "" {
 				name = fmt.Sprintf("fbid:%d", participant.FBID)
 			}
@@ -2366,7 +2741,7 @@ func formatEvent(event igcore.Event) string {
 		return fmt.Sprintf("%s resnapshot required; reconnecting", timestamp)
 	case "auth.error":
 		return fmt.Sprintf("%s auth error: %s", timestamp, truncate(singleLine(event.Error), 200))
-	case "seq_id":
+	case "seq_id", "sync.state":
 		return ""
 	case "message.new", "message.admin":
 		if event.Message == nil {
@@ -2424,6 +2799,10 @@ func formatEvent(event igcore.Event) string {
 			return fmt.Sprintf("%s %s removed the thread image", timestamp, thread)
 		}
 		return fmt.Sprintf("%s %s updated thread image: %s", timestamp, thread, truncate(singleLine(event.ThreadImageURL), 200))
+	case "thread.delete":
+		return fmt.Sprintf("%s %s deleted thread", timestamp, thread)
+	case "thread.folder":
+		return fmt.Sprintf("%s %s moved to %s", timestamp, thread, valueOrDash(firstNonEmpty(event.Folder, event.IGInboxFolder)))
 	case "unknown", "delta":
 		return fmt.Sprintf("%s %s %s", timestamp, thread, valueOrDash(firstNonEmpty(event.RawType, event.Type)))
 	default:

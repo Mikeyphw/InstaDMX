@@ -9,16 +9,19 @@ import com.goldrift.instadm.data.MediaReader
 import com.goldrift.instadm.data.Outbox
 import com.goldrift.instadm.data.OutboxSender
 import com.goldrift.instadm.data.PickedMedia
+import com.goldrift.instadm.data.RealtimeStatus
 import com.goldrift.instadm.data.RecordedVoice
 import com.goldrift.instadm.data.ReplySnapshot
 import com.goldrift.instadm.data.db.InstaDmDatabase
 import com.goldrift.instadm.data.db.MessageStatus
+import com.goldrift.instadm.data.db.OutboxKind
 import com.goldrift.instadm.data.db.OutboxState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -40,6 +43,7 @@ class OutboxTest {
     private lateinit var outbox: Outbox
     private lateinit var dir: File
     private lateinit var sender: FakeSender
+    private lateinit var realtimeStatus: MutableStateFlow<RealtimeStatus>
 
     private val now = 1_800_000_000_000L
 
@@ -52,6 +56,7 @@ class OutboxTest {
         store = ChatStore(db) { now }
         scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         sender = FakeSender()
+        realtimeStatus = MutableStateFlow(RealtimeStatus.Stopped)
         dir = File(context.cacheDir, "outbox-test-${UUID.randomUUID()}")
         outbox = Outbox(
             db = db,
@@ -63,6 +68,7 @@ class OutboxTest {
             scope = scope,
             clock = { now },
             retryBackoffMs = 10,
+            realtimeStatus = realtimeStatus,
         )
         store.ingestMailbox(JSONObject(MAILBOX))
     }
@@ -345,13 +351,96 @@ class OutboxTest {
         assertEquals("Test Participant", sent.replyToSender)
     }
 
+    @Test
+    fun nonSendActionsRetryTransientFailuresAndCoalescePerTarget() = runBlocking {
+        store.ingestThread(JSONObject(SEEDED_THREAD))
+        sender.actionFailuresLeft = 1
+
+        outbox.enqueueReaction("thread-1", "mid.seed.1", "❤️", remove = false)
+        outbox.enqueueReaction("thread-1", "mid.seed.1", "😂", remove = false)
+        outbox.enqueueEdit("thread-1", "mid.seed.1", "first edit")
+        outbox.enqueueEdit("thread-1", "mid.seed.1", "final edit")
+        outbox.enqueuePin("thread-1", "mid.seed.1", pinned = true)
+        outbox.enqueueMarkRead("thread-1", "mid.seed.1", "long-thread-1", 1_700_000_100_000L)
+        outbox.enqueueMarkRead("thread-1", "mid.seed.2", "long-thread-1", 1_700_000_200_000L)
+
+        outbox.drain()
+
+        assertEquals(listOf(Triple("thread-1", "mid.seed.1", "😂")), sender.reactCalls)
+        assertEquals(listOf(Triple("thread-1", "mid.seed.1", "final edit")), sender.editCalls)
+        assertEquals(listOf(Triple("thread-1", "mid.seed.1", true)), sender.pinCalls)
+        assertEquals(listOf(Triple("thread-1", "mid.seed.2", 1_700_000_200_000L)), sender.readCalls)
+        assertTrue(db.outbox().queuedForThread("thread-1").isEmpty())
+
+        val message = store.observeThread("thread-1").first().first { it.message.id == "mid.seed.1" }
+        assertEquals("final edit", message.message.text)
+        assertEquals("😂", message.reactions.single().emoji)
+        assertEquals(listOf("mid.seed.1"), db.pinnedMessages().forThread("thread-1").map { it.messageId })
+        assertEquals(1_700_000_200_000L, db.threads().thread("thread-1")!!.readWatermarkMs)
+    }
+
+    @Test
+    fun unsendSupersedesQueuedMutationsAndTombstonesMessage() = runBlocking {
+        store.ingestThread(JSONObject(SEEDED_THREAD))
+
+        outbox.enqueueReaction("thread-1", "mid.seed.1", "❤️", remove = false)
+        outbox.enqueueEdit("thread-1", "mid.seed.1", "never sent")
+        outbox.enqueuePin("thread-1", "mid.seed.1", pinned = true)
+        outbox.enqueueUnsend("thread-1", "mid.seed.1")
+
+        outbox.drain()
+
+        assertTrue(sender.reactCalls.isEmpty())
+        assertTrue(sender.editCalls.isEmpty())
+        assertTrue(sender.pinCalls.isEmpty())
+        assertEquals(listOf("thread-1" to "mid.seed.1"), sender.unsendCalls)
+        assertEquals(MessageStatus.DELETED, db.messages().message("mid.seed.1")!!.status)
+    }
+
+    @Test
+    fun failedNonSendActionRetriesWhenRealtimeReconnects() = runBlocking {
+        store.ingestThread(JSONObject(SEEDED_THREAD))
+        sender.actionFailuresLeft = 10
+
+        outbox.enqueueReaction("thread-1", "mid.seed.1", "🔥", remove = false)
+        outbox.drain()
+
+        val failed = db.outbox().queuedForThread("thread-1").single()
+        assertEquals(OutboxKind.REACTION, failed.kind)
+        assertEquals(OutboxState.FAILED, failed.state)
+
+        sender.actionFailuresLeft = 0
+        outbox.start()
+        realtimeStatus.value = RealtimeStatus.Connected
+
+        withTimeout(5_000) {
+            while (db.outbox().queuedForThread("thread-1").isNotEmpty()) {
+                delay(25)
+            }
+        }
+        assertEquals(listOf(Triple("thread-1", "mid.seed.1", "🔥")), sender.reactCalls)
+    }
+
     private class FakeSender : OutboxSender {
         var failuresLeft = 0
+        var actionFailuresLeft = 0
         var allowMedia = false
         var textCalls = 0
         var lastOtid = ""
         val mediaCalls = mutableListOf<Pair<String, String>>()
         val mediaReplyTos = mutableListOf<String>()
+        val reactCalls = mutableListOf<Triple<String, String, String>>()
+        val editCalls = mutableListOf<Triple<String, String, String>>()
+        val unsendCalls = mutableListOf<Pair<String, String>>()
+        val pinCalls = mutableListOf<Triple<String, String, Boolean>>()
+        val readCalls = mutableListOf<Triple<String, String, Long>>()
+
+        private fun checkActionFailure() {
+            if (actionFailuresLeft > 0) {
+                actionFailuresLeft--
+                error("network unavailable")
+            }
+        }
 
         override suspend fun sendText(
             threadId: String,
@@ -359,6 +448,8 @@ class OutboxTest {
             replyTo: String,
             otid: String,
             mentionsJson: String,
+            forwardedFromThreadId: String,
+            forwardedFromOwn: Boolean,
         ): JSONObject {
             if (failuresLeft > 0) {
                 failuresLeft--
@@ -371,6 +462,7 @@ class OutboxTest {
                 .put("offline_threading_id", otid)
                 .put("timestamp_ms", 1_800_000_100_000)
                 .put("text", text)
+                .put("is_forwarded", forwardedFromThreadId.isNotBlank())
         }
 
         override suspend fun sendMedia(
@@ -382,6 +474,8 @@ class OutboxTest {
             otid: String,
             voice: Boolean,
             waveformJson: String,
+            forwardedFromThreadId: String,
+            forwardedFromOwn: Boolean,
         ): JSONObject {
             if (!allowMedia) error("media is not used in these tests")
             mediaCalls += threadId to filePath
@@ -390,10 +484,101 @@ class OutboxTest {
                 .put("message_id", "mid.media.${mediaCalls.size}")
                 .put("offline_threading_id", otid)
                 .put("timestamp_ms", 1_800_000_100_000)
+                .put("is_forwarded", forwardedFromThreadId.isNotBlank())
+        }
+
+        override suspend fun react(
+            threadId: String,
+            messageId: String,
+            emoji: String,
+            remove: Boolean,
+        ): JSONObject {
+            checkActionFailure()
+            reactCalls += Triple(threadId, messageId, emoji)
+            return JSONObject()
+        }
+
+        override suspend fun edit(
+            threadId: String,
+            messageId: String,
+            text: String,
+        ): JSONObject {
+            checkActionFailure()
+            editCalls += Triple(threadId, messageId, text)
+            return JSONObject()
+                .put("text", text)
+                .put("timestamp_ms", 1_800_000_200_000L)
+        }
+
+        override suspend fun unsend(
+            threadId: String,
+            messageId: String,
+        ): JSONObject {
+            checkActionFailure()
+            unsendCalls += threadId to messageId
+            return JSONObject()
+        }
+
+        override suspend fun pinMessage(
+            threadId: String,
+            messageId: String,
+            replaceOldest: Boolean,
+        ): JSONObject {
+            checkActionFailure()
+            pinCalls += Triple(threadId, messageId, true)
+            return JSONObject()
+                .put("pinned_message_ids", org.json.JSONArray().put(messageId))
+        }
+
+        override suspend fun unpinMessage(
+            threadId: String,
+            messageId: String,
+        ): JSONObject {
+            checkActionFailure()
+            pinCalls += Triple(threadId, messageId, false)
+            return JSONObject()
+                .put("pinned_message_ids", org.json.JSONArray())
+        }
+
+        override suspend fun markRead(
+            threadId: String,
+            messageId: String,
+            longThreadId: String,
+            timestampMs: Long,
+        ): JSONObject {
+            checkActionFailure()
+            readCalls += Triple(threadId, messageId, timestampMs)
+            return JSONObject()
         }
     }
 
     private companion object {
+        val SEEDED_THREAD = """
+            {
+              "thread_id": "thread-1",
+              "messages": [
+                {
+                  "id": "mid.seed.1",
+                  "sender_fbid": 111,
+                  "sender_name": "Me",
+                  "timestamp_ms": 1700000100000,
+                  "kind": "text",
+                  "text": "original",
+                  "is_from_viewer": true
+                },
+                {
+                  "id": "mid.seed.2",
+                  "sender_fbid": 222,
+                  "sender_name": "Test Participant",
+                  "timestamp_ms": 1700000200000,
+                  "kind": "text",
+                  "text": "reply",
+                  "is_from_viewer": false
+                }
+              ]
+            }
+        """.trimIndent()
+
         val MAILBOX = """
             {
               "viewer": { "ig_id": "viewer-ig", "username": "me", "name": "Me", "fbid": 111 },

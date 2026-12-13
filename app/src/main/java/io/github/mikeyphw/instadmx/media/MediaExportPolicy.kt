@@ -5,7 +5,7 @@ import java.io.OutputStream
 import java.security.MessageDigest
 import java.util.Locale
 
-internal enum class ExportCategory { Photo, Video, Reel, Voice, File }
+internal enum class ExportCategory { Photo, Video, Reel, Shared, Voice, File }
 
 internal data class ExportFormat(val extension: String, val mime: String)
 internal data class MediaFingerprint(val bytes: Long, val sha256: String)
@@ -16,6 +16,7 @@ internal fun exportCategory(type: String, restricted: Boolean, hasSource: Boolea
         "image", "sticker" -> ExportCategory.Photo
         "video", "gif" -> ExportCategory.Video
         "reel" -> ExportCategory.Reel
+        "post", "story" -> ExportCategory.Shared
         "audio" -> ExportCategory.Voice
         "media" -> ExportCategory.File
         else -> null
@@ -47,6 +48,7 @@ internal fun exportFormat(filename: String, category: ExportCategory): ExportFor
     val valid = when (category) {
         ExportCategory.Photo -> mime.startsWith("image/")
         ExportCategory.Video, ExportCategory.Reel -> mime.startsWith("video/") || mime == "image/gif"
+        ExportCategory.Shared -> mime.startsWith("image/") || mime.startsWith("video/")
         ExportCategory.Voice -> mime.startsWith("audio/")
         ExportCategory.File -> true
     }
