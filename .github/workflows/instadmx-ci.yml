@@ -27,6 +27,11 @@ jobs:
           persist-credentials: false
       - name: Verify upstream ancestry and provenance
         run: python3 -B scripts/instadmx_compat.py source --ci
+      - name: Verify locked patch reconstruction and source drift
+        id: patch_projection
+        run: >-
+          python3 -B scripts/instadmx_reconstruct.py --verify-checkout --verify-equivalence --expected-commit "$GITHUB_SHA"
+          > "$RUNNER_TEMP/instadmx-patch-projection.json"
       - name: Fork regressions
         run: python3 -B -m unittest discover -s tests -v
       - name: Historical synchronization replay and rollback
@@ -131,4 +136,11 @@ jobs:
         with:
           name: instadmx-historical-replay
           path: ${{ runner.temp }}/instadmx-historical-replay.json
+          if-no-files-found: error
+      - name: Retain patch projection receipt
+        if: always() && steps.patch_projection.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: instadmx-patch-projection
+          path: ${{ runner.temp }}/instadmx-patch-projection.json
           if-no-files-found: error

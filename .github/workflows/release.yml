@@ -45,8 +45,16 @@ jobs:
         run: |
           git fetch origin refs/heads/main:refs/remotes/origin/main &&
           git merge-base --is-ancestor HEAD refs/remotes/origin/main &&
-          python3 -B scripts/instadmx_compat.py source --ci &&
-          python3 -B -m unittest discover -s tests -v
+          python3 -B scripts/instadmx_compat.py source --ci
+
+      - name: Verify locked release patch projection
+        id: release_patch_projection
+        run: >-
+          python3 -B scripts/instadmx_reconstruct.py --verify-checkout --verify-equivalence --expected-commit "$GITHUB_SHA"
+          > "$RUNNER_TEMP/instadmx-release-patch-projection.json"
+
+      - name: Fork regressions
+        run: python3 -B -m unittest discover -s tests -v
 
       - name: Resolve version
         id: version
@@ -193,3 +201,11 @@ jobs:
           VERSION_CODE: ${{ steps.version.outputs.version_code }}
           INSTADMX_EXPECTED_SIGNER_SHA256: ${{ steps.signed_build.outputs.signer_sha256 }}
         run: python3 -B scripts/instadmx_release.py publish
+
+      - name: Retain release patch projection receipt
+        if: always() && steps.release_patch_projection.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: instadmx-release-patch-projection
+          path: ${{ runner.temp }}/instadmx-release-patch-projection.json
+          if-no-files-found: error
