@@ -155,7 +155,7 @@ internal object VideoTranscoder {
         } catch (error: ExportException) {
             val isDecoderError = isDecoderError(error.errorCode)
             if (VideoTranscodePolicy.shouldRetryWithSoftwareDecoder(isDecoderError, usedSoftwareDecoder = false)) {
-                Log.w(TAG, "Hardware decoder failed (${error.errorCodeName}); retrying with software decoder", error)
+                AppLog.w(TAG, "Hardware decoder failed (${error.errorCodeName}); retrying with software decoder", error)
                 onProgress(-1f)
                 runTransform(context, uri, target, plan, preferSoftwareDecoder = true, onProgress = onProgress)
             } else {

@@ -34,15 +34,17 @@ class DemoScreenshotTest {
 
     @Test
     fun captureLightScreens() {
+        session.awaitDescription("Open chat with Maya Chen")
         session.capture("01-inbox-light")
 
-        session.tap("Maya Chen")
+        session.tapConversation("Maya Chen")
         session.awaitText("8pm?")
         session.awaitText("Maya pinned a message.")
         session.capture("02-chat-light")
 
         // The header opens the profile sheet; its avatar opens the photo viewer.
-        session.tap("Maya Chen")
+        // The nickname also labels the note quote below, so tap the header by its click label.
+        session.tapOnClickLabel("Open profile")
         session.awaitText("@maya.chen")
         Thread.sleep(500)
         session.capture("21-profile-light")
@@ -55,6 +57,7 @@ class DemoScreenshotTest {
         session.back()
         session.awaitText("8pm?")
 
+        session.scrollTranscriptToMessage("demo_maya_7")
         compose.onAllNodesWithContentDescription("Open media")[0].performClick()
         session.revealMediaControls()
         session.awaitDescription("Close")
@@ -62,6 +65,7 @@ class DemoScreenshotTest {
         session.capture("03-media-viewer-light")
         compose.onNodeWithContentDescription("Close").performClick()
 
+        session.scrollTranscriptToMessage("demo_maya_9")
         longPress("8pm?")
         session.capture("04-actions-light")
         session.back()
@@ -146,7 +150,7 @@ class DemoScreenshotTest {
 
         session.tapBack()
         session.awaitText("Dev Patel")
-        session.tap("Dev Patel")
+        session.tapConversation("Dev Patel")
         session.awaitText("Live location")
         Thread.sleep(800)
         session.capture("16-music-and-location-light")
@@ -211,7 +215,8 @@ class DemoScreenshotTest {
 
         session.tapBack()
         session.awaitText("Maya Chen")
-        session.tap("Maya Chen")
+        session.tapConversation("Maya Chen")
+        session.scrollTranscriptToMessage("demo_maya_9")
         session.awaitText("8pm?")
         runBlocking { app.simulateIncoming("demo_sofia", "free for coffee at four?") }
         session.awaitText("free for coffee at four?")
@@ -229,7 +234,7 @@ class DemoScreenshotTest {
         compose.waitForIdle()
         val inChat = compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty()
         if (!inChat) {
-            session.tap(threadTitle)
+            session.tapConversation(threadTitle)
             session.awaitText(anchorText)
         }
     }

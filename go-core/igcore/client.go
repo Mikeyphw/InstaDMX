@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf16"
 
@@ -34,17 +35,23 @@ type Client struct {
 	log     zerolog.Logger
 	onEvent func(Event)
 
-	mu           sync.Mutex
+	mu sync.Mutex
 	// rpcMu serializes calls into instameow's HTTPClient, whose request counter
 	// and refreshed configs are not concurrency-safe. CDN media downloads bypass
 	// instameow and run without holding rpcMu.
-	rpcMu        sync.Mutex
-	bootstrapped bool
-	ownFBID      int64
-	ownIGID      string
+	rpcMu             sync.Mutex
+	noteMutationSeq   atomic.Int64
+	bootstrapped      bool
+	ownFBID           int64
+	ownIGID           string
+	reconnectionState json.RawMessage
+	seqID             int64
+	seqIDTS           time.Time
+	loadedFromCache   bool
 
-	flap  *flapDetector
-	cache *threadCache
+	flap     *flapDetector
+	cache    *threadCache
+	presence *presenceState
 }
 
 // New creates a read-only protocol client. LoadMailbox performs the inbox page
@@ -77,8 +84,7 @@ func New(cs *cookies.Cookies, options Options) (*Client, error) {
 		cache:   newThreadCache(),
 	}
 	inner.SetEventHandler(func(_ context.Context, event slidetypes.ClientEvent) error {
-		client.handleEvent(event)
-		return nil
+		return client.handleEvent(event)
 	})
 
 	return client, nil
@@ -121,8 +127,13 @@ func (c *Client) LoadMailbox(ctx context.Context, limit int) (*MailboxView, erro
 	c.rpcMu.Lock()
 	viewer, mailbox, err := c.inner.LoadIndex(ctx)
 	var ownFBID int64
+	var gotSeqID bool
 	if err == nil && validViewer(viewer) && mailbox != nil {
 		ownFBID = c.recordViewer(viewer)
+		if mailbox.UQSeqID > 0 {
+			c.recordSeqID(mailbox.UQSeqID, time.Now())
+			gotSeqID = true
+		}
 	}
 	c.rpcMu.Unlock()
 	if err != nil {
@@ -134,8 +145,30 @@ func (c *Client) LoadMailbox(ctx context.Context, limit int) (*MailboxView, erro
 	if mailbox == nil {
 		return nil, errors.New("Instagram returned an empty mailbox")
 	}
+	if gotSeqID {
+		c.emitSyncStateEvent()
+	}
 
 	return newMailboxView(viewer, mailbox, ownFBID, limit), nil
+}
+
+const (
+	FolderInbox   = "INBOX"
+	FolderPending = "PENDING"
+	FolderSpam    = "SPAM"
+)
+
+func normalizeFolder(folder string) (string, error) {
+	switch strings.ToUpper(strings.TrimSpace(folder)) {
+	case FolderInbox:
+		return FolderInbox, nil
+	case FolderPending:
+		return FolderPending, nil
+	case FolderSpam:
+		return FolderSpam, nil
+	default:
+		return "", fmt.Errorf("unsupported folder %q (want INBOX, PENDING, or SPAM)", folder)
+	}
 }
 
 // LoadMailboxPage fetches the older inbox page after cursor using
@@ -145,11 +178,25 @@ func (c *Client) LoadMailboxPage(ctx context.Context, cursor string, limit int) 
 	if c == nil || c.inner == nil {
 		return nil, errors.New("client is not initialized")
 	}
-
 	cursor = strings.TrimSpace(cursor)
 	if cursor == "" {
 		return nil, errors.New("cursor is required")
 	}
+	return c.LoadFolderPage(ctx, FolderInbox, cursor, limit)
+}
+
+// LoadFolderPage fetches a page from INBOX, PENDING, or SPAM using
+// IGDThreadListOffMsysPaginationQuery. Pass an empty cursor for the first page.
+func (c *Client) LoadFolderPage(ctx context.Context, folder, cursor string, limit int) (*MailboxPageView, error) {
+	if c == nil || c.inner == nil {
+		return nil, errors.New("client is not initialized")
+	}
+
+	normalized, err := normalizeFolder(folder)
+	if err != nil {
+		return nil, err
+	}
+	cursor = strings.TrimSpace(cursor)
 	if limit <= 0 {
 		limit = 20
 	}
@@ -162,7 +209,7 @@ func (c *Client) LoadMailboxPage(ctx context.Context, cursor string, limit int) 
 		return nil, err
 	}
 
-	request := slidetypes.MakePaginateMailboxRequest(ownFBID, cursor, "INBOX", nil)
+	request := slidetypes.MakePaginateMailboxRequest(ownFBID, cursor, normalized, nil)
 	request.Count = limit
 	c.rpcMu.Lock()
 	response, err := c.inner.PaginateMailbox(ctx, request)
@@ -171,10 +218,10 @@ func (c *Client) LoadMailboxPage(ctx context.Context, cursor string, limit int) 
 		return nil, err
 	}
 	if response == nil || response.Mailbox == nil {
-		return nil, errors.New("Instagram returned an empty inbox page")
+		return nil, errors.New("Instagram returned an empty folder page")
 	}
 
-	return newMailboxPageView(response.Mailbox, ownFBID), nil
+	return newMailboxPageViewForFolder(response.Mailbox, ownFBID, normalized), nil
 }
 
 // LoadThread fetches the newest page of a thread and normalizes it. threadID is
@@ -301,30 +348,44 @@ func (c *Client) bootstrap(ctx context.Context) (int64, error) {
 	c.mu.Unlock()
 
 	c.rpcMu.Lock()
-	defer c.rpcMu.Unlock()
 
 	c.mu.Lock()
 	if c.bootstrapped {
 		ownFBID := c.ownFBID
 		c.mu.Unlock()
+		c.rpcMu.Unlock()
 		return ownFBID, nil
 	}
 	c.mu.Unlock()
 
-	viewer, _, err := c.inner.LoadIndex(ctx)
+	viewer, mailbox, err := c.inner.LoadIndex(ctx)
 	if err != nil {
+		c.rpcMu.Unlock()
 		return 0, err
 	}
 	if !validViewer(viewer) {
+		c.rpcMu.Unlock()
 		return 0, errors.New("Instagram did not return a valid viewer; the session may be expired")
 	}
 
 	ownFBID := c.resolveOwnFBID(viewer)
+	var gotSeqID bool
 	c.mu.Lock()
 	c.ownFBID = ownFBID
 	c.ownIGID = strings.TrimSpace(viewer.ID)
 	c.bootstrapped = true
+	c.loadedFromCache = false
+	if mailbox != nil && mailbox.UQSeqID > 0 {
+		c.seqID = mailbox.UQSeqID
+		c.seqIDTS = time.Now()
+		gotSeqID = true
+	}
 	c.mu.Unlock()
+	c.rpcMu.Unlock()
+
+	if gotSeqID {
+		c.emitSyncStateEvent()
+	}
 	return ownFBID, nil
 }
 
@@ -389,7 +450,7 @@ func (c *Client) Watch(ctx context.Context) error {
 	backoff := initialWatchBackoff
 	flapBackoff := watchFlapBackoff
 	for {
-		if _, err := c.bootstrap(ctx); err != nil {
+		if err := c.bootstrapForWatch(ctx); err != nil {
 			if ctx.Err() != nil {
 				return nil
 			}
@@ -408,6 +469,9 @@ func (c *Client) Watch(ctx context.Context) error {
 		if c.flap != nil {
 			c.flap.begin(cancelConnect)
 		}
+		// Presence rides its own socket (presence.go) beside instameow's;
+		// it shares this context so a dropped session stops both.
+		go c.runPresence(connectCtx)
 		c.inner.Connect(connectCtx)
 		cancelConnect()
 		tripped := c.flap != nil && c.flap.finish()
@@ -496,6 +560,14 @@ type SendResult struct {
 	TimestampMS        int64         `json:"timestamp_ms,omitempty"`
 	Text               string        `json:"text"`
 	Mentions           []MentionView `json:"mentions,omitempty"`
+	IsForwarded        bool          `json:"is_forwarded,omitempty"`
+}
+
+// ForwardInfo marks an outgoing text or media send as forwarded from another
+// message. SourceThreadID must be Instagram's long thread ID (ThreadView.ThreadID).
+type ForwardInfo struct {
+	SourceThreadID string
+	FromOwnMessage bool
 }
 
 // MentionInput describes one mention span to attach to an outgoing text message.
@@ -512,16 +584,21 @@ type MentionInput struct {
 // short IG chat ID (ThreadInfo.ID). otid may be empty, in which case a new
 // epoch/OTID is generated; pass the same value when retrying a send.
 func (c *Client) SendText(ctx context.Context, threadID, text, replyTo, otid string) (*SendResult, error) {
-	return c.SendTextWithMentions(ctx, threadID, text, replyTo, otid, nil)
+	return c.SendTextForwarded(ctx, threadID, text, replyTo, otid, nil, nil)
 }
 
 // SendTextWithMentions sends a text message with optional person or @everyone mentions.
 func (c *Client) SendTextWithMentions(ctx context.Context, threadID, text, replyTo, otid string, mentions []MentionInput) (*SendResult, error) {
+	return c.SendTextForwarded(ctx, threadID, text, replyTo, otid, mentions, nil)
+}
+
+// SendTextForwarded sends a text message with optional mentions and forward metadata.
+func (c *Client) SendTextForwarded(ctx context.Context, threadID, text, replyTo, otid string, mentions []MentionInput, forward *ForwardInfo) (*SendResult, error) {
 	if c == nil || c.inner == nil {
 		return nil, errors.New("client is not initialized")
 	}
 
-	request, err := buildSendTextRequestWithMentions(threadID, text, replyTo, otid, mentions)
+	request, err := buildSendTextRequestWithForward(threadID, text, replyTo, otid, mentions, forward)
 	if err != nil {
 		return nil, err
 	}
@@ -543,10 +620,14 @@ func (c *Client) SendTextWithMentions(ctx context.Context, threadID, text, reply
 }
 
 func buildSendTextRequest(threadID, text, replyTo, otid string) (*slidetypes.SendTextRequest, error) {
-	return buildSendTextRequestWithMentions(threadID, text, replyTo, otid, nil)
+	return buildSendTextRequestWithForward(threadID, text, replyTo, otid, nil, nil)
 }
 
 func buildSendTextRequestWithMentions(threadID, text, replyTo, otid string, mentions []MentionInput) (*slidetypes.SendTextRequest, error) {
+	return buildSendTextRequestWithForward(threadID, text, replyTo, otid, mentions, nil)
+}
+
+func buildSendTextRequestWithForward(threadID, text, replyTo, otid string, mentions []MentionInput, forward *ForwardInfo) (*slidetypes.SendTextRequest, error) {
 	threadID = strings.TrimSpace(threadID)
 	if threadID == "" {
 		return nil, errors.New("thread ID is required")
@@ -563,6 +644,15 @@ func buildSendTextRequestWithMentions(threadID, text, replyTo, otid string, ment
 	request := newSendTextRequest(threadID, text, otid)
 	if replyTo != "" {
 		request.ReplyToMessageID = &replyTo
+	}
+	if forward != nil {
+		sourceID := strings.TrimSpace(forward.SourceThreadID)
+		if sourceID == "" {
+			return nil, errors.New("forwarded source thread ID is required")
+		}
+		fromOwn := forward.FromOwnMessage
+		request.ForwardedFromThreadID = &sourceID
+		request.IsForwardedFromOwnMessage = &fromOwn
 	}
 	if len(mentions) > 0 {
 		utf16Units := utf16.Encode([]rune(text))
@@ -692,6 +782,7 @@ func newSendResult(threadID string, request *slidetypes.SendTextRequest, message
 		TimestampMS:        timestampMS,
 		Text:               request.Text.Value,
 		Mentions:           mentions,
+		IsForwarded:        request != nil && request.ForwardedFromThreadID != nil && *request.ForwardedFromThreadID != "",
 	}
 }
 

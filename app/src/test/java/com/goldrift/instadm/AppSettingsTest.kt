@@ -22,6 +22,7 @@ class AppSettingsTest {
         assertTrue(settings.sendReadReceipts)
         assertTrue(settings.showNotificationPreviews)
         assertEquals(BackgroundSyncMode.Live, settings.backgroundSyncMode)
+        assertTrue(settings.notesEnabled)
     }
 
     @Test

@@ -4,14 +4,13 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.Build
-import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.RemoteInput
 import com.goldrift.instadm.R
+import com.goldrift.instadm.data.AppLog
 import com.goldrift.instadm.data.AppSettings
 import com.goldrift.instadm.data.ChatStore
 import com.goldrift.instadm.data.Outbox
-import com.goldrift.instadm.data.ProtocolApi
 import com.goldrift.instadm.data.REACTION_LOG_KIND
 import com.goldrift.instadm.data.db.MessageStatus
 import com.goldrift.instadm.ui.chat.MAX_MESSAGE_LENGTH
@@ -137,7 +136,6 @@ private fun broadcast(
  */
 internal class NotificationActions(
     private val chatStore: ChatStore,
-    private val repository: ProtocolApi,
     private val outbox: Outbox,
     private val settings: () -> AppSettings,
 ) {
@@ -153,7 +151,7 @@ internal class NotificationActions(
         if (text.isEmpty()) return
         runCatching { outbox.enqueueText(target.threadId, text) }
             .onSuccess { markRead(target) }
-            .onFailure { Log.w(TAG, "notification reply failed: ${it.javaClass.simpleName}") }
+            .onFailure { AppLog.w(TAG, "notification reply failed: ${it.javaClass.simpleName}") }
     }
 
     private suspend fun like(target: NotificationTarget) {
@@ -162,16 +160,9 @@ internal class NotificationActions(
         val emoji = settings().doubleTapEmoji.trim()
         if (emoji.isEmpty()) return
         // Always add: a notification cannot unlike, and liking an already-liked line is a no-op.
-        runCatching { repository.react(target.threadId, target.messageId, emoji, remove = false) }
-            .onSuccess {
-                chatStore.setReaction(
-                    messageId = target.messageId,
-                    senderFbid = chatStore.viewerFbid(),
-                    emoji = emoji,
-                    isFromViewer = true,
-                )
-            }
-            .onFailure { Log.w(TAG, "notification like failed: ${it.javaClass.simpleName}") }
+        runCatching {
+            outbox.enqueueReaction(target.threadId, target.messageId, emoji, remove = false)
+        }.onFailure { AppLog.w(TAG, "notification like failed: ${it.javaClass.simpleName}") }
     }
 
     /**
@@ -195,13 +186,13 @@ internal class NotificationActions(
         if (!publishesReadReceipt(folder, settings().sendReadReceipts, fromSend = true)) return
         if (target.messageId.isBlank()) return
         runCatching {
-            repository.markRead(
+            outbox.enqueueMarkRead(
                 threadId = target.threadId,
                 messageId = target.messageId,
                 longThreadId = target.longThreadId,
                 timestampMs = watermark,
             )
-        }.onFailure { Log.w(TAG, "notification read receipt failed: ${it.javaClass.simpleName}") }
+        }.onFailure { AppLog.w(TAG, "notification read receipt failed: ${it.javaClass.simpleName}") }
     }
 
     private companion object {

@@ -4,7 +4,7 @@ The desktop protocol lab for the Instagram DM implementation: a CLI that validat
 exported Instagram cookies, lists DM threads, reads recent messages, sends text and
 images/files,
 adds/removes reactions, edits and unsends messages, marks threads read, downloads
-attachments, mutes/pins threads, manages group members and admins, creates groups,
+attachments, mutes/pins/deletes threads, manages group members and admins, creates groups,
 renames them, sets or removes group photos, starts new DMs by recipient FBID, persists
 pending sends in a local outbox, and watches the DGW realtime stream.
 
@@ -112,6 +112,9 @@ go run ./cmd/igcli thread <thread-id> --after <cursor> --limit 20 --cookies ~/.c
 # Send a text message to an existing thread
 go run ./cmd/igcli send <thread-id> "hello from igcli" --cookies ~/.config/instadm/cookies.json
 
+# Forward a text message from another thread (pass its long thread_id)
+go run ./cmd/igcli send <thread-id> "forwarded text" --forwarded-from <long-thread-id> --cookies ~/.config/instadm/cookies.json
+
 # Send with an explicit OTID (for retries/reconciliation)
 go run ./cmd/igcli send <thread-id> "hello" --otid 1792364344000123 --cookies ~/.config/instadm/cookies.json
 
@@ -166,6 +169,19 @@ go run ./cmd/igcli mute <thread-id> --seconds 0 --cookies ~/.config/instadm/cook
 go run ./cmd/igcli pin <thread-id> --cookies ~/.config/instadm/cookies.json
 go run ./cmd/igcli pin <thread-id> --off --cookies ~/.config/instadm/cookies.json
 
+# Notes: list the tray, post a note (replaces your active one), delete by tray item ID
+go run ./cmd/igcli notes --cookies ~/.config/instadm/cookies.json
+go run ./cmd/igcli note-create "hello" --cookies ~/.config/instadm/cookies.json
+go run ./cmd/igcli note-delete <tray-item-id> --cookies ~/.config/instadm/cookies.json
+
+# Delete a thread from your inbox, or accept a message request
+go run ./cmd/igcli delete-thread <thread-id> --cookies ~/.config/instadm/cookies.json
+go run ./cmd/igcli accept-request <thread-id> --cookies ~/.config/instadm/cookies.json
+
+# List message requests or spam folders
+go run ./cmd/igcli mailbox --folder pending --cookies ~/.config/instadm/cookies.json
+go run ./cmd/igcli mailbox --folder spam --cookies ~/.config/instadm/cookies.json
+
 # Add members to a group (by IG user ID), remove a member (requires admin), or leave
 go run ./cmd/igcli add-members <thread-id> <user-ig-id> [<user-ig-id>...] --cookies ~/.config/instadm/cookies.json
 go run ./cmd/igcli remove-member <thread-id> <user-ig-id> --cookies ~/.config/instadm/cookies.json
@@ -192,6 +208,9 @@ go run ./cmd/igcli watch --cookies ~/.config/instadm/cookies.json
 
 # Watch for 30 seconds, only one thread, machine-readable NDJSON
 go run ./cmd/igcli watch --duration 30s --thread <thread-id> --json --cookies ~/.config/instadm/cookies.json
+
+# Persist seq_id and reconnection configs across watch restarts (0600)
+go run ./cmd/igcli watch --state ~/.cache/instadm/watch-state.json --cookies ~/.config/instadm/cookies.json
 ```
 
 Flags:
@@ -218,10 +237,12 @@ Flags:
 | `--remove` | `react`: remove the reaction instead of adding it |
 | `--seconds <n>` | `mute`: -1 forever, 0 unmute, or a positive duration, default `-1` |
 | `--off` | `pin`: unpin instead of pin; `typing`: send stopped typing |
+| `--spam` | `delete-thread`: move future message requests from this sender to spam |
 | `--save <path>` | `media`: download the selected attachment to this file |
 | `--part <n>` | `media`: attachment index to download, default `0` |
 | `--duration <duration>` | `watch`: stop after this duration, default `0` (until interrupted) |
 | `--thread <thread-id>` | `watch`: only print events for this thread |
+| `--state <path>` | `watch`: persist `seq_id` and reconnection state (`0600`) across restarts |
 
 `IG_COOKIES` may contain a raw header or JSON cookie input instead of passing a flag.
 
@@ -238,7 +259,8 @@ thread FBID, title, last activity, folder, and flags (`unread`, `muted`, `pinned
 `--json` adds the long thread ID, thread key, subtype, and participants. Threads also
 carry `avatar_url`: the group's custom image, or the other person's profile picture for a
 one-to-one chat. Each participant has its own `avatar_url` (used for group avatar
-collages when the group has no custom image) and an `is_viewer` flag. The `viewer`
+collages when the group has no custom image), an `is_viewer` flag, and a `nickname`
+when Instagram stores a chat-specific name for them. The `viewer`
 object also carries `avatar_url` for the logged-in account's own picture. Instagram's CDN
 URLs are signed and expire, so refresh the mailbox before relying on them. The output
 contains no cookies or bootstrap tokens, but it still contains account and contact
@@ -253,18 +275,19 @@ before showing it as a chat bubble. The stub deliberately has no media URLs beca
 are signed and expire.
 
 The `thread` table shows the thread metadata followed by one row per message: local
-timestamp, sender (`me` for your own messages), content kind, and text. Messages are
-printed oldest-to-newest. Media is represented as `[image]`, `[video]`, `[sticker]`, and
+timestamp, sender (`me` for your own messages), content kind, and text. Sender names use
+the participant's chat nickname when one is set. Messages are printed oldest-to-newest. Media is represented as `[image]`, `[video]`, `[sticker]`, and
 so on. `--json` adds message IDs, offline threading IDs, sender FBIDs, a `seen` flag on
 the viewer's messages, and `has_more_older`/`oldest_cursor` for the next pagination
 step. It also includes `read_receipts` with each participant's FBID, watermark, and
 `from_viewer` flag. The viewer's own receipt only means the viewer read the thread; it
 never produces a `seen` flag. Media messages also get a `media` array with attachment
-FBIDs, full and preview CDN URLs, dimensions, and duration where available. Native reel
-shares are normalized as `kind=reel` with a `reel` media item whose `target_id`/
-`shortcode` identify the playable video; post, story, and external-page shares are
-normalized as `kind=post`, `kind=story`, or `kind=link` with a `link` media item whose
-`url` is the target. A share with no URL (for example Instagram's expired-story
+FBIDs, full and preview CDN URLs, dimensions, and duration where available. Native reel,
+post, and story shares are normalized as `kind=reel`, `kind=post`, and `kind=story` with
+matching media items carrying `target_id`, `target_url`, and `shortcode` (when present)
+so clients can resolve the underlying image or video on demand; shares without a
+resolvable media ID and external-page shares stay as a `link` media item whose `url` is
+the target. A share with no URL (for example Instagram's expired-story
 placeholder) keeps its kind with an `-unavailable` suffix (`kind=story-unavailable`) and
 uses the XMA eyebrow/caption text (`"Shared X's story"`, `"Story unavailable"`) as the
 message body, so clients can render a notice instead of an empty bubble; `media_count`
@@ -354,19 +377,23 @@ unit-tested, and the live send path is exercised through the Android app.
 `--part` (default `0`) to a file. The command re-queries the message first, so the CDN
 URL is fresh; if the CDN rejects the URL with HTTP 403, it re-queries once and retries.
 Download URLs expire, so re-run the command instead of storing a URL long-term.
-Downloads are capped at 25 MiB and written with mode `0600`; shared reels use a 100 MiB
-cap. It supports images, video, audio, GIFs, stickers, multi-media messages, and shared
-reels. A reel's DM payload only carries a preview, so `--save` resolves a fresh playable
-rendition through the media info endpoint (`/api/v1/media/<id>/info/`) from the persisted
-`target_id`/`shortcode`; the largest rendition up to 1080p is preferred, with a smaller
-fallback when every rendition is larger. Link shares (posts, stories, and external
-pages) are listed with their target URL but cannot be downloaded as media; `--save`
-returns an error. The source bytes may be recompressed by the CDN, so compare decoded
-pixels rather than file hashes. Both listing and downloading search the newest 100
-messages unless a recently loaded thread page already contains the message; older media
-messages need a paginated lookup in a later pass. The Android app persists the reel's
-media ID and uses the mobile `downloadSharedMedia` call instead, so it can play a reel
-without re-querying the thread. A CDN 403 causes one cache-bypassing thread refresh and
+Downloads are capped at 25 MiB and written with mode `0600`; shared reels, posts, and
+stories use a 100 MiB cap. It supports images, video, audio, GIFs, stickers, multi-media
+messages, and shared reels, posts, and stories. Shared Instagram items only carry a
+preview in the DM payload, so `--save` resolves fresh media on demand: posts and reels
+through `FetchMedia` (`/api/v1/media/<id>/info/`, selecting the shared slide when
+`carousel_share_child_media_id` is in `target_url`), and stories through `FetchReel`
+(`/api/v1/feed/reels_media/`, falling back to `FetchMedia` when no `reel_id` is present).
+For video, the largest rendition up to 1080p is preferred, with a smaller fallback when
+every rendition is larger; photo posts and photo stories pick the largest image candidate.
+External link shares (and shares without a media ID) are listed with their target URL but
+cannot be downloaded as media; `--save` returns an error. The source bytes may be
+recompressed by the CDN, so compare decoded pixels rather than file hashes. Both listing
+and downloading search the newest 100 messages unless a recently loaded thread page
+already contains the message; older media messages need a paginated lookup in a later
+pass. The Android app persists each shared item's media ID, shortcode, and share URL and
+uses the mobile `downloadSharedMedia` call instead, so it can open reels, posts, and
+stories without re-querying the thread. A CDN 403 causes one cache-bypassing refresh and
 retry. View-once media is listed but cannot be downloaded; `--save` returns an error
 directing the user to the Instagram app.
 
@@ -396,9 +423,11 @@ does not resurrect it. Unsend only applies to your own messages.
 
 `mute` sets the thread's mute state using `mute_seconds`: `-1` mutes forever, `0`
 unmutes, and a positive value mutes for that many seconds. `pin` pins the thread, and
-`pin --off` unpins it. Both use the short thread ID and report the state returned by the
-server. The mailbox output exposes the same state as `is_muted` and `is_pinned`, which
-is useful for verifying the mutation.
+`pin --off` unpins it. `delete-thread` hides the thread from your inbox (pass `--spam` to
+route future requests from that sender to spam). All three use the short thread ID and
+report the state returned by the server. The mailbox output exposes mute and pin state as
+`is_muted` and `is_pinned`, and `watch` emits `thread.mute`, `thread.pin`, and
+`thread.delete` deltas when another client changes them.
 
 `add-members`, `remove-member`, and `leave` manage group thread membership using the
 short thread ID. `add-members` and `remove-member` take Instagram user IDs (`ig_id`
@@ -431,6 +460,12 @@ the short chat ID, and names the sender by IG user ID (`participant_ig_id`) rath
 FBID. Both typing sockets belong to the same client as the watch connection, so
 `mobile.SetTypingJSON` requires a running `StartWatch`.
 
+`watch` also keeps a presence socket open. Callers register the FBIDs they care
+about with `RequestPresence` (or `mobile.RequestPresenceJSON`); Instagram then
+pushes `presence` events carrying `participant_fbid`, `presence_status` (2
+means active now, 0 inactive), and `last_active_seconds`. Someone who hid their
+activity status never arrives, so absence means unknown, not offline.
+
 `react` adds or removes one reaction on a message. Instagram allows one reaction per
 sender per message, so adding a different emoji replaces the previous one. The target
 message ID is the IG message ID from `thread --json`. Message JSON now also includes a
@@ -444,8 +479,11 @@ reactions, read receipts, and typing signals. Read receipts include the particip
 output, while `--json` adds `participant_fbid` and `from_viewer` (the viewer's own
 read state must not be rendered as a seen tick). `--json` emits one JSON object per
 line (NDJSON). Message text is included in both forms, so treat watch output as
-sensitive. `seq_id` events are included in JSON but omitted from the human output to
-avoid noise. The reconnect loop uses exponential backoff from 1 second to 30 seconds,
+sensitive. `seq_id` and `sync.state` events are included in JSON (without bootstrap
+tokens) and omitted from human output to avoid noise. Pass `--state <path>` to persist
+the cursor and reconnection configs (`0600`) so restarts resume from the saved `seq_id`
+without a full bootstrap; a `resnapshot` clears the file and triggers a fresh bootstrap.
+The reconnect loop uses exponential backoff from 1 second to 30 seconds,
 resets after a stable 30-second connection, and retries transient bootstrap failures.
 Expired-session, challenge, checkpoint, and rate-limit errors are returned instead of
 retried forever.
@@ -474,6 +512,7 @@ defer client.StopWatch()
 | `ExportCookiesJSON()` | Current cookie jar as flat JSON, for encrypted session persistence |
 | `Version()` | Pinned protocol version |
 | `MailboxJSON(timeoutSeconds)` | Inbox and viewer JSON |
+| `FolderPageJSON(folder, cursor, limit, timeoutSeconds)` | Folder page JSON (`INBOX`, `PENDING`, or `SPAM`) |
 | `ThreadJSON(threadID, limit, afterCursor, timeoutSeconds)` | Newest page, or older page when `afterCursor` is set |
 | `SearchUsersJSON(query, timeoutSeconds)` | Account search result JSON (`fbid`, `username`, `name`, `avatar_url`) |
 | `SendTextJSON(threadID, text, replyTo, otid, timeoutSeconds)` | Text send result JSON |
@@ -483,6 +522,8 @@ defer client.StopWatch()
 | `UnsendJSON(threadID, messageID, timeoutSeconds)` | Unsend result JSON |
 | `MuteJSON(threadID, muteSeconds, timeoutSeconds)` | Mute/unmute result JSON |
 | `PinJSON(threadID, pin, timeoutSeconds)` | Pin/unpin result JSON |
+| `DeleteThreadJSON(threadID, markAsSpam, timeoutSeconds)` | Delete thread result JSON |
+| `AcceptMessageRequestJSON(threadID, timeoutSeconds)` | Accept message request result JSON |
 | `AddMembersJSON(threadID, userIGIDsJSON, timeoutSeconds)` | Add one or more accounts (JSON array of IG user IDs) to a group |
 | `RemoveMemberJSON(threadID, userIGID, timeoutSeconds)` | Remove one account (IG user ID) from a group; requires admin permissions |
 | `LeaveGroupJSON(threadID, timeoutSeconds)` | Leave a group thread |
@@ -493,8 +534,11 @@ defer client.StopWatch()
 | `AddAdminsJSON(threadID, userIGIDsJSON, timeoutSeconds)` | Grant admin permissions to a JSON array of IG user IDs |
 | `RemoveAdminsJSON(threadID, userIGIDsJSON, timeoutSeconds)` | Revoke admin permissions from a JSON array of IG user IDs |
 | `SetTypingJSON(threadID, typing, timeoutSeconds)` | Typing signal result JSON; needs a running `StartWatch` on the same client |
+| `RequestPresenceJSON(fbidsJSON, timeoutSeconds)` | Register FBIDs for presence updates; they arrive as `presence` watch events |
+| `SetPresenceActiveJSON(active, timeoutSeconds)` | Start or stop the presence stream; `false` reports idle and closes the socket |
 | `SendMediaJSON(threadID, filename, mimeType, data, replyTo, otid, timeoutSeconds)` | Upload/send in-memory bytes |
 | `SendVoiceJSON(threadID, filename, mimeType, data, waveformJSON, replyTo, otid, timeoutSeconds)` | Upload/send in-memory audio as a voice note |
+| `TranscribeAudioJSON(attachmentFBID, timeoutSeconds)` | Ask Instagram to transcribe one voice-note attachment; returns `{attachment_fbid, text}` |
 | `ReactJSON(threadID, messageID, emoji, remove, timeoutSeconds)` | Reaction result JSON |
 | `MarkReadJSON(threadID, messageID, longThreadID, timestampMS, timeoutSeconds)` | Read-receipt result JSON; the long ID and timestamp from a loaded thread avoid a re-query |
 | `DownloadMediaJSON(threadID, messageID, part, destPath, timeoutSeconds)` | Download one attachment to `destPath` |
@@ -541,7 +585,8 @@ The generated Java package is `com.goldrift.instadm.core.mobile`:
   `threadJSON(...)`, `sendTextJSON(...)`,
   `sendMediaJSON(...)`, `sendNewDMJSON(...)`, `editJSON(...)`, `unsendJSON(...)`,
   `reactJSON(...)`, `markReadJSON(...)`, `muteJSON(...)`, `pinJSON(...)`,
-  `addMembersJSON(...)`, `removeMemberJSON(...)`, `leaveGroupJSON(...)`,
+  `deleteThreadJSON(...)`, `addMembersJSON(...)`, `removeMemberJSON(...)`,
+  `leaveGroupJSON(...)`,
   `createGroupJSON(...)`, `editGroupTitleJSON(...)`, `editGroupAvatarJSON(...)`,
   `removeGroupAvatarJSON(...)`, `addAdminsJSON(...)`, `removeAdminsJSON(...)`,
   `setTypingJSON(...)`, and `downloadMediaJSON(...)` return JSON strings.

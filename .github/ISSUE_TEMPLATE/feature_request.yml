@@ -1,0 +1,45 @@
+name: Feature request
+description: Suggest a change to the app, the Go core, or the development workflow
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Check [ROADMAP.md](../blob/main/ROADMAP.md) first. Planned work is listed
+        there, and the project stays small on purpose: features that add a
+        background service, a permission, or a new dependency need a strong case.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem are you hitting?
+      description: Describe the situation, not the solution.
+      placeholder: When a thread has hundreds of unread messages, ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What should happen instead
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives you considered
+      description: Including what the official app does, if relevant.
+    validations:
+      required: false
+
+  - type: textarea
+    id: scope
+    attributes:
+      label: Scope
+      description: |
+        Which layer does this touch? The Android app, the Go core, or both. If
+        this needs a protocol call, note whether the pinned `mautrix-meta` source
+        already supports it.
+    validations:
+      required: false

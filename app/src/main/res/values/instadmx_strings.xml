@@ -108,4 +108,5 @@
     <string name="instadmx_sync_quiet">Conversation inactivity timeout</string>
     <string name="instadmx_sync_minutes">%1$d min</string>
     <string name="instadmx_sync_android_note">Android may delay background checks. If a live connection cannot start in the background, Adaptive uses faster checks while activity continues.</string>
+    <string name="instadmx_gallery_shared">Posts and stories</string>
 </resources>

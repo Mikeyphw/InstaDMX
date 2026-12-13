@@ -8,9 +8,12 @@ import coil.decode.GifDecoder
 import coil.decode.ImageDecoderDecoder
 import coil.disk.DiskCache
 import coil.memory.MemoryCache
+import com.goldrift.instadm.data.AppLog
 import com.goldrift.instadm.data.CdnDiskCacheKeyInterceptor
 import com.goldrift.instadm.data.CdnMemoryKeyer
 import com.goldrift.instadm.data.ChatStore
+import com.goldrift.instadm.data.DiagnosticLog
+import com.goldrift.instadm.data.DiagnosticsCollector
 import com.goldrift.instadm.data.IMAGE_DISK_CACHE_DIR
 import com.goldrift.instadm.data.IMAGE_DISK_CACHE_MAX_BYTES
 import com.goldrift.instadm.data.IMAGE_MEMORY_CACHE_PERCENT
@@ -98,9 +101,14 @@ open class InstaDmApplication : Application(), ImageLoaderFactory {
     /** Outlives a chat so a voice note can keep playing behind the inbox. */
     val voicePlayer by lazy { VoicePlayer(this) }
     val updates by lazy { UpdateManager(this, appScope) }
+    val diagnosticLog by lazy {
+        DiagnosticLog(storageFile = noBackupFilesDir.resolve("diagnostics.log"))
+    }
+    val diagnostics by lazy { DiagnosticsCollector(this, diagnosticLog) }
 
     override fun onCreate() {
         super.onCreate()
+        AppLog.install(diagnosticLog)
         // These are process-scoped so realtime deltas are stored and stale
         // notifications are pruned even when only the foreground service is
         // running; the outbox retries sends interrupted by a previous death.

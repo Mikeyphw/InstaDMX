@@ -57,6 +57,26 @@ class SharePickerLogicTest {
     }
 
     @Test
+    fun filterShareConversationsMatchesNicknamesAndAccountNames() {
+        val nicknamed = dmMaya.copy(
+            contact = Contact(id = "c-maya", name = "Sunshine", initials = "S"),
+            participants = listOf(
+                ConversationParticipant(
+                    fbid = 101L,
+                    name = "Maya Chen",
+                    initials = "MC",
+                    username = "maya.chen",
+                    nickname = "Sunshine",
+                ),
+            ),
+        )
+
+        assertEquals(listOf(nicknamed), filterShareConversations(listOf(nicknamed), "sunshine"))
+        assertEquals(listOf(nicknamed), filterShareConversations(listOf(nicknamed), "MAYA"))
+        assertEquals(listOf(nicknamed), filterShareConversations(listOf(nicknamed), "maya.chen"))
+    }
+
+    @Test
     fun filterShareConversationsReturnsEmptyWhenNoMatch() {
         assertEquals(emptyList<Conversation>(), filterShareConversations(all, "nobody"))
     }

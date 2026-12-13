@@ -1,0 +1,95 @@
+name: Bug report
+description: Something in the app or the Go core is broken
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. Do not paste session cookies, `cookies.json`,
+        `ds_user_id`, raw protocol captures, or screenshots of a real inbox.
+        Redact them first. See [CONTRIBUTING.md](../blob/main/CONTRIBUTING.md).
+
+  - type: dropdown
+    id: component
+    attributes:
+      label: Where is the problem?
+      options:
+        - Android app
+        - Go core (`igcore`)
+        - CLI (`igcli`)
+        - Build or release
+        - Not sure
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: InstaDM version
+      description: From the releases page, or the commit SHA for a local build.
+      placeholder: v1.4.0
+    validations:
+      required: true
+
+  - type: input
+    id: device
+    attributes:
+      label: Device, Android version, and ABI
+      description: Skip this for Go core or CLI reports.
+      placeholder: Pixel 7, Android 15, arm64-v8a
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: What you tapped or ran, in order.
+      placeholder: |
+        1. Open the inbox
+        2. Pull to refresh
+        3. ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened instead
+      description: Exact error text if there is one.
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: |
+        Paste as text, not as a screenshot.
+
+        Android app: open Settings, tap Diagnostics, then Copy and paste the
+        report here, or tap Export report and attach the file. The report
+        includes app and device details plus recent events, with cookies,
+        message contents, usernames, and account/thread IDs redacted. Use
+        `adb logcat` only when the app cannot start far enough to open
+        Settings.
+
+        CLI: paste the terminal output.
+      render: text
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checks
+      options:
+        - label: I removed cookies, account IDs, and message content from this report.
+          required: true
+        - label: This is not a request for account recovery or an unban.
+          required: false

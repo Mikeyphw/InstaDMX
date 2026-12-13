@@ -48,9 +48,12 @@ class BackgroundSyncController(
 
     fun onModeChanged() = reconcile(isForeground = AppVisibility.isForeground, restartLive = false)
 
+    fun onOnlineStatusChanged() = syncPresenceActive(isForeground = AppVisibility.isForeground)
+
     fun onSignedOut() {
         scheduledInterval = null
         adaptive.leaveMode(stopService = true)
+        PresenceSubscriptions.shared.clear()
         foregroundWatch.stop()
         if (app.supportsBackgroundSync) {
             cancelPeriodicWork(app)
@@ -66,6 +69,16 @@ class BackgroundSyncController(
         when {
             plan.runForegroundService -> RealtimeService.setTyping(threadId, typing)
             plan.runForegroundWatch -> foregroundWatch.setTyping(threadId, typing)
+        }
+    }
+
+    fun requestPresence(fbids: List<Long>) {
+        val fresh = PresenceSubscriptions.shared.register(fbids)
+        if (fresh.isEmpty()) return
+        if (RealtimeService.isRunning) {
+            RealtimeService.requestPresence(fresh)
+        } else {
+            foregroundWatch.requestPresence(fresh)
         }
     }
 
@@ -106,6 +119,18 @@ class BackgroundSyncController(
             }
         } else {
             foregroundWatch.stop()
+        }
+
+        syncPresenceActive(isForeground = isForeground)
+    }
+
+    private fun syncPresenceActive(isForeground: Boolean) {
+        val reportActive = isForeground && app.settings.current.showOnlineStatus
+        PresenceSubscriptions.shared.setActive(reportActive)
+        if (RealtimeService.isRunning) {
+            RealtimeService.setPresenceActive(reportActive)
+        } else {
+            foregroundWatch.setPresenceActive(reportActive)
         }
     }
 

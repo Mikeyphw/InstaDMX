@@ -3,7 +3,12 @@ package com.goldrift.instadm.demo.screenshots
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.click
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -82,7 +87,36 @@ internal class ScreenshotSession(
         rule.waitForIdle()
     }
 
+    /** Taps an inbox row by title; tray labels reuse names like "Maya Chen", so match within the row. */
+    fun tapConversation(title: String) {
+        rule.waitUntil(15_000) { conversationRow(title) >= 0 }
+        rule.onAllNodesWithTag("conversation_row")[conversationRow(title)].performClick()
+        rule.waitForIdle()
+    }
+
+    private fun conversationRow(title: String): Int {
+        val wanted = title.replace("\uFE0F", "")
+        return rule.onAllNodesWithTag("conversation_row").fetchSemanticsNodes().indexOfFirst { node ->
+            node.config.getOrNull(SemanticsProperties.Text)
+                ?.any { it.text.replace("\uFE0F", "") == wanted } == true
+        }
+    }
+
     fun node(text: String): SemanticsNodeInteraction = rule.onNodeWithText(text)
+
+    /** Clicks the center of the node carrying this on-click label (e.g. the chat header). */
+    fun tapOnClickLabel(label: String) {
+        fun find(node: SemanticsNode): SemanticsNode? =
+            if (node.config.getOrNull(SemanticsActions.OnClick)?.label == label) {
+                node
+            } else {
+                node.children.firstNotNullOfOrNull(::find)
+            }
+        rule.waitUntil(15_000) { find(rule.onRoot().fetchSemanticsNode()) != null }
+        val center = find(rule.onRoot().fetchSemanticsNode())!!.boundsInRoot.center
+        rule.onRoot().performTouchInput { click(center) }
+        rule.waitForIdle()
+    }
 
     /** Scrolls the transcript so the message with this id sits at the newest edge. */
     fun scrollTranscriptToMessage(id: String) {

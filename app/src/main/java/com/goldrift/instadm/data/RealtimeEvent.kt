@@ -18,6 +18,10 @@ data class RealtimeEvent(
     val fromViewer: Boolean = false,
     /** Non-zero while the sender is typing; 0 means they stopped. */
     val activityStatus: Int = 0,
+    /** Presence status for `presence` events; 2 means active now. */
+    val presenceStatus: Int = 0,
+    /** Unix seconds of the participant's last activity for `presence` events. */
+    val lastActiveSeconds: Long = 0,
     /** Typing events address the thread by its long ID instead of [threadId]. */
     val longThreadId: String = "",
     val pinnedMessageIds: List<String> = emptyList(),
@@ -27,8 +31,39 @@ data class RealtimeEvent(
     val threadTitle: String = "",
     /** Group photo URL from `thread.image`; empty means the photo was removed. */
     val threadImageUrl: String = "",
+    /** New mute state from `thread.mute`. */
+    val isMuted: Boolean = false,
+    /** New pin state from `thread.pin`. */
+    val isPinned: Boolean = false,
+    /** Target system folder from `thread.folder` (e.g. `INBOX`, `PENDING`, `SPAM`). */
+    val folder: String = "",
+    /** Secondary inbox folder from `thread.folder` (e.g. `PRIMARY`, `GENERAL`). */
+    val igInboxFolder: String = "",
 ) {
+    /** True when the watch bridge should forward this event onto [RealtimeBus]. */
+    val shouldPublishToBus: Boolean
+        get() = type in PUBLISHED_EVENT_TYPES
+
     companion object {
+        private val PUBLISHED_EVENT_TYPES = setOf(
+            "message.new",
+            "message.admin",
+            "message.edit",
+            "message.delete",
+            "message.pin",
+            "read.receipt",
+            "mark.read",
+            "reaction.add",
+            "reaction.remove",
+            "typing",
+            "presence",
+            "member.join",
+            "member.leave",
+            "admin.change",
+            "thread.name",
+            "thread.image",
+        )
+
         fun fromJson(raw: String): RealtimeEvent? = runCatching {
             val json = JSONObject(raw)
             val type = json.optString("type")
@@ -59,6 +94,7 @@ data class RealtimeEvent(
                     },
                     editHistory = parseEditHistory(payload.optJSONArray("edit_history")),
                     editedAtMs = payload.optLong("edited_at_ms"),
+                    isForwarded = payload.optBoolean("is_forwarded"),
                     needsSync = payload.optBoolean("needs_sync"),
                 )
             }
@@ -76,6 +112,8 @@ data class RealtimeEvent(
                 participantIgId = json.optLong("participant_ig_id"),
                 fromViewer = json.optBoolean("from_viewer"),
                 activityStatus = json.optInt("activity_status"),
+                presenceStatus = json.optInt("presence_status"),
+                lastActiveSeconds = json.optLong("last_active_seconds"),
                 longThreadId = json.optString("long_thread_id"),
                 pinnedMessageIds = stringList(json.optJSONArray("pinned_message_ids")),
                 unpinnedMessageIds = stringList(json.optJSONArray("unpinned_message_ids")),
@@ -83,6 +121,10 @@ data class RealtimeEvent(
                 adminUserIds = stringList(json.optJSONArray("admin_user_ids")),
                 threadTitle = json.optString("thread_title"),
                 threadImageUrl = json.optString("thread_image_url"),
+                isMuted = json.optBoolean("is_muted"),
+                isPinned = json.optBoolean("is_pinned"),
+                folder = json.optString("folder"),
+                igInboxFolder = json.optString("ig_inbox_folder"),
             )
         }.getOrNull()
 
@@ -143,6 +185,7 @@ data class RealtimeMessage(
     val reply: RealtimeReply? = null,
     val editHistory: List<MessageEditEntry> = emptyList(),
     val editedAtMs: Long = 0,
+    val isForwarded: Boolean = false,
     /** True when DGW delivered a degraded stub (e.g. Meta AI placeholder) needing a thread fetch. */
     val needsSync: Boolean = false,
 )

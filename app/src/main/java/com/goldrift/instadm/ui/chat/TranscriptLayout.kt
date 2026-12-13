@@ -173,7 +173,7 @@ fun messageContentType(message: ChatMessage): String {
         message.media.any { it.isVoiceNote } -> "voice"
         message.media.any { it.isMusic } -> "music"
         message.media.any { it.isLiveLocation } -> "location"
-        message.media.any { (it.isLink || it.isReel) && !it.isRestricted } -> "share"
+        message.media.any { (it.isLink || it.isSharedMedia) && !it.isRestricted } -> "share"
         message.media.isNotEmpty() || message.localMedia != null -> "media"
         else -> "text"
     }
@@ -304,7 +304,7 @@ fun ChatMessage.replyThumbnail(): ReplyThumbnail? {
         if (item.isRestricted || item.isAudio) continue
         val isVideoMedia = item.isVideo && item.type != "gif"
         val url = if (item.isSticker) item.stickerUrl else item.thumbnailUrl
-        if (!item.isVideo && !item.isLink && item.localPath.isNotBlank()) {
+        if (!item.isVideo && !item.isLink && !item.isSharedMedia && item.localPath.isNotBlank()) {
             return ReplyThumbnail(
                 model = File(item.localPath),
                 isVideo = false,

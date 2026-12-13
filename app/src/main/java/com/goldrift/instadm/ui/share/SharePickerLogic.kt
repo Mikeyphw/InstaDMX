@@ -17,9 +17,11 @@ internal fun filterShareConversations(
     if (needle.isEmpty()) return conversations
     return conversations.filter { conversation ->
         conversation.contact.name.contains(needle, ignoreCase = true) ||
-            (conversation.isGroup && conversation.participants.any {
-                it.name.contains(needle, ignoreCase = true)
-            })
+            conversation.participants.any {
+                it.displayName.contains(needle, ignoreCase = true) ||
+                    it.name.contains(needle, ignoreCase = true) ||
+                    it.username.contains(needle, ignoreCase = true)
+            }
     }
 }
 

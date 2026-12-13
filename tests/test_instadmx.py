@@ -212,11 +212,14 @@ class AppearanceWiringTests(unittest.TestCase):
 
     def test_m05_gesture_state_is_owned_by_pointer_and_eligibility(self):
         renderer = (ROOT / 'app/src/main/java/com/goldrift/instadm/ui/chat/ChatScreen.kt').read_text()
-        self.assertIn('remember(message.id, canReply, replyThreshold, maxDrag)', renderer)
-        self.assertIn('key(message.id, canReply, replyThreshold, maxDrag)', renderer)
+        self.assertIn('remember(message.id, canReply, canEdit, replyThreshold, maxDrag)', renderer)
+        self.assertIn('key(message.id, canReply, canEdit, replyThreshold, maxDrag)', renderer)
         self.assertIn('drag.shouldReply(replyThreshold, currentCanReply)', renderer)
         self.assertIn('if (shouldReply) currentOnReply()', renderer)
-        self.assertIn('onDragCancel = { reset() }', renderer)
+        self.assertIn('drag.shouldEdit(replyThreshold, currentCanEdit)', renderer)
+        self.assertIn('if (shouldEdit) currentOnEdit()', renderer)
+        self.assertIn('onDragCancel = { drag = drag.reset() }', renderer)
+        self.assertIn('finally { drag = drag.reset() }', renderer)
         self.assertIn('if (currentCanDoubleTap)', renderer)
         self.assertNotIn('swipeJob', renderer)
 
@@ -279,4 +282,4 @@ class InboxAppearanceAuditTests(unittest.TestCase):
         self.assertIn('appearance.hasTrailingMetadata(unread, timestamp)', screen)
         self.assertIn('InboxFilterBar(', editor)
         self.assertIn('visibleInboxRows(samples', editor)
-        self.assertIn('key(filtering)', screen)
+        self.assertIn('key(filtering, selectedFolder)', screen)

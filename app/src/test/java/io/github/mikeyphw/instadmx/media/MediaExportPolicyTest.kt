@@ -14,7 +14,7 @@ import org.junit.Test
 
 class MediaExportPolicyTest {
     @Test fun restrictedMediaCannotBeViewedExportedOrExposeUrls() {
-        for (type in listOf("image", "video", "reel", "audio", "sticker", "music", "link")) {
+        for (type in listOf("image", "video", "reel", "post", "story", "audio", "sticker", "music", "link")) {
             val item = MessageMedia(type, "https://example.invalid/file.mp4", previewUrl = "https://example.invalid/preview.jpg", localPath = "/private/cache/file", targetId = "42", targetUrl = "https://example.invalid/share", viewOnce = true)
             assertNull(item.exportCategory)
             assertFalse(isViewableChatMedia(item))
@@ -44,6 +44,8 @@ class MediaExportPolicyTest {
         assertEquals(ExportCategory.Video, MessageMedia("video", "", localPath = "/cache/a.mp4").exportCategory)
         assertEquals(ExportCategory.Voice, MessageMedia("audio", "", fallbackUrl = "https://example.invalid/a.m4a").exportCategory)
         assertEquals(ExportCategory.Reel, MessageMedia("reel", "", targetId = "42").exportCategory)
+        assertEquals(ExportCategory.Shared, MessageMedia("post", "", targetId = "43").exportCategory)
+        assertEquals(ExportCategory.Shared, MessageMedia("story", "", targetId = "44").exportCategory)
         assertNull(MessageMedia("video", "", previewUrl = "https://example.invalid/preview.jpg").exportCategory)
         assertNull(MessageMedia("music", "https://example.invalid/a.mp4").exportCategory)
     }
@@ -120,5 +122,8 @@ class MediaExportPolicyTest {
         assertNull(exportFormat("bad.html", ExportCategory.Photo))
         assertNull(exportFormat("photo.jpg", ExportCategory.Voice))
         assertNull(exportFormat("unknown.bin", ExportCategory.Video))
+        assertEquals(ExportFormat("jpg", "image/jpeg"), exportFormat("shared.jpg", ExportCategory.Shared))
+        assertEquals(ExportFormat("mp4", "video/mp4"), exportFormat("shared.mp4", ExportCategory.Shared))
+        assertNull(exportFormat("shared.m4a", ExportCategory.Shared))
     }
 }

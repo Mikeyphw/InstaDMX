@@ -76,7 +76,14 @@ fun searchIndexedMessages(
                     messageId = message.id,
                     text = text,
                     sender = message.sender,
-                    senderName = message.senderName,
+                    senderName = if (message.sender == MessageSender.Me) {
+                        message.senderName
+                    } else {
+                        // Search labels senders by account name, not their chat nickname.
+                        conversation.participants.firstOrNull { it.fbid == message.senderFbid }?.name
+                            ?.takeIf { it.isNotBlank() }
+                            ?: message.senderName.ifBlank { conversation.contact.name }
+                    },
                     timestampMs = message.timestampMs,
                 ),
             )

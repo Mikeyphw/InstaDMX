@@ -2,6 +2,7 @@ package com.goldrift.instadm.ui.chat
 
 import android.content.Context
 import android.net.Uri
+import android.webkit.MimeTypeMap
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
@@ -9,6 +10,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.goldrift.instadm.R
 import com.goldrift.instadm.data.ChatStore
+import com.goldrift.instadm.data.ForwardMediaItem
 import com.goldrift.instadm.data.ImageCompressor
 import com.goldrift.instadm.data.MailboxSync
 import com.goldrift.instadm.data.MediaReader
@@ -32,8 +34,13 @@ import com.goldrift.instadm.data.extractAudioWaveform
 import com.goldrift.instadm.data.participants
 import com.goldrift.instadm.service.AppVisibility
 import com.goldrift.instadm.InstaDmApplication
+import com.goldrift.instadm.service.PresenceSubscriptions
 import com.goldrift.instadm.service.RealtimeService
 import com.goldrift.instadm.service.suppressesNotification
+import com.goldrift.instadm.ui.inbox.InboxNote
+import com.goldrift.instadm.ui.inbox.findNoteIdForQuote
+import com.goldrift.instadm.ui.inbox.toInboxNote
+import com.goldrift.instadm.ui.inbox.toNotesTray
 import com.goldrift.instadm.ui.search.SearchUser
 import com.goldrift.instadm.ui.search.toSearchUsers
 import kotlinx.coroutines.CancellationException
@@ -57,6 +64,17 @@ import java.io.File
 import java.util.Collections
 
 enum class InboxStatus { Loading, Ready, NoSession, Error }
+
+/** Per-folder loading and cursor state for non-inbox folders (Requests and Spam). */
+@Stable
+data class FolderPagingState(
+    val loading: Boolean = false,
+    val loadedOnce: Boolean = false,
+    val hasMore: Boolean = false,
+    val isLoadingMore: Boolean = false,
+    val moreError: Boolean = false,
+    val cursor: String = "",
+)
 
 /** Active chat transcript state, isolated from inbox summary rows. */
 @Stable
@@ -115,6 +133,23 @@ internal fun <T> sliceThreadWindow(
 }
 
 /** A message that arrived in another chat while the reader was in one. */
+/** Banner title for a realtime message: prefers the thread's title (direct nickname or group name). */
+internal fun bannerTitleFor(
+    message: RealtimeMessage,
+    conversation: Conversation?,
+    isGroup: Boolean,
+    groupFallback: String,
+    someoneFallback: String,
+): String {
+    val threadName = conversation?.contact?.name
+        ?.takeIf { it.isNotBlank() && it != UNKNOWN_CONVERSATION_TITLE }
+    return when {
+        isGroup -> threadName ?: groupFallback
+        else -> threadName
+            ?: message.senderName.trim().ifBlank { someoneFallback }
+    }
+}
+
 data class ChatBanner(
     val threadId: String,
     val title: String,
@@ -189,6 +224,7 @@ class InboxState(
     private val activityJobs = mutableMapOf<String, Job>()
     private val lastReadAt = mutableMapOf<String, Long>()
     private val typingSenders = mutableStateMapOf<String, List<Long>>()
+    private val presenceByFbid = mutableStateMapOf<Long, UserPresence>()
     private val typingExpiry = mutableMapOf<String, Job>()
     private val typingPingedAt = mutableMapOf<String, Long>()
     private val typingIdleJobs = mutableMapOf<String, Job>()
@@ -204,6 +240,16 @@ class InboxState(
     private var refreshInFlight = false
 
     var conversations by mutableStateOf<List<Conversation>>(emptyList())
+        private set
+    var requestConversations by mutableStateOf<List<Conversation>>(emptyList())
+        private set
+    var spamConversations by mutableStateOf<List<Conversation>>(emptyList())
+        private set
+    var selectedFolder by mutableStateOf(InboxFolder.Inbox)
+        private set
+    var requestsPaging by mutableStateOf(FolderPagingState())
+        private set
+    var spamPaging by mutableStateOf(FolderPagingState())
         private set
     private var activeThread by mutableStateOf(ActiveThreadState())
 
@@ -222,6 +268,12 @@ class InboxState(
     var viewerIgId by mutableStateOf("")
         private set
 
+    /** Instagram Notes tray items; empty hides the tray. */
+    var notes by mutableStateOf<List<InboxNote>>(emptyList())
+        private set
+    private var notesJob: Job? = null
+    private var notesGeneration = 0L
+
     /** Message in another chat, shown as a banner over the screen; null when none. */
     var banner by mutableStateOf<ChatBanner?>(null)
         private set
@@ -239,13 +291,66 @@ class InboxState(
     private var inboxCursor = ""
     private var inboxPageEpoch = 0L
 
+    /** Conversations for the currently selected folder. */
+    val visibleConversations: List<Conversation>
+        get() = when (selectedFolder) {
+            InboxFolder.Inbox -> conversations
+            InboxFolder.Requests -> requestConversations
+            InboxFolder.Spam -> spamConversations
+        }
+
+    val pendingRequestCount: Int get() = requestConversations.size
+    val spamRequestCount: Int get() = spamConversations.size
+
+    val activeFolderStatus: InboxStatus
+        get() = when (selectedFolder) {
+            InboxFolder.Inbox -> status
+            InboxFolder.Requests -> folderStatus(requestsPaging, requestConversations)
+            InboxFolder.Spam -> folderStatus(spamPaging, spamConversations)
+        }
+
+    val activeHasMoreConversations: Boolean
+        get() = when (selectedFolder) {
+            InboxFolder.Inbox -> hasMoreConversations
+            InboxFolder.Requests -> requestsPaging.hasMore
+            InboxFolder.Spam -> spamPaging.hasMore
+        }
+
+    val activeIsLoadingMore: Boolean
+        get() = when (selectedFolder) {
+            InboxFolder.Inbox -> isLoadingMoreConversations
+            InboxFolder.Requests -> requestsPaging.isLoadingMore
+            InboxFolder.Spam -> spamPaging.isLoadingMore
+        }
+
+    val activeMoreError: Boolean
+        get() = when (selectedFolder) {
+            InboxFolder.Inbox -> moreConversationsError
+            InboxFolder.Requests -> requestsPaging.moreError
+            InboxFolder.Spam -> spamPaging.moreError
+        }
+
+    private fun folderStatus(
+        paging: FolderPagingState,
+        items: List<Conversation>,
+    ): InboxStatus = when {
+        status == InboxStatus.NoSession -> InboxStatus.NoSession
+        paging.loading -> InboxStatus.Loading
+        errorMessage != null && items.isEmpty() -> InboxStatus.Error
+        else -> InboxStatus.Ready
+    }
+
     init {
         scope.launch { loadViewer() }
         scope.launch {
             RealtimeBus.events.collect { event ->
                 if (event.type == "typing") applyTyping(event)
+                if (event.type == "presence") applyPresence(event)
                 if (event.type == "message.new" || event.type == "message.admin") {
                     showBannerFor(event)
+                }
+                if (event.type == "thread.delete" && event.threadId.isNotBlank()) {
+                    clearThreadLocalState(event.threadId)
                 }
             }
         }
@@ -255,19 +360,41 @@ class InboxState(
             // these before the row shows the other.
             combine(
                 chatStore.observeInbox().distinctUntilChanged(),
+                chatStore.observeFolder(InboxFolder.Requests.protocolName).distinctUntilChanged(),
+                chatStore.observeFolder(InboxFolder.Spam.protocolName).distinctUntilChanged(),
                 chatStore.observeUnreadCounts().distinctUntilChanged(),
-            ) { rows, counts ->
+            ) { inboxRows, requestRows, spamRows, counts ->
                 val unreadByThread = counts.associate { it.threadId to it.unreadCount }
-                val mapped = rows.map { row ->
+                val mappedInbox = inboxRows.map { row ->
                     row.toConversation(
                         previous = null,
                         unreadCount = unreadByThread[row.thread.id] ?: 0,
                     )
                 }
-                mapped to mapped.associateBy { it.id }
+                val mappedRequests = requestRows.map { row ->
+                    row.toConversation(
+                        previous = null,
+                        unreadCount = unreadByThread[row.thread.id] ?: 0,
+                    )
+                }
+                val mappedSpam = spamRows.map { row ->
+                    row.toConversation(
+                        previous = null,
+                        unreadCount = unreadByThread[row.thread.id] ?: 0,
+                    )
+                }
+                val byId = LinkedHashMap<String, Conversation>(
+                    mappedInbox.size + mappedRequests.size + mappedSpam.size,
+                )
+                mappedSpam.forEach { byId[it.id] = it }
+                mappedRequests.forEach { byId[it.id] = it }
+                mappedInbox.forEach { byId[it.id] = it }
+                Triple(mappedInbox, mappedRequests, mappedSpam) to byId
             }
                 .flowOn(Dispatchers.Default)
-                .collect { (mapped, byId) -> applyInboxRows(mapped, byId) }
+                .collect { (lists, byId) ->
+                    applyFolderRows(lists.first, lists.second, lists.third, byId)
+                }
         }
     }
 
@@ -333,6 +460,9 @@ class InboxState(
             draftRecipientFbid = recipientFbid,
         )
         draftThread = draft
+        recipientFbid.toLongOrNull()?.takeIf { it != 0L }?.let { fbid ->
+            sendPresenceRequest(listOf(fbid))
+        }
         return draft.id
     }
 
@@ -364,6 +494,112 @@ class InboxState(
         viewerIgId = chatStore.viewerIgId()
     }
 
+    /** Fetches the notes tray unless notes are disabled in settings. A failed
+     * fetch keeps the last tray instead of surfacing an inbox error. */
+    fun loadNotes() {
+        if (!settings.current.notesEnabled || notesJob?.isActive == true) return
+        val generation = notesGeneration
+        notesJob = scope.launch {
+            runCatching { repository.loadNotesTray() }
+                .onSuccess { tray ->
+                    if (notesGeneration == generation && settings.current.notesEnabled) {
+                        notes = tray.toNotesTray()
+                    }
+                }
+        }
+    }
+
+    fun clearNotes() {
+        notesGeneration++
+        notesJob?.cancel()
+        notesJob = null
+        notes = emptyList()
+    }
+
+    /**
+     * The tray item a note quote refers to, matched by author side and note
+     * text (the delivered XMA carries no tray ID). Null when the note is gone.
+     */
+    fun noteIdForQuote(reply: ReplySnapshot): String? = notes.findNoteIdForQuote(reply)
+
+    /** The direct chat with a note's author, when one is already in the inbox. */
+    fun conversationForNoteAuthor(note: InboxNote): Conversation? =
+        conversations.directConversationForRecipient(
+            if (note.authorFbid > 0) note.authorFbid.toString() else "",
+            note.authorIgId,
+        )
+
+    /** Posts a note, replacing the viewer's own tray item. Returns null on success. */
+    suspend fun createNote(text: String): String? {
+        return runCatching {
+            val trimmed = text.trim()
+            require(trimmed.isNotEmpty()) { "Note text is required" }
+            val created = repository.createNote(trimmed).toInboxNote()
+                ?: error("Instagram returned an empty note")
+            notes = listOf(created) + notes.filterNot { it.isViewer }
+            null
+        }.getOrElse { error ->
+            if (error is CancellationException) throw error
+            describeError(error)
+        }
+    }
+
+    /** Deletes the viewer's own note. Returns null on success. */
+    suspend fun deleteNote(trayItemId: String): String? {
+        return runCatching {
+            repository.deleteNote(trayItemId)
+            notes = notes.filterNot { it.trayItemId == trayItemId }
+            null
+        }.getOrElse { error ->
+            if (error is CancellationException) throw error
+            describeError(error)
+        }
+    }
+
+    /**
+     * Replies to a note through the note reply mutation, which delivers the
+     * note as a quoted attachment and creates the thread when none exists.
+     * [onThreadReady] receives the author's thread ID (possibly empty when
+     * the inbox has not reported it yet); [onError] receives the failure.
+     */
+    fun replyToNote(
+        note: InboxNote,
+        rawText: String,
+        onThreadReady: (String) -> Unit,
+        onError: (String) -> Unit,
+    ) {
+        val text = rawText.trim()
+        if (text.isEmpty()) {
+            onError("Reply text is required")
+            return
+        }
+        if (note.trayItemId.isBlank() || note.authorIgId.isBlank()) {
+            onError("Cannot reply to this note")
+            return
+        }
+        scope.launch {
+            runCatching {
+                repository.replyNote(note.trayItemId, note.authorIgId, text)
+                mailboxSync.fetchAndStore()
+                var targetId = conversationForNoteAuthor(note)?.id.orEmpty()
+                if (targetId.isEmpty()) {
+                    withTimeoutOrNull(NEW_THREAD_WAIT_MS) {
+                        while (targetId.isEmpty()) {
+                            delay(50)
+                            targetId = conversationForNoteAuthor(note)?.id.orEmpty()
+                        }
+                    }
+                }
+                if (targetId.isNotEmpty()) loadThread(targetId)
+                targetId
+            }.onSuccess { targetId -> onThreadReady(targetId) }
+                .onFailure { error ->
+                    if (error is CancellationException) throw error
+                    onError(describeError(error))
+                }
+        }
+    }
+
     /** Forgets the session and empties every screen backed by it. */
     fun logout() {
         scope.launch {
@@ -372,6 +608,7 @@ class InboxState(
             viewerAvatarUrl = ""
             viewerFbid = 0L
             viewerIgId = ""
+            clearNotes()
             draftThread = null
             // refresh() wipes the cached inbox, outbox, and media of the old account.
             dismissBanner()
@@ -400,18 +637,29 @@ class InboxState(
         scope.launch {
             val thread = chatStore.threadWithParticipants(event.threadId)
             if (thread?.thread?.isMuted == true) return@launch
+            if (thread?.thread?.systemFolder == InboxFolder.Spam.protocolName) return@launch
             val conversation = thread?.toConversation(previous = null)
             val isGroup = conversation?.isGroup == true
+            val previewSender = conversation?.senderDisplayName(
+                senderFbid = message.senderFbid,
+                fallbackName = message.senderName,
+            ) ?: message.senderName
             val preview = ConversationPreview(
                 kind = message.kind,
                 text = message.text,
                 fromViewer = false,
-                senderName = message.senderName,
+                senderName = previewSender,
             ).label(isGroup)
                 ?.render { id, args -> appContext.getString(id, *args.toTypedArray()) }
                 ?: appContext.getString(R.string.notification_message)
 
-            val title = bannerTitle(message, conversation, isGroup)
+            val title = bannerTitleFor(
+                message = message,
+                conversation = conversation,
+                isGroup = isGroup,
+                groupFallback = appContext.getString(R.string.notification_group_chat),
+                someoneFallback = appContext.getString(R.string.chat_someone),
+            )
             val senderParticipant = if (!isGroup) {
                 conversation?.participants?.firstOrNull()
             } else {
@@ -436,21 +684,6 @@ class InboxState(
         }
     }
 
-    private fun bannerTitle(
-        message: RealtimeMessage,
-        conversation: Conversation?,
-        isGroup: Boolean,
-    ): String {
-        val threadName = conversation?.contact?.name
-            ?.takeIf { it.isNotBlank() && it != UNKNOWN_CONVERSATION_TITLE }
-        return when {
-            isGroup -> threadName ?: appContext.getString(R.string.notification_group_chat)
-            else -> message.senderName.trim()
-                .ifBlank { threadName.orEmpty() }
-                .ifBlank { appContext.getString(R.string.chat_someone) }
-        }
-    }
-
     fun dismissBanner() {
         bannerJob?.cancel()
         banner = null
@@ -472,10 +705,18 @@ class InboxState(
                         repository.clearMediaCache()
                     }
                     conversations = emptyList()
+                    requestConversations = emptyList()
+                    spamConversations = emptyList()
                     conversationsById = emptyMap()
+                    clearNotes()
+                    selectedFolder = InboxFolder.Inbox
+                    requestsPaging = FolderPagingState()
+                    spamPaging = FolderPagingState()
                     activeThread = ActiveThreadState()
                     waveformRequested.clear()
                     waveformExtracting.clear()
+                    presenceByFbid.clear()
+                    PresenceSubscriptions.shared.clear()
                     hasMoreConversations = false
                     moreConversationsError = false
                     inboxCursor = ""
@@ -489,8 +730,20 @@ class InboxState(
                     .onSuccess { mailbox ->
                         applyInboxPage(mailbox)
                         loadViewer()
+                        loadNotes()
                         status = InboxStatus.Ready
                         scope.launch { mailboxSync.reconcileUnreadThreads() }
+                        if (!requestsPaging.loadedOnce) {
+                            scope.launch {
+                                runCatching {
+                                    mailboxSync.fetchFolder(InboxFolder.Requests.protocolName)
+                                }.onSuccess { page ->
+                                    updateFolderPaging(InboxFolder.Requests) { current ->
+                                        applyFolderPage(current, page)
+                                    }
+                                }
+                            }
+                        }
                     }
                     .onFailure { error ->
                         errorMessage = describeError(error)
@@ -513,6 +766,7 @@ class InboxState(
                 .onSuccess {
                     applyInboxPage(mailbox)
                     loadViewer()
+                    loadNotes()
                     errorMessage = null
                     status = InboxStatus.Ready
                 }
@@ -523,18 +777,126 @@ class InboxState(
         }
     }
 
-    /** Applies mapped inbox summary rows without touching open-thread messages. */
-    private fun applyInboxRows(
-        mapped: List<Conversation>,
+    /** Applies mapped folder summary rows without touching open-thread messages. */
+    private fun applyFolderRows(
+        inbox: List<Conversation>,
+        requests: List<Conversation>,
+        spam: List<Conversation>,
         byId: Map<String, Conversation>,
     ) {
-        if (mapped != conversations) {
-            conversations = mapped
-            conversationsById = byId
-        }
-        if (mapped.isNotEmpty() && status == InboxStatus.Loading) {
+        if (inbox != conversations) conversations = inbox
+        if (requests != requestConversations) requestConversations = requests
+        if (spam != spamConversations) spamConversations = spam
+        if (byId != conversationsById) conversationsById = byId
+        if (inbox.isNotEmpty() && status == InboxStatus.Loading) {
             status = InboxStatus.Ready
         }
+        requestPresenceFor(inbox, requests, spam)
+    }
+
+    fun selectFolder(folder: InboxFolder) {
+        if (selectedFolder == folder) return
+        selectedFolder = folder
+        errorMessage = null
+        if (folder != InboxFolder.Inbox && !pagingFor(folder).loadedOnce) {
+            refreshFolder(folder)
+        }
+    }
+
+    fun refreshActiveFolder() {
+        when (selectedFolder) {
+            InboxFolder.Inbox -> refresh()
+            InboxFolder.Requests, InboxFolder.Spam -> refreshFolder(selectedFolder)
+        }
+    }
+
+    fun refreshFolder(folder: InboxFolder) {
+        if (folder == InboxFolder.Inbox) {
+            refresh()
+            return
+        }
+        val current = pagingFor(folder)
+        if (current.loading) return
+        updateFolderPaging(folder) { it.copy(loading = true, moreError = false) }
+        errorMessage = null
+        scope.launch {
+            runCatching { mailboxSync.fetchFolder(folder.protocolName, cursor = "") }
+                .onSuccess { page ->
+                    updateFolderPaging(folder) { applyFolderPage(it.copy(loading = false), page) }
+                }
+                .onFailure { error ->
+                    errorMessage = describeError(error)
+                    updateFolderPaging(folder) { it.copy(loading = false) }
+                }
+        }
+    }
+
+    fun loadMoreActiveFolder() {
+        when (selectedFolder) {
+            InboxFolder.Inbox -> loadMoreConversations()
+            InboxFolder.Requests, InboxFolder.Spam -> loadMoreFolder(selectedFolder)
+        }
+    }
+
+    fun retryMoreActiveFolder() {
+        when (selectedFolder) {
+            InboxFolder.Inbox -> retryMoreConversations()
+            InboxFolder.Requests, InboxFolder.Spam -> {
+                updateFolderPaging(selectedFolder) { it.copy(moreError = false) }
+                loadMoreFolder(selectedFolder)
+            }
+        }
+    }
+
+    private fun loadMoreFolder(folder: InboxFolder) {
+        val current = pagingFor(folder)
+        if (current.loading || current.isLoadingMore || !current.hasMore) return
+        if (current.cursor.isBlank()) return
+        updateFolderPaging(folder) { it.copy(isLoadingMore = true, moreError = false) }
+        scope.launch {
+            runCatching { mailboxSync.fetchFolder(folder.protocolName, cursor = current.cursor) }
+                .onSuccess { page ->
+                    updateFolderPaging(folder) {
+                        applyFolderPage(it.copy(isLoadingMore = false), page)
+                    }
+                }
+                .onFailure { error ->
+                    errorMessage = describeError(error)
+                    updateFolderPaging(folder) {
+                        it.copy(isLoadingMore = false, moreError = true)
+                    }
+                }
+        }
+    }
+
+    private fun pagingFor(folder: InboxFolder): FolderPagingState = when (folder) {
+        InboxFolder.Requests -> requestsPaging
+        InboxFolder.Spam -> spamPaging
+        InboxFolder.Inbox -> FolderPagingState()
+    }
+
+    private fun updateFolderPaging(
+        folder: InboxFolder,
+        transform: (FolderPagingState) -> FolderPagingState,
+    ) {
+        when (folder) {
+            InboxFolder.Requests -> requestsPaging = transform(requestsPaging)
+            InboxFolder.Spam -> spamPaging = transform(spamPaging)
+            InboxFolder.Inbox -> Unit
+        }
+    }
+
+    private fun applyFolderPage(
+        current: FolderPagingState,
+        page: JSONObject,
+    ): FolderPagingState {
+        val cursor = page.optString("end_cursor").trim()
+        return current.copy(
+            loadedOnce = true,
+            cursor = cursor,
+            hasMore = hasOlderConversations(cursor, page.optBoolean("has_next_page")),
+            moreError = false,
+        )
     }
 
     fun loadThread(threadId: String) {
@@ -873,6 +1235,104 @@ class InboxState(
     }
 
     /**
+     * Forwards [message] from [sourceThreadId] to every selected existing
+     * conversation through the durable outbox, carrying Instagram's
+     * `forwarded_from_thread_id` (long thread ID) and ownership flag.
+     */
+    suspend fun forwardMessage(
+        sourceThreadId: String,
+        message: ChatMessage,
+        targetThreadIds: List<String>,
+    ): ShareEnqueueResult {
+        if (!message.canForward()) return ShareEnqueueResult(emptyList())
+        val targets = targetThreadIds
+            .distinct()
+            .filter { id ->
+                val existing = conversation(id)
+                existing != null && existing.draftRecipientFbid.isBlank()
+            }
+        if (targets.isEmpty()) return ShareEnqueueResult(emptyList())
+
+        val source = conversation(sourceThreadId)
+        val forwardedFromThreadId = source?.longThreadId
+            ?.ifBlank { source.threadFbid.ifBlank { sourceThreadId } }
+            ?: sourceThreadId
+        val forwardedFromOwn = message.sender == MessageSender.Me
+        val text = forwardText(message)
+        val attachments = forwardableMedia(message)
+
+        val mediaItems = mutableListOf<ForwardMediaItem>()
+        var failedMediaCount = 0
+        var lastMediaError: String? = null
+
+        for (media in attachments) {
+            try {
+                // Always revalidate the stored attachment; a stale UI snapshot may
+                // have become restricted since the forward sheet was opened.
+                val file = downloadMedia(sourceThreadId, message.id, media)
+                val mimeType = inferForwardMimeType(file, media)
+                val kind = when {
+                    media.isAudio -> "audio"
+                    media.isVideo -> "video"
+                    else -> "image"
+                }
+                mediaItems += ForwardMediaItem(
+                    sourceFile = file,
+                    kind = kind,
+                    fileName = file.name.ifBlank { "forward.$kind" },
+                    mimeType = mimeType,
+                    width = media.width,
+                    height = media.height,
+                    durationMs = media.durationMs,
+                    voice = media.isAudio,
+                    waveform = media.waveform,
+                )
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (error: Throwable) {
+                failedMediaCount++
+                lastMediaError = error.message?.takeIf { it.isNotBlank() }
+                    ?: error.javaClass.simpleName
+            }
+        }
+
+        if (mediaItems.isEmpty() && text.isBlank()) {
+            return ShareEnqueueResult(
+                queuedThreadIds = emptyList(),
+                failedMediaCount = failedMediaCount,
+                lastMediaError = lastMediaError,
+            )
+        }
+
+        targets.forEach(::stopTyping)
+        errorMessage = null
+        val enqueued = outbox.enqueueForward(
+            threadIds = targets,
+            text = text,
+            media = mediaItems,
+            forwardedFromThreadId = forwardedFromThreadId,
+            forwardedFromOwn = forwardedFromOwn,
+        )
+        return enqueued.copy(
+            failedMediaCount = enqueued.failedMediaCount + failedMediaCount,
+            lastMediaError = enqueued.lastMediaError ?: lastMediaError,
+        )
+    }
+
+    private fun inferForwardMimeType(file: File, media: MessageMedia): String {
+        val ext = file.extension.lowercase()
+        if (ext.isNotEmpty()) {
+            val fromMap = MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext)
+            if (!fromMap.isNullOrBlank()) return fromMap
+        }
+        return when {
+            media.isAudio -> "audio/mp4"
+            media.isVideo -> "video/mp4"
+            else -> "image/jpeg"
+        }
+    }
+
+    /**
      * Copies picked attachments into the durable outbox and shows them as
      * pending bubbles, in the order the viewer arranged them. One failed file
      * does not drop the rest of the batch.
@@ -947,15 +1407,7 @@ class InboxState(
         errorMessage = null
 
         scope.launch {
-            runCatching { repository.react(threadId, messageId, emoji, remove) }
-                .onSuccess {
-                    val viewer = chatStore.viewerFbid()
-                    if (remove) {
-                        chatStore.removeReaction(messageId, viewer)
-                    } else {
-                        chatStore.setReaction(messageId, viewer, emoji, isFromViewer = true)
-                    }
-                }
+            runCatching { outbox.enqueueReaction(threadId, messageId, emoji, remove) }
                 .onFailure { error ->
                     updateActiveMessage(threadId, messageId) { current ->
                         current.copy(
@@ -967,7 +1419,7 @@ class InboxState(
         }
     }
 
-    /** Edits one of the viewer's own messages, reverting on failure. */
+    /** Edits one of the viewer's own messages, queueing retries in the outbox. */
     fun edit(threadId: String, messageId: String, rawText: String) {
         val text = rawText.trim()
         if (text.isEmpty()) return
@@ -997,20 +1449,7 @@ class InboxState(
         errorMessage = null
 
         scope.launch {
-            runCatching { repository.edit(threadId, messageId, text) }
-                .onSuccess { result ->
-                    val serverText = result.optString("text").ifBlank { text }
-                    val serverEditedAt = result.optLong("timestamp_ms").takeIf { it > 0 }
-                        ?: optimisticEditedAt
-                    updateActiveMessage(threadId, messageId) {
-                        it.copy(
-                            text = serverText,
-                            editedAt = serverEditedAt,
-                            editHistory = optimisticHistory,
-                        )
-                    }
-                    chatStore.editMessageText(messageId, serverText, serverEditedAt)
-                }
+            runCatching { outbox.enqueueEdit(threadId, messageId, text, optimisticEditedAt) }
                 .onFailure { error ->
                     updateActiveMessage(threadId, messageId) { current ->
                         if (current.text == text) {
@@ -1029,8 +1468,8 @@ class InboxState(
     }
 
     /**
-     * Removes one of the viewer's own messages for everyone. The bubble
-     * disappears immediately and is restored at its old position on failure.
+     * Removes one of the viewer's own messages for everyone, queueing retries
+     * in the outbox.
      */
     fun unsend(threadId: String, messageId: String) {
         val currentMessages = messagesFor(threadId)
@@ -1045,8 +1484,7 @@ class InboxState(
         errorMessage = null
 
         scope.launch {
-            runCatching { repository.unsend(threadId, messageId) }
-                .onSuccess { chatStore.tombstoneMessage(messageId) }
+            runCatching { outbox.enqueueUnsend(threadId, messageId) }
                 .onFailure { error ->
                     updateActiveThread(threadId) { current ->
                         if (current.messages.any { it.id == messageId }) {
@@ -1069,11 +1507,7 @@ class InboxState(
         errorMessage = null
 
         scope.launch {
-            runCatching { repository.pinMessage(threadId, messageId, replaceOldest = true) }
-                .onSuccess { response ->
-                    val ids = parsePinnedIds(response)
-                    chatStore.setPinnedMessage(threadId, messageId, pinned = true, pinnedIds = ids)
-                }
+            runCatching { outbox.enqueuePin(threadId, messageId, pinned = true, replaceOldest = true) }
                 .onFailure { error ->
                     errorMessage = describeError(error)
                 }
@@ -1089,25 +1523,11 @@ class InboxState(
         errorMessage = null
 
         scope.launch {
-            runCatching { repository.unpinMessage(threadId, messageId) }
-                .onSuccess { response ->
-                    val ids = parsePinnedIds(response)
-                    chatStore.setPinnedMessage(threadId, messageId, pinned = false, pinnedIds = ids)
-                }
+            runCatching { outbox.enqueuePin(threadId, messageId, pinned = false) }
                 .onFailure { error ->
                     updateActiveThread(threadId) { it.copy(pinnedMessages = previous) }
                     errorMessage = describeError(error)
                 }
-        }
-    }
-
-    private fun parsePinnedIds(json: JSONObject): List<String> {
-        val array = json.optJSONArray("pinned_message_ids") ?: return emptyList()
-        return buildList(array.length()) {
-            for (index in 0 until array.length()) {
-                val id = array.optString(index).trim()
-                if (id.isNotEmpty()) add(id)
-            }
         }
     }
 
@@ -1382,18 +1802,56 @@ class InboxState(
     }
 
     /**
+     * Mutes or unmutes a thread on Instagram and updates local storage.
+     * [muteSeconds] is `-1` for forever, `0` to unmute, or a positive duration
+     * in seconds. Returns null on success or an error message on failure.
+     */
+    suspend fun setMuted(threadId: String, muteSeconds: Int): String? {
+        return runCatching {
+            val response = repository.setMuted(threadId, muteSeconds)
+            val muted = response.optBoolean("is_muted", muteSeconds != UNMUTE_SECONDS)
+            chatStore.updateMuted(threadId, muted)
+            updateConversationSummary(threadId) { it.copy(isMuted = muted) }
+            null
+        }.getOrElse { error ->
+            if (error is CancellationException) throw error
+            describeError(error)
+        }
+    }
+
+    /**
+     * Pins or unpins a thread on Instagram and updates local storage, keeping
+     * pinned threads at the top of the inbox. Returns null on success or an
+     * error message on failure.
+     */
+    suspend fun setPinned(threadId: String, pinned: Boolean): String? {
+        return runCatching {
+            val response = repository.setPinned(threadId, pinned)
+            val actualPinned = response.optBoolean("pinned", pinned)
+            chatStore.updatePinned(threadId, actualPinned)
+            val current = conversationsById[threadId]
+            if (current != null && current.isPinned != actualPinned) {
+                val updated = current.copy(isPinned = actualPinned)
+                conversations = conversations
+                    .map { if (it.id == threadId) updated else it }
+                    .sortedForInbox()
+                conversationsById = conversationsById + (threadId to updated)
+            }
+            null
+        }.getOrElse { error ->
+            if (error is CancellationException) throw error
+            describeError(error)
+        }
+    }
+
+    /**
      * Leaves a group thread and removes it from local storage. Returns null on
      * success or an error message on failure.
      */
     suspend fun leaveGroup(threadId: String): String? {
         return runCatching {
             repository.leaveGroup(threadId)
-            readJobs.remove(threadId)?.cancel()
-            activityJobs.remove(threadId)?.cancel()
-            typingIdleJobs.remove(threadId)?.cancel()
-            clearTyping(threadId)
-            markedRead.remove(threadId)
-            closeThread(threadId)
+            clearThreadLocalState(threadId)
             chatStore.deleteThread(threadId)
             removeConversationSummary(threadId)
             null
@@ -1403,6 +1861,63 @@ class InboxState(
         }
     }
 
+    /**
+     * Deletes a thread from the viewer's inbox on Instagram and removes it from
+     * local storage. When [markAsSpam] is true, future requests from the sender
+     * are routed to spam. Returns null on success or an error message on failure.
+     */
+    suspend fun deleteThread(threadId: String, markAsSpam: Boolean = false): String? {
+        return runCatching {
+            repository.deleteThread(threadId, markAsSpam)
+            clearThreadLocalState(threadId)
+            chatStore.deleteThread(threadId)
+            removeConversationSummary(threadId)
+            null
+        }.getOrElse { error ->
+            if (error is CancellationException) throw error
+            describeError(error)
+        }
+    }
+
+    /**
+     * Accepts a pending or spam message request on Instagram and moves it into
+     * the main inbox. Returns null on success or an error message on failure.
+     */
+    suspend fun acceptMessageRequest(threadId: String): String? {
+        return runCatching {
+            val response = repository.acceptMessageRequest(threadId)
+            val systemFolder = response.optString("system_folder").trim().uppercase()
+                .ifBlank { InboxFolder.Inbox.protocolName }
+            val folder = response.optString("folder").trim()
+            chatStore.updateFolder(threadId, systemFolder, folder)
+            val current = conversationsById[threadId]
+            if (current != null && current.systemFolder != systemFolder) {
+                val updated = current.copy(systemFolder = systemFolder)
+                requestConversations = requestConversations.filterNot { it.id == threadId }
+                spamConversations = spamConversations.filterNot { it.id == threadId }
+                if (systemFolder !in READ_REQUEST_FOLDERS) {
+                    val merged = (conversations.filterNot { it.id == threadId } + updated)
+                        .sortedForInbox()
+                    conversations = merged
+                }
+                conversationsById = conversationsById + (threadId to updated)
+            }
+            null
+        }.getOrElse { error ->
+            if (error is CancellationException) throw error
+            describeError(error)
+        }
+    }
+
+    private fun clearThreadLocalState(threadId: String) {
+        readJobs.remove(threadId)?.cancel()
+        activityJobs.remove(threadId)?.cancel()
+        typingIdleJobs.remove(threadId)?.cancel()
+        clearTyping(threadId)
+        markedRead.remove(threadId)
+        closeThread(threadId)
+    }
+
     private fun updateConversationSummary(
         threadId: String,
         transform: (Conversation) -> Conversation,
@@ -1410,14 +1925,17 @@ class InboxState(
         val current = conversationsById[threadId] ?: return
         val updated = transform(current)
         if (updated == current) return
-        val nextList = conversations.map { if (it.id == threadId) updated else it }
-        conversations = nextList
+        conversations = conversations.map { if (it.id == threadId) updated else it }
+        requestConversations = requestConversations.map { if (it.id == threadId) updated else it }
+        spamConversations = spamConversations.map { if (it.id == threadId) updated else it }
         conversationsById = conversationsById + (threadId to updated)
     }
 
     private fun removeConversationSummary(threadId: String) {
         if (!conversationsById.containsKey(threadId)) return
         conversations = conversations.filterNot { it.id == threadId }
+        requestConversations = requestConversations.filterNot { it.id == threadId }
+        spamConversations = spamConversations.filterNot { it.id == threadId }
         conversationsById = conversationsById - threadId
     }
 
@@ -1524,14 +2042,12 @@ class InboxState(
                 lastReadAt[threadId] = System.currentTimeMillis()
                 sent = true
                 runCatching {
-                    repository.markRead(
+                    outbox.enqueueMarkRead(
                         threadId = threadId,
                         messageId = target,
                         longThreadId = current.longThreadId,
                         timestampMs = targetTimestamp,
                     )
-                }.onSuccess {
-                    chatStore.markThreadReadIncludingActivity(threadId, targetTimestamp)
                 }.onFailure {
                     if (markedRead[threadId] == target) {
                         markedRead.remove(threadId)
@@ -1553,6 +2069,7 @@ class InboxState(
         readJobs.values.forEach { it.cancel() }
         readJobs.clear()
         markedRead.clear()
+        scope.launch { runCatching { outbox.cancelPendingReadReceipts() } }
     }
 
     /** Clears the inbox badge without asking Instagram to publish a receipt. */
@@ -1609,6 +2126,59 @@ class InboxState(
             typingSenders.remove(threadId)
         } else {
             typingSenders[threadId] = senders
+        }
+    }
+
+    private fun applyPresence(event: RealtimeEvent) {
+        if (!settings.current.showOnlineStatus) return
+        val fbid = event.participantFbid
+        if (fbid == 0L) return
+        presenceByFbid[fbid] = UserPresence(event.presenceStatus, event.lastActiveSeconds)
+    }
+
+    fun clearPresence() {
+        presenceByFbid.clear()
+    }
+
+    /** Latest known presence for [fbid], or null when disabled or unknown. */
+    fun presenceFor(fbid: Long): UserPresence? =
+        if (settings.current.showOnlineStatus) presenceByFbid[fbid] else null
+
+    /** Latest known presence for a one-to-one thread's other participant, or null. */
+    fun presenceForThread(threadId: String): UserPresence? {
+        if (!settings.current.showOnlineStatus) return null
+        val conversation = conversation(threadId) ?: return null
+        if (conversation.isGroup) return null
+        val otherFbid = conversation.participants.firstOrNull()?.fbid?.takeIf { it != 0L }
+            ?: conversation.draftRecipientFbid.toLongOrNull()?.takeIf { it != 0L }
+            ?: return null
+        return presenceByFbid[otherFbid]
+    }
+
+    /**
+     * Registers direct-chat FBIDs for presence updates. [PresenceSubscriptions]
+     * deduplicates and replays them whenever a watch client starts or restarts.
+     */
+    private fun requestPresenceFor(
+        inbox: List<Conversation>,
+        requests: List<Conversation>,
+        spam: List<Conversation>,
+    ) {
+        val fbids = mutableListOf<Long>()
+        for (conversation in inbox + requests + spam) {
+            if (conversation.isGroup) continue
+            val fbid = conversation.participants.firstOrNull()?.fbid?.takeIf { it != 0L } ?: continue
+            fbids += fbid
+        }
+        if (fbids.isNotEmpty()) sendPresenceRequest(fbids)
+    }
+
+    private fun sendPresenceRequest(fbids: List<Long>) {
+        val app = appContext.applicationContext as? InstaDmApplication
+        if (app != null) {
+            app.backgroundSync.requestPresence(fbids)
+        } else {
+            RealtimeService.requestPresence(fbids)
         }
     }
 
@@ -1692,6 +2262,28 @@ class InboxState(
             launchWaveformExtraction(messageId, media.partIndex, file)
         }
         return file
+    }
+
+    /** Asks Instagram to transcribe one voice-note attachment and persists the result in Room. */
+    suspend fun transcribeAudio(
+        threadId: String,
+        messageId: String,
+        partIndex: Int,
+        attachmentFbid: String,
+    ): String {
+        suspend fun verify() {
+            require(settings.current.voiceTranscriptionConsent) { "Voice transcription requires consent" }
+            val stored = requireNotNull(chatStore.downloadableAttachment(threadId, messageId, partIndex))
+            require(stored.kind == "audio" && attachmentFbid.isNotBlank() && stored.remoteFbid == attachmentFbid) {
+                "Voice attachment changed or is unavailable"
+            }
+        }
+        verify()
+        val text = repository.transcribeAudio(attachmentFbid)
+        verify()
+        require(chatStore.setAttachmentTranscript(threadId, messageId, partIndex, attachmentFbid, text)) { "Voice attachment changed or transcription was empty" }
+        verify()
+        return text
     }
 
     /** Ensures a visible voice note without a server waveform gets one decoded on device. */

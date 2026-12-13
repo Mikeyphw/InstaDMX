@@ -1,7 +1,7 @@
 package com.goldrift.instadm.service
 
-import android.util.Log
 import com.goldrift.instadm.core.mobile.WatchCallback
+import com.goldrift.instadm.data.AppLog
 import com.goldrift.instadm.data.GoClient
 import com.goldrift.instadm.data.RealtimeBus
 import com.goldrift.instadm.data.RealtimeEvent
@@ -22,10 +22,32 @@ import kotlin.time.Duration.Companion.milliseconds
  * foreground service or showing a persistent notification.
  */
 internal class ForegroundRealtimeWatch(
-    private val sessionStore: SessionStore,
+    private val readCookies: () -> String?,
+    private val readSyncState: () -> String?,
+    private val saveSyncState: (String) -> Unit,
+    private val clearSyncState: () -> Unit,
 ) {
+    constructor(readCookies: () -> String?) : this(
+        readCookies = readCookies,
+        readSyncState = { null },
+        saveSyncState = {},
+        clearSyncState = {},
+    )
+
+    constructor(sessionStore: SessionStore) : this(
+        readCookies = sessionStore::readCookies,
+        readSyncState = sessionStore::readSyncState,
+        saveSyncState = sessionStore::saveSyncState,
+        clearSyncState = sessionStore::clearSyncState,
+    )
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val activeEpoch = AtomicInteger()
+    private val syncState = WatchSyncStatePersistence(
+        readSyncState = readSyncState,
+        saveSyncState = saveSyncState,
+        clearSyncState = clearSyncState,
+        scope = scope,
+    )
 
     @Volatile
     private var client: GoClient? = null
@@ -70,7 +92,7 @@ internal class ForegroundRealtimeWatch(
                     delay(50.milliseconds)
                 }
                 if (!wanted) return@launch
-                val cookies = sessionStore.readCookies()
+                val cookies = readCookies()
                 if (cookies == null) {
                     closeWatch()
                     RealtimeBus.setStatus(RealtimeStatus.NoSession)
@@ -86,11 +108,12 @@ internal class ForegroundRealtimeWatch(
     }
 
     fun stop() {
-        // An idle foreground watch must not overwrite the live service's status.
-        if (!wanted && client == null) return
+        val wasActive = wanted || client != null || starting || reloading
         wanted = false
         closeWatch()
-        RealtimeBus.setStatus(RealtimeStatus.Stopped)
+        if (wasActive) {
+            RealtimeBus.setStatus(RealtimeStatus.Stopped)
+        }
     }
 
     /** An adaptive handoff waits for a pending start/reload to finish before starting another watch. */
@@ -113,12 +136,28 @@ internal class ForegroundRealtimeWatch(
         return true
     }
 
+    fun requestPresence(fbids: List<Long>): Boolean {
+        val active = client ?: return false
+        scope.launch {
+            runCatching { active.requestPresence(fbids) }
+        }
+        return true
+    }
+
+    fun setPresenceActive(active: Boolean): Boolean {
+        val goClient = client ?: return false
+        scope.launch {
+            runCatching { goClient.setPresenceActive(active) }
+        }
+        return true
+    }
+
     private fun openWatch() {
         if (!wanted) return
         val epoch = activeEpoch.incrementAndGet()
         RealtimeBus.setStatus(RealtimeStatus.Connecting)
 
-        val cookies = sessionStore.readCookies()
+        val cookies = readCookies()
         if (cookies == null) {
             RealtimeBus.setStatus(RealtimeStatus.NoSession)
             return
@@ -126,6 +165,7 @@ internal class ForegroundRealtimeWatch(
 
         try {
             val goClient = GoClient(cookies)
+            syncState.restoreInto { goClient.loadSyncStateJson(it) }
             val callback = object : WatchCallback {
                 override fun onEvent(eventJSON: String) {
                     if (activeEpoch.get() == epoch && wanted) {
@@ -141,9 +181,14 @@ internal class ForegroundRealtimeWatch(
                 return
             }
             goClient.startWatch(callback)
+            runCatching { goClient.setPresenceActive(PresenceSubscriptions.shared.isActive()) }
+            val pendingPresence = PresenceSubscriptions.shared.snapshot()
+            if (pendingPresence.isNotEmpty()) {
+                runCatching { goClient.requestPresence(pendingPresence) }
+            }
         } catch (error: Throwable) {
             RealtimeBus.setStatus(RealtimeStatus.Error)
-            Log.w(TAG, "foreground watch failed to start: ${error.javaClass.simpleName}")
+            AppLog.w(TAG, "foreground watch failed to start: ${error.javaClass.simpleName}")
             closeWatch()
         }
     }
@@ -156,6 +201,7 @@ internal class ForegroundRealtimeWatch(
         sessionCookies = null
         if (active != null) {
             runCatching { active.stopWatch() }
+            syncState.flushAndStop { active.exportSyncStateJson() }
             runCatching { active.close() }
         }
     }
@@ -163,19 +209,28 @@ internal class ForegroundRealtimeWatch(
     private fun handleEvent(raw: String) {
         val event = RealtimeEvent.fromJson(raw) ?: return
         when (event.type) {
+            "sync.state" -> client?.let { goClient ->
+                syncState.onSyncStateChanged { goClient.exportSyncStateJson() }
+            }
+            "seq_id" -> client?.let { goClient ->
+                syncState.onSeqIdAdvanced { goClient.exportSyncStateJson() }
+            }
             "connected" -> RealtimeBus.setStatus(RealtimeStatus.Connected)
-            "disconnected", "resnapshot" -> RealtimeBus.setStatus(RealtimeStatus.Reconnecting)
+            "disconnected" -> RealtimeBus.setStatus(RealtimeStatus.Reconnecting)
+            "resnapshot" -> {
+                syncState.onResnapshot()
+                RealtimeBus.setStatus(RealtimeStatus.Reconnecting)
+                RealtimeBus.publish(event)
+            }
             "auth.error" -> RealtimeBus.setStatus(RealtimeStatus.Error)
             "watch.error" -> {
                 RealtimeBus.setStatus(RealtimeStatus.Error)
                 closeWatch()
             }
 
-            "message.new", "message.admin", "message.edit", "message.delete", "message.pin",
-            "read.receipt", "mark.read", "reaction.add", "reaction.remove",
-            "member.join", "member.leave", "admin.change", "thread.name", "thread.image",
-            "typing",
-            -> RealtimeBus.publish(event)
+            else -> if (event.shouldPublishToBus) {
+                RealtimeBus.publish(event)
+            }
         }
     }
 

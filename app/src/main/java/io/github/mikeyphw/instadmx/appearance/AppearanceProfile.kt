@@ -65,10 +65,12 @@ internal fun appearanceAttachmentCorner(radius: Int): Int {
 /** A single pointer gesture; cancellation and release always discard this state. */
 internal data class SwipeReplyDrag(val active: Boolean = false, val offsetPx: Float = 0f) {
     fun start() = SwipeReplyDrag(active = true)
-    fun move(deltaPx: Float, maxPx: Float): SwipeReplyDrag =
-        if (!active || !deltaPx.isFinite()) this else copy(offsetPx = (offsetPx + deltaPx).coerceIn(0f, maxPx))
+    fun move(deltaPx: Float, maxPx: Float, canReply: Boolean = true, canEdit: Boolean = false): SwipeReplyDrag =
+        if (!active || !deltaPx.isFinite()) this else copy(offsetPx = (offsetPx + deltaPx).coerceIn(
+            if (canEdit) -maxPx else 0f, if (canReply) maxPx else 0f))
     fun armed(thresholdPx: Float): Boolean = active && offsetPx >= thresholdPx
     fun shouldReply(thresholdPx: Float, enabled: Boolean): Boolean = enabled && armed(thresholdPx)
+    fun shouldEdit(thresholdPx: Float, enabled: Boolean): Boolean = enabled && active && offsetPx <= -thresholdPx
     fun reset() = SwipeReplyDrag()
 }
 

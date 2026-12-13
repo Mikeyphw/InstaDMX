@@ -8,7 +8,7 @@ For detailed Android internals, adb cookie push, and release/ABI flags, see `.ag
 
 ## Workflow
 
-Work on the assigned branch or dedicated worktree. Commit only when asked, using Conventional Commits. Never push, open a PR, or create a tag unless asked. Fork releases use annotated `instadmx-vMAJOR.MINOR.PATCH-x.REVISION` tags (`.github/workflows/release.yml`); the fork release verifier generates provenance-bound notes independently of tag signatures.
+Work on the assigned branch or dedicated worktree. Commit only when asked, using scoped Conventional Commits (`type(scope): summary`). Never push, open a PR, or create a tag unless asked. Fork releases use annotated `instadmx-vMAJOR.MINOR.PATCH-x.REVISION` tags (`.github/workflows/release.yml`); the fork release verifier generates provenance-bound notes independently of tag signatures.
 
 Before returning to `main`:
 - New or changed behavior has a test that fails without the change.

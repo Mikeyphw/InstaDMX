@@ -78,12 +78,17 @@ fun mentionSuggestions(
     val matching = participants.filter { participant ->
         if (participant.fbid <= 0L) return@filter false
         if (needle.isEmpty()) return@filter true
-        participant.username.lowercase().contains(needle) ||
+        participant.displayName.lowercase().contains(needle) ||
+            participant.username.lowercase().contains(needle) ||
             participant.name.lowercase().contains(needle)
     }.sortedWith(
         compareBy<ConversationParticipant>(
-            { !(it.username.lowercase().startsWith(needle) || it.name.lowercase().startsWith(needle)) },
-            { it.name.lowercase() },
+            {
+                !(it.username.lowercase().startsWith(needle) ||
+                    it.displayName.lowercase().startsWith(needle) ||
+                    it.name.lowercase().startsWith(needle))
+            },
+            { it.displayName.lowercase() },
             { it.username.lowercase() },
         ),
     )

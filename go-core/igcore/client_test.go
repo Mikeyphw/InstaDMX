@@ -349,3 +349,76 @@ func TestNewSendResult(t *testing.T) {
 		t.Errorf("timestamp = %d, want 1700000000000", result.TimestampMS)
 	}
 }
+
+func TestNormalizeFolder(t *testing.T) {
+	cases := []struct {
+		input string
+		want  string
+		ok    bool
+	}{
+		{"inbox", FolderInbox, true},
+		{" PENDING ", FolderPending, true},
+		{"spam", FolderSpam, true},
+		{"", "", false},
+		{"archive", "", false},
+	}
+	for _, tc := range cases {
+		got, err := normalizeFolder(tc.input)
+		if tc.ok {
+			if err != nil || got != tc.want {
+				t.Errorf("normalizeFolder(%q) = (%q, %v), want (%q, nil)", tc.input, got, err, tc.want)
+			}
+		} else if err == nil {
+			t.Errorf("normalizeFolder(%q) = %q, want error", tc.input, got)
+		}
+	}
+}
+
+func TestLoadFolderPageValidation(t *testing.T) {
+	var nilClient *Client
+	if _, err := nilClient.LoadFolderPage(context.Background(), FolderPending, "", 20); err == nil || !strings.Contains(err.Error(), "client is not initialized") {
+		t.Errorf("nil client error = %v", err)
+	}
+
+	client := &Client{inner: &instameow.Client{}}
+	if _, err := client.LoadFolderPage(context.Background(), "other", "", 20); err == nil || !strings.Contains(err.Error(), "unsupported folder") {
+		t.Errorf("invalid folder error = %v", err)
+	}
+}
+
+func TestNewMailboxPageViewForFolderDefaultsSystemFolder(t *testing.T) {
+	page := &slidetypes.MailboxPage{}
+	page.ThreadsByFolder.PageInfo.HasNextPage = true
+	page.ThreadsByFolder.PageInfo.EndCursor = "cursor-2"
+	page.ThreadsByFolder.Edges = []slidetypes.Node[slidetypes.WrappedThreadInfo]{
+		{
+			Node: slidetypes.WrappedThreadInfo{
+				AsIGDirectThread: &slidetypes.ThreadInfo{
+					ID: "req-1",
+				},
+			},
+		},
+		{
+			Node: slidetypes.WrappedThreadInfo{
+				AsIGDirectThread: &slidetypes.ThreadInfo{
+					ID:           "req-2",
+					SystemFolder: "SPAM",
+				},
+			},
+		},
+	}
+
+	view := newMailboxPageViewForFolder(page, 100, FolderPending)
+	if view.Folder != FolderPending || !view.HasNextPage || view.EndCursor != "cursor-2" {
+		t.Errorf("view header = %+v", view)
+	}
+	if len(view.Threads) != 2 {
+		t.Fatalf("threads len = %d, want 2", len(view.Threads))
+	}
+	if view.Threads[0].SystemFolder != FolderPending {
+		t.Errorf("thread[0].SystemFolder = %q, want %q", view.Threads[0].SystemFolder, FolderPending)
+	}
+	if view.Threads[1].SystemFolder != FolderSpam {
+		t.Errorf("thread[1].SystemFolder = %q, want %q", view.Threads[1].SystemFolder, FolderSpam)
+	}
+}

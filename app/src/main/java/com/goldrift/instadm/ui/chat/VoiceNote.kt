@@ -9,6 +9,8 @@ import android.os.Build
 import android.widget.Toast
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -30,9 +32,11 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -42,11 +46,18 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Transcribe
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconToggleButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.IconToggleButtonShapes
@@ -54,6 +65,7 @@ import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -75,6 +87,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onVisibilityChanged
@@ -101,6 +114,7 @@ import com.goldrift.instadm.service.VoicePlaybackNotifier
 import com.goldrift.instadm.data.MessageMedia
 import io.github.mikeyphw.instadmx.media.usableCacheFile
 import kotlinx.coroutines.CancellationException
+import com.goldrift.instadm.ui.components.confirm
 import com.goldrift.instadm.ui.components.longPress
 import com.goldrift.instadm.ui.components.segmentFrequentTick
 import com.goldrift.instadm.ui.components.segmentTick
@@ -581,6 +595,9 @@ fun VoiceNoteBubble(
     fillWidth: Boolean = false,
     shape: Shape = MaterialTheme.shapes.medium,
     onEnsureWaveform: (() -> Unit)? = null,
+    transcribeAudio: (suspend () -> String)? = null,
+    transcriptionConsent: Boolean = false,
+    onTranscriptionConsent: () -> Unit = {},
 ) {
     val needsWaveform = onEnsureWaveform != null && media.waveform.isEmpty()
     var visible by remember(messageId, media.partIndex) { mutableStateOf(false) }
@@ -665,7 +682,7 @@ fun VoiceNoteBubble(
     } else {
         Modifier.widthIn(min = 200.dp, max = 270.dp)
     }
-    Row(
+    Column(
         modifier = modifier
             .then(visibilityModifier)
             .then(widthModifier)
@@ -676,125 +693,395 @@ fun VoiceNoteBubble(
                 onLongClick = onLongClick,
                 onClick = {},
             )
-            .padding(horizontal = 8.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .padding(horizontal = 8.dp, vertical = 6.dp)
+            .animateContentSize(animationSpec = motion.defaultSpatialSpec()),
     ) {
-        FilledTonalIconToggleButton(
-            checked = isPlaying,
-            onCheckedChange = { togglePlayback() },
-            shapes = IconToggleButtonShapes(
-                shape = CircleShape,
-                pressedShape = RoundedCornerShape(10.dp),
-                checkedShape = RoundedCornerShape(12.dp),
-            ),
-            colors = IconButtonDefaults.filledTonalIconToggleButtonColors(
-                containerColor = contentColor.copy(alpha = 0.16f),
-                contentColor = contentColor,
-                checkedContainerColor = contentColor.copy(alpha = 0.26f),
-                checkedContentColor = contentColor,
-            ),
-            modifier = Modifier
-                .size(40.dp)
-                .semantics { contentDescription = controlDescription },
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            VoicePlayPauseIcon(
-                playing = isPlaying,
-                loading = loading,
-                failed = failed,
-                tint = contentColor,
-                iconSize = 22.dp,
+            FilledTonalIconToggleButton(
+                checked = isPlaying,
+                onCheckedChange = { togglePlayback() },
+                shapes = IconToggleButtonShapes(
+                    shape = CircleShape,
+                    pressedShape = RoundedCornerShape(10.dp),
+                    checkedShape = RoundedCornerShape(12.dp),
+                ),
+                colors = IconButtonDefaults.filledTonalIconToggleButtonColors(
+                    containerColor = contentColor.copy(alpha = 0.16f),
+                    contentColor = contentColor,
+                    checkedContainerColor = contentColor.copy(alpha = 0.26f),
+                    checkedContentColor = contentColor,
+                ),
+                modifier = Modifier
+                    .size(40.dp)
+                    .semantics { contentDescription = controlDescription },
+            ) {
+                VoicePlayPauseIcon(
+                    playing = isPlaying,
+                    loading = loading,
+                    failed = failed,
+                    tint = contentColor,
+                    iconSize = 22.dp,
+                )
+            }
+
+            Spacer(Modifier.width(8.dp))
+
+            WaveformBars(
+                amplitudes = media.waveform,
+                progress = { player.progressFor(messageId) },
+                modifier = Modifier
+                    .weight(1f)
+                    .height(28.dp),
+                onSeek = { fraction ->
+                    // Read the live id: a drag's first event starts the note and the
+                    // following ones scrub it, without restarting playback.
+                    if (player.activeId == messageId) {
+                        player.seek(fraction)
+                    } else {
+                        togglePlayback()
+                    }
+                },
+                onLongClick = onLongClick,
             )
-        }
 
-        Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(8.dp))
 
-        WaveformBars(
-            amplitudes = media.waveform,
-            progress = { player.progressFor(messageId) },
-            modifier = Modifier
-                .weight(1f)
-                .height(28.dp),
-            onSeek = { fraction ->
-                // Read the live id: a drag's first event starts the note and the
-                // following ones scrub it, without restarting playback.
-                if (player.activeId == messageId) {
-                    player.seek(fraction)
-                } else {
-                    togglePlayback()
-                }
-            },
-            onLongClick = onLongClick,
-        )
+            VoiceRemainingDurationText(
+                player = player,
+                isActive = isActive,
+                fallbackDurationMs = media.durationMs,
+                color = contentColor.copy(alpha = 0.8f),
+            )
 
-        Spacer(Modifier.width(8.dp))
-
-        VoiceRemainingDurationText(
-            player = player,
-            isActive = isActive,
-            fallbackDurationMs = media.durationMs,
-            color = contentColor.copy(alpha = 0.8f),
-        )
-
-        val speedLabel = formatPlaybackSpeed(player.playbackSpeed)
-        val speedDescription = stringResource(R.string.chat_voice_speed, speedLabel)
-        val speedActive = abs(player.playbackSpeed - 1f) > 0.01f
-        val speedInteraction = remember { MutableInteractionSource() }
-        val speedPressed by speedInteraction.collectIsPressedAsState()
-        val speedCorner by animateFloatAsState(
-            targetValue = when {
-                speedPressed -> 24f
-                speedActive -> 34f
-                else -> 50f
-            },
-            animationSpec = motion.fastSpatialSpec(),
-            label = "voiceSpeedCorner",
-        )
-        AnimatedVisibility(
-            visible = isActive,
-            enter = fadeIn(motion.fastEffectsSpec()) + expandHorizontally(motion.fastSpatialSpec()),
-            exit = fadeOut(motion.fastEffectsSpec()) + shrinkHorizontally(motion.fastSpatialSpec()),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Spacer(Modifier.width(6.dp))
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(percent = speedCorner.roundToInt()))
-                        .background(contentColor.copy(alpha = if (speedActive) 0.24f else 0.14f))
-                        .clickable(
-                            interactionSource = speedInteraction,
-                            indication = null,
-                            role = Role.Button,
-                        ) {
-                            haptic.segmentTick()
-                            player.cycleSpeed()
+            val speedLabel = formatPlaybackSpeed(player.playbackSpeed)
+            val speedDescription = stringResource(R.string.chat_voice_speed, speedLabel)
+            val speedActive = abs(player.playbackSpeed - 1f) > 0.01f
+            val speedInteraction = remember { MutableInteractionSource() }
+            val speedPressed by speedInteraction.collectIsPressedAsState()
+            val speedCorner by animateFloatAsState(
+                targetValue = when {
+                    speedPressed -> 24f
+                    speedActive -> 34f
+                    else -> 50f
+                },
+                animationSpec = motion.fastSpatialSpec(),
+                label = "voiceSpeedCorner",
+            )
+            AnimatedVisibility(
+                visible = isActive,
+                enter = fadeIn(motion.fastEffectsSpec()) + expandHorizontally(motion.fastSpatialSpec()),
+                exit = fadeOut(motion.fastEffectsSpec()) + shrinkHorizontally(motion.fastSpatialSpec()),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Spacer(Modifier.width(6.dp))
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(percent = speedCorner.roundToInt()))
+                            .background(contentColor.copy(alpha = if (speedActive) 0.24f else 0.14f))
+                            .clickable(
+                                interactionSource = speedInteraction,
+                                indication = null,
+                                role = Role.Button,
+                            ) {
+                                haptic.segmentTick()
+                                player.cycleSpeed()
+                            }
+                            .semantics { contentDescription = speedDescription }
+                            .padding(horizontal = 7.dp, vertical = 3.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        AnimatedContent(
+                            targetState = speedLabel,
+                            transitionSpec = {
+                                (scaleIn(initialScale = 0.8f, animationSpec = motion.fastSpatialSpec()) +
+                                    fadeIn(motion.fastEffectsSpec()))
+                                    .togetherWith(
+                                        scaleOut(targetScale = 0.8f, animationSpec = motion.fastSpatialSpec()) +
+                                            fadeOut(motion.fastEffectsSpec()),
+                                    )
+                            },
+                            label = "voiceSpeedLabel",
+                        ) { label ->
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFeatureSettings = "tnum",
+                                ),
+                                color = contentColor,
+                            )
                         }
-                        .semantics { contentDescription = speedDescription }
-                        .padding(horizontal = 7.dp, vertical = 3.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    AnimatedContent(
-                        targetState = speedLabel,
-                        transitionSpec = {
-                            (scaleIn(initialScale = 0.8f, animationSpec = motion.fastSpatialSpec()) +
-                                fadeIn(motion.fastEffectsSpec()))
-                                .togetherWith(
-                                    scaleOut(targetScale = 0.8f, animationSpec = motion.fastSpatialSpec()) +
-                                        fadeOut(motion.fastEffectsSpec()),
-                                )
-                        },
-                        label = "voiceSpeedLabel",
-                    ) { label ->
-                        Text(
-                            text = label,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontFeatureSettings = "tnum",
-                            ),
-                            color = contentColor,
-                        )
                     }
                 }
             }
         }
+
+        VoiceTranscription(
+            media = media,
+            messageId = messageId,
+            transcribeAudio = transcribeAudio,
+            consentGiven = transcriptionConsent,
+            onConsentGiven = onTranscriptionConsent,
+            color = contentColor,
+        )
+    }
+}
+
+private enum class TranscriptionState { Idle, Failed, Loading, Ready }
+
+/**
+ * On-demand transcription under a voice note, mirroring the web client: one
+ * tap asks Instagram to transcribe the attachment, Room persists the result
+ * across scrolls and restarts, and failures retry on tap. The first request
+ * asks for consent before any audio is shared.
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun VoiceTranscription(
+    media: MessageMedia,
+    messageId: String,
+    transcribeAudio: (suspend () -> String)?,
+    consentGiven: Boolean,
+    onConsentGiven: () -> Unit,
+    color: Color,
+) {
+    val persistedTranscript = media.transcript.takeIf { it.isNotBlank() }
+    if (persistedTranscript == null && (transcribeAudio == null || media.attachmentFbid.isBlank())) {
+        return
+    }
+
+    var fetchedTranscript by remember(messageId, media.partIndex) { mutableStateOf<String?>(null) }
+    var loading by remember(messageId, media.partIndex) { mutableStateOf(false) }
+    var failed by remember(messageId, media.partIndex) { mutableStateOf(false) }
+    var expanded by remember(messageId, media.partIndex) { mutableStateOf(false) }
+    var collapsedOverflow by remember(messageId, media.partIndex) { mutableStateOf(false) }
+    var showConsent by remember(messageId, media.partIndex) { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val haptic = LocalHapticFeedback.current
+    val motion = MaterialTheme.motionScheme
+    val currentTranscribe by rememberUpdatedState(transcribeAudio)
+    val transcript = persistedTranscript ?: fetchedTranscript
+
+    fun fetch() {
+        val transcribe = currentTranscribe ?: return
+        if (loading) return
+        failed = false
+        loading = true
+        scope.launch {
+            val text = try {
+                transcribe()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                null
+            } finally {
+                loading = false
+            }
+            if (text.isNullOrBlank()) {
+                failed = true
+            } else {
+                fetchedTranscript = text
+            }
+        }
+    }
+
+    fun requestTranscription() {
+        if (transcript != null || loading) return
+        haptic.segmentTick()
+        if (!consentGiven) {
+            showConsent = true
+        } else {
+            fetch()
+        }
+    }
+
+    Spacer(Modifier.height(6.dp))
+    HorizontalDivider(color = color.copy(alpha = 0.12f))
+    Spacer(Modifier.height(2.dp))
+
+    val state = when {
+        transcript != null -> TranscriptionState.Ready
+        loading -> TranscriptionState.Loading
+        failed -> TranscriptionState.Failed
+        else -> TranscriptionState.Idle
+    }
+
+    AnimatedContent(
+        targetState = state,
+        transitionSpec = {
+            fadeIn(motion.fastEffectsSpec())
+                .togetherWith(fadeOut(motion.fastEffectsSpec()))
+                .using(SizeTransform(clip = false) { _, _ -> motion.defaultSpatialSpec() })
+        },
+        contentKey = { it },
+        label = "voiceTranscription",
+    ) { target ->
+        when (target) {
+            TranscriptionState.Ready -> {
+                val text = transcript.orEmpty()
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp)
+                        .animateContentSize(animationSpec = motion.defaultSpatialSpec()),
+                ) {
+                    Text(
+                        text = text,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = color,
+                        maxLines = if (expanded) Int.MAX_VALUE else 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 4.dp),
+                        onTextLayout = { layout ->
+                            if (!expanded) collapsedOverflow = layout.hasVisualOverflow
+                        },
+                    )
+                    if (expanded || collapsedOverflow) {
+                        val chevronRotation by animateFloatAsState(
+                            targetValue = if (expanded) 180f else 0f,
+                            animationSpec = motion.fastSpatialSpec(),
+                            label = "voiceTranscriptChevron",
+                        )
+                        TextButton(
+                            onClick = {
+                                haptic.segmentTick()
+                                expanded = !expanded
+                            },
+                            shapes = ButtonDefaults.shapes(),
+                            colors = ButtonDefaults.textButtonColors(
+                                contentColor = color.copy(alpha = 0.9f),
+                            ),
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+                            modifier = Modifier.defaultMinSize(minHeight = 32.dp),
+                        ) {
+                            Text(
+                                stringResource(
+                                    if (expanded) {
+                                        R.string.chat_voice_transcription_less
+                                    } else {
+                                        R.string.chat_voice_transcription_more
+                                    },
+                                ),
+                                style = MaterialTheme.typography.labelMedium,
+                            )
+                            Spacer(Modifier.width(2.dp))
+                            Icon(
+                                imageVector = Icons.Rounded.KeyboardArrowDown,
+                                contentDescription = null,
+                                modifier = Modifier
+                                    .size(16.dp)
+                                    .graphicsLayer { rotationZ = chevronRotation },
+                            )
+                        }
+                    }
+                }
+            }
+
+            TranscriptionState.Loading -> {
+                Row(
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    LoadingIndicator(
+                        modifier = Modifier.size(20.dp),
+                        color = color,
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        stringResource(R.string.chat_voice_transcribing),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = color.copy(alpha = 0.8f),
+                    )
+                }
+            }
+
+            TranscriptionState.Failed -> {
+                FilledTonalButton(
+                    onClick = { requestTranscription() },
+                    shapes = ButtonDefaults.shapes(),
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = MaterialTheme.colorScheme.errorContainer,
+                        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                    ),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    modifier = Modifier
+                        .padding(top = 2.dp)
+                        .defaultMinSize(minHeight = 32.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Refresh,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        stringResource(R.string.chat_voice_transcription_failed),
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                }
+            }
+
+            TranscriptionState.Idle -> {
+                TextButton(
+                    onClick = { requestTranscription() },
+                    shapes = ButtonDefaults.shapes(),
+                    colors = ButtonDefaults.textButtonColors(
+                        contentColor = color.copy(alpha = 0.9f),
+                    ),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                    modifier = Modifier.defaultMinSize(minHeight = 32.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Transcribe,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        stringResource(R.string.chat_voice_transcription_view),
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                }
+            }
+        }
+    }
+
+    if (showConsent) {
+        AlertDialog(
+            onDismissRequest = { showConsent = false },
+            icon = {
+                Icon(
+                    imageVector = Icons.Rounded.Transcribe,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                )
+            },
+            title = { Text(stringResource(R.string.chat_voice_transcription_consent_title)) },
+            text = { Text(stringResource(R.string.chat_voice_transcription_consent_body)) },
+            confirmButton = {
+                Button(
+                    shapes = ButtonDefaults.shapes(),
+                    onClick = {
+                        haptic.confirm()
+                        showConsent = false
+                        onConsentGiven()
+                        fetch()
+                    },
+                ) {
+                    Text(stringResource(R.string.chat_voice_transcription_consent_continue))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    shapes = ButtonDefaults.shapes(),
+                    onClick = { showConsent = false },
+                ) {
+                    Text(stringResource(R.string.chat_cancel))
+                }
+            },
+        )
     }
 }
 

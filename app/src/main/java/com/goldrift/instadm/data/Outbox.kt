@@ -10,6 +10,7 @@ import com.goldrift.instadm.data.db.InstaDmDatabase
 import com.goldrift.instadm.data.db.MessageEntity
 import com.goldrift.instadm.data.db.MessageStatus
 import com.goldrift.instadm.data.db.OutboxEntity
+import com.goldrift.instadm.data.db.OutboxKind
 import com.goldrift.instadm.data.db.OutboxState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -17,6 +18,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -36,6 +38,19 @@ data class ShareEnqueueResult(
     val queuedThreadIds: List<String>,
     val failedMediaCount: Int = 0,
     val lastMediaError: String? = null,
+)
+
+/** One local media file ready to be forwarded across target conversations. */
+data class ForwardMediaItem(
+    val sourceFile: File,
+    val kind: String,
+    val fileName: String,
+    val mimeType: String,
+    val width: Int = 0,
+    val height: Int = 0,
+    val durationMs: Int = 0,
+    val voice: Boolean = false,
+    val waveform: List<Float> = emptyList(),
 )
 
 /**
@@ -75,6 +90,8 @@ interface OutboxSender {
         replyTo: String,
         otid: String,
         mentionsJson: String = "",
+        forwardedFromThreadId: String = "",
+        forwardedFromOwn: Boolean = false,
     ): JSONObject
 
     suspend fun sendMedia(
@@ -86,6 +103,44 @@ interface OutboxSender {
         otid: String,
         voice: Boolean = false,
         waveformJson: String = "",
+        forwardedFromThreadId: String = "",
+        forwardedFromOwn: Boolean = false,
+    ): JSONObject
+
+    suspend fun react(
+        threadId: String,
+        messageId: String,
+        emoji: String,
+        remove: Boolean,
+    ): JSONObject
+
+    suspend fun edit(
+        threadId: String,
+        messageId: String,
+        text: String,
+    ): JSONObject
+
+    suspend fun unsend(
+        threadId: String,
+        messageId: String,
+    ): JSONObject
+
+    suspend fun pinMessage(
+        threadId: String,
+        messageId: String,
+        replaceOldest: Boolean = true,
+    ): JSONObject
+
+    suspend fun unpinMessage(
+        threadId: String,
+        messageId: String,
+    ): JSONObject
+
+    suspend fun markRead(
+        threadId: String,
+        messageId: String,
+        longThreadId: String,
+        timestampMs: Long,
     ): JSONObject
 }
 
@@ -96,7 +151,17 @@ class ProtocolOutboxSender(private val repository: ProtocolApi) : OutboxSender {
         replyTo: String,
         otid: String,
         mentionsJson: String,
-    ): JSONObject = repository.sendText(threadId, text, replyTo, otid, mentionsJson)
+        forwardedFromThreadId: String,
+        forwardedFromOwn: Boolean,
+    ): JSONObject = repository.sendText(
+        threadId = threadId,
+        text = text,
+        replyTo = replyTo,
+        otid = otid,
+        mentionsJson = mentionsJson,
+        forwardedFromThreadId = forwardedFromThreadId,
+        forwardedFromOwn = forwardedFromOwn,
+    )
 
     override suspend fun sendMedia(
         threadId: String,
@@ -107,6 +172,8 @@ class ProtocolOutboxSender(private val repository: ProtocolApi) : OutboxSender {
         otid: String,
         voice: Boolean,
         waveformJson: String,
+        forwardedFromThreadId: String,
+        forwardedFromOwn: Boolean,
     ): JSONObject = repository.sendMedia(
         threadId = threadId,
         filePath = filePath,
@@ -116,13 +183,51 @@ class ProtocolOutboxSender(private val repository: ProtocolApi) : OutboxSender {
         otid = otid,
         voice = voice,
         waveformJson = waveformJson,
+        forwardedFromThreadId = forwardedFromThreadId,
+        forwardedFromOwn = forwardedFromOwn,
     )
+
+    override suspend fun react(
+        threadId: String,
+        messageId: String,
+        emoji: String,
+        remove: Boolean,
+    ): JSONObject = repository.react(threadId, messageId, emoji, remove)
+
+    override suspend fun edit(
+        threadId: String,
+        messageId: String,
+        text: String,
+    ): JSONObject = repository.edit(threadId, messageId, text)
+
+    override suspend fun unsend(
+        threadId: String,
+        messageId: String,
+    ): JSONObject = repository.unsend(threadId, messageId)
+
+    override suspend fun pinMessage(
+        threadId: String,
+        messageId: String,
+        replaceOldest: Boolean,
+    ): JSONObject = repository.pinMessage(threadId, messageId, replaceOldest)
+
+    override suspend fun unpinMessage(
+        threadId: String,
+        messageId: String,
+    ): JSONObject = repository.unpinMessage(threadId, messageId)
+
+    override suspend fun markRead(
+        threadId: String,
+        messageId: String,
+        longThreadId: String,
+        timestampMs: Long,
+    ): JSONObject = repository.markRead(threadId, messageId, longThreadId, timestampMs)
 }
 
 /**
- * Durable send queue. A message is written to Room before the network call, so
- * it survives process death; retries reuse the same OTID so Instagram can
- * deduplicate them.
+ * Durable queue for outgoing sends and message/thread actions. Rows survive
+ * process death; sends reuse the same OTID so Instagram can deduplicate them,
+ * and non-send actions coalesce per target and retry on reconnect.
  */
 class Outbox(
     private val db: InstaDmDatabase,
@@ -137,6 +242,7 @@ class Outbox(
     private val cacheLimitBytes: () -> Long = { MEDIA_CACHE_MAX_BYTES },
     private val activityGeneration: () -> Long = { 0L },
     private val onMessageSent: (Long, String) -> Unit = { _, _ -> },
+    private val realtimeStatus: Flow<RealtimeStatus> = RealtimeBus.status,
 ) {
     private val threadDao = db.threads()
     private val messageDao = db.messages()
@@ -168,6 +274,16 @@ class Outbox(
             drain()
             for (signal in wake) {
                 drain()
+            }
+        }
+        scope.launch {
+            var wasConnected = false
+            realtimeStatus.collect { status ->
+                val connected = status == RealtimeStatus.Connected
+                if (connected && !wasConnected) {
+                    retryFailedActions()
+                }
+                wasConnected = connected
             }
         }
     }
@@ -362,6 +478,124 @@ class Outbox(
         )
     }
 
+    /**
+     * Copies local forwarded attachments into the durable outbox and queues
+     * forwarded text and/or media across [threadIds] in one database transaction.
+     */
+    suspend fun enqueueForward(
+        threadIds: List<String>,
+        text: String,
+        media: List<ForwardMediaItem>,
+        forwardedFromThreadId: String,
+        forwardedFromOwn: Boolean,
+    ): ShareEnqueueResult {
+        val targets = threadIds.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        val trimmedText = text.trim()
+        val sourceLongThreadId = forwardedFromThreadId.trim()
+        if (targets.isEmpty() || sourceLongThreadId.isEmpty() || (trimmedText.isEmpty() && media.isEmpty())) {
+            return ShareEnqueueResult(emptyList())
+        }
+
+        data class StagedForwardMedia(
+            val item: ForwardMediaItem,
+            val otids: List<String>,
+            val files: List<File>,
+        )
+
+        val staged = mutableListOf<StagedForwardMedia>()
+        var failedMediaCount = 0
+        var lastMediaError: String? = null
+        try {
+            for (item in media) {
+                val otids = List(targets.size) { OfflineThreadingIds.next() }
+                val extension = item.sourceFile.extension.ifBlank {
+                    extensionFor(item.mimeType, item.kind)
+                }
+                try {
+                    val files = stageMediaCopies(outboxDir, otids, extension) { target ->
+                        if (!item.sourceFile.isFile) error("attachment file is missing")
+                        item.sourceFile.copyTo(target, overwrite = true)
+                    }
+                    staged += StagedForwardMedia(item = item, otids = otids, files = files)
+                } catch (cancellation: CancellationException) {
+                    throw cancellation
+                } catch (error: Throwable) {
+                    failedMediaCount++
+                    lastMediaError = error.message?.takeIf { it.isNotBlank() }
+                        ?: error.javaClass.simpleName
+                }
+            }
+        } catch (cancellation: CancellationException) {
+            staged.forEach { entry -> entry.files.forEach { runCatching { it.delete() } } }
+            throw cancellation
+        }
+
+        if (staged.isEmpty() && trimmedText.isEmpty()) {
+            return ShareEnqueueResult(
+                queuedThreadIds = emptyList(),
+                failedMediaCount = failedMediaCount,
+                lastMediaError = lastMediaError,
+            )
+        }
+
+        withContext(NonCancellable) {
+            try {
+                db.withTransaction {
+                    val viewerFbid = chatStore.viewerFbid()
+                    var stamp = clock()
+                    targets.forEachIndexed { threadIndex, threadId ->
+                        staged.forEach { entry ->
+                            val item = entry.item
+                            val file = entry.files[threadIndex]
+                            val picked = PickedMedia(
+                                uri = android.net.Uri.fromFile(file),
+                                fileName = item.fileName,
+                                mimeType = item.mimeType,
+                                sizeBytes = file.length(),
+                                width = item.width,
+                                height = item.height,
+                                durationMs = item.durationMs,
+                            )
+                            insertMediaRow(
+                                threadId = threadId,
+                                picked = picked,
+                                file = file,
+                                otid = entry.otids[threadIndex],
+                                timestampMs = stamp++,
+                                viewerFbid = viewerFbid,
+                                voice = item.voice,
+                                waveformJson = waveformJson(item.waveform),
+                                forwardedFromThreadId = sourceLongThreadId,
+                                forwardedFromOwn = forwardedFromOwn,
+                            )
+                        }
+                        if (trimmedText.isNotEmpty()) {
+                            insertTextRow(
+                                threadId = threadId,
+                                text = trimmedText,
+                                reply = null,
+                                otid = OfflineThreadingIds.next(),
+                                timestampMs = stamp++,
+                                viewerFbid = viewerFbid,
+                                forwardedFromThreadId = sourceLongThreadId,
+                                forwardedFromOwn = forwardedFromOwn,
+                            )
+                        }
+                    }
+                }
+            } catch (error: Throwable) {
+                staged.forEach { entry -> entry.files.forEach { runCatching { it.delete() } } }
+                throw error
+            }
+        }
+        wake.trySend(Unit)
+        return ShareEnqueueResult(
+            queuedThreadIds = targets,
+            failedMediaCount = failedMediaCount,
+            lastMediaError = lastMediaError,
+        )
+    }
+
     private suspend fun insertTextRow(
         threadId: String,
         text: String,
@@ -370,9 +604,12 @@ class Outbox(
         otid: String,
         timestampMs: Long,
         viewerFbid: Long,
+        forwardedFromThreadId: String = "",
+        forwardedFromOwn: Boolean = false,
     ): String {
         val localId = "local:${UUID.randomUUID()}"
         val encodedMentions = mentionsToJson(mentions)
+        val trimmedForwardSource = forwardedFromThreadId.trim()
         messageDao.upsertMessage(
             MessageEntity(
                 id = localId,
@@ -391,6 +628,7 @@ class Outbox(
                 otid = otid,
                 isFromViewer = true,
                 status = MessageStatus.PENDING,
+                isForwarded = trimmedForwardSource.isNotEmpty(),
             ),
         )
         outboxDao.insert(
@@ -400,7 +638,13 @@ class Outbox(
                 payloadJson = JSONObject()
                     .put("text", text)
                     .put("reply_to", reply?.id.orEmpty())
-                    .apply { if (encodedMentions.isNotEmpty()) put("mentions", encodedMentions) }
+                    .apply {
+                        if (encodedMentions.isNotEmpty()) put("mentions", encodedMentions)
+                        if (trimmedForwardSource.isNotEmpty()) {
+                            put("forwarded_from_thread_id", trimmedForwardSource)
+                            put("forwarded_from_own", forwardedFromOwn)
+                        }
+                    }
                     .toString(),
                 localMessageId = localId,
                 otid = otid,
@@ -558,9 +802,14 @@ class Outbox(
         otid: String,
         timestampMs: Long,
         viewerFbid: Long,
+        voice: Boolean = false,
+        waveformJson: String = "",
+        forwardedFromThreadId: String = "",
+        forwardedFromOwn: Boolean = false,
     ): String {
         val localId = "local:${UUID.randomUUID()}"
         val localUri = file.toURI().toString()
+        val trimmedForwardSource = forwardedFromThreadId.trim()
         messageDao.upsertMessage(
             MessageEntity(
                 id = localId,
@@ -578,6 +827,7 @@ class Outbox(
                 isFromViewer = true,
                 status = MessageStatus.PENDING,
                 mediaCount = 1,
+                isForwarded = trimmedForwardSource.isNotEmpty(),
             ),
         )
         messageDao.upsertAttachments(
@@ -593,6 +843,7 @@ class Outbox(
                     durationMs = picked.durationMs.toLong(),
                     mimeType = picked.mimeType,
                     localPath = file.absolutePath,
+                    waveform = waveformJson.takeIf { it.isNotBlank() },
                     downloadState = AttachmentEntity.DOWNLOAD_READY,
                 ),
             ),
@@ -609,7 +860,15 @@ class Outbox(
                     .put("width", picked.width)
                     .put("height", picked.height)
                     .put("duration_ms", picked.durationMs)
-                    .apply { if (reply != null && reply.id.isNotBlank()) put("reply_to", reply.id) }
+                    .apply {
+                        if (reply != null && reply.id.isNotBlank()) put("reply_to", reply.id)
+                        if (voice) put("voice", true)
+                        if (waveformJson.isNotBlank()) put("waveform", waveformJson)
+                        if (trimmedForwardSource.isNotEmpty()) {
+                            put("forwarded_from_thread_id", trimmedForwardSource)
+                            put("forwarded_from_own", forwardedFromOwn)
+                        }
+                    }
                     .toString(),
                 localMessageId = localId,
                 otid = otid,
@@ -717,6 +976,194 @@ class Outbox(
         return localId
     }
 
+    /**
+     * Applies the viewer's reaction to Room immediately and queues the mutation
+     * so transient failures and process deaths are retried.
+     */
+    suspend fun enqueueReaction(
+        threadId: String,
+        messageId: String,
+        emoji: String,
+        remove: Boolean,
+        timestampMs: Long = clock(),
+    ) {
+        if (threadId.isBlank() || messageId.isBlank()) return
+        if (!remove && emoji.isBlank()) return
+        val queued = db.withTransaction {
+            if (remove) {
+                chatStore.removeViewerReaction(messageId)
+            } else {
+                chatStore.setReaction(messageId, chatStore.viewerFbid(), emoji, isFromViewer = true)
+            }
+            enqueueNonSendAction(
+                threadId = threadId,
+                kind = OutboxKind.REACTION,
+                messageId = messageId,
+                timestampMs = timestampMs,
+                payload = JSONObject()
+                    .put("message_id", messageId)
+                    .put("emoji", emoji)
+                    .put("remove", remove),
+                createdAt = timestampMs,
+            )
+        }
+        if (queued) wake.trySend(Unit)
+    }
+
+    /**
+     * Applies a message edit to Room immediately and queues the edit for retry.
+     */
+    suspend fun enqueueEdit(
+        threadId: String,
+        messageId: String,
+        text: String,
+        editedAtMs: Long = clock(),
+    ) {
+        if (threadId.isBlank() || messageId.isBlank() || text.isBlank()) return
+        val queued = db.withTransaction {
+            chatStore.editMessageText(messageId, text, editedAtMs)
+            enqueueNonSendAction(
+                threadId = threadId,
+                kind = OutboxKind.EDIT,
+                messageId = messageId,
+                timestampMs = editedAtMs,
+                payload = JSONObject()
+                    .put("message_id", messageId)
+                    .put("text", text)
+                    .put("edited_at", editedAtMs),
+                createdAt = editedAtMs,
+            )
+        }
+        if (queued) wake.trySend(Unit)
+    }
+
+    /**
+     * Tombstones the message in Room immediately and queues the unsend, dropping
+     * any pending edits, reactions, or pins targeting the same message.
+     */
+    suspend fun enqueueUnsend(
+        threadId: String,
+        messageId: String,
+        timestampMs: Long = clock(),
+    ) {
+        if (threadId.isBlank() || messageId.isBlank()) return
+        val queued = db.withTransaction {
+            chatStore.tombstoneMessage(messageId)
+            enqueueNonSendAction(
+                threadId = threadId,
+                kind = OutboxKind.UNSEND,
+                messageId = messageId,
+                timestampMs = timestampMs,
+                payload = JSONObject().put("message_id", messageId),
+                createdAt = timestampMs,
+            )
+        }
+        if (queued) wake.trySend(Unit)
+    }
+
+    /**
+     * Applies a message pin or unpin to Room immediately and queues the mutation;
+     * the server's authoritative pinned list reconciles the order on completion.
+     */
+    suspend fun enqueuePin(
+        threadId: String,
+        messageId: String,
+        pinned: Boolean,
+        replaceOldest: Boolean = true,
+        timestampMs: Long = clock(),
+    ) {
+        if (threadId.isBlank() || messageId.isBlank()) return
+        val queued = db.withTransaction {
+            chatStore.setPinnedMessage(threadId, messageId, pinned = pinned)
+            enqueueNonSendAction(
+                threadId = threadId,
+                kind = OutboxKind.PIN,
+                messageId = messageId,
+                timestampMs = timestampMs,
+                payload = JSONObject()
+                    .put("message_id", messageId)
+                    .put("pinned", pinned)
+                    .put("replace_oldest", replaceOldest),
+                createdAt = timestampMs,
+            )
+        }
+        if (queued) wake.trySend(Unit)
+    }
+
+    /**
+     * Queues a read receipt for [threadId], superseding older queued receipts for
+     * the same thread without regressing a newer pending watermark.
+     */
+    suspend fun enqueueMarkRead(
+        threadId: String,
+        messageId: String,
+        longThreadId: String = "",
+        timestampMs: Long = 0L,
+        createdAt: Long = clock(),
+    ) {
+        if (threadId.isBlank() || messageId.isBlank()) return
+        val queued = db.withTransaction {
+            enqueueNonSendAction(
+                threadId = threadId,
+                kind = OutboxKind.READ,
+                messageId = messageId,
+                timestampMs = timestampMs,
+                payload = JSONObject()
+                    .put("message_id", messageId)
+                    .put("long_thread_id", longThreadId)
+                    .put("timestamp_ms", timestampMs),
+                createdAt = createdAt,
+            )
+        }
+        if (queued) wake.trySend(Unit)
+    }
+
+    private suspend fun enqueueNonSendAction(
+        threadId: String,
+        kind: String,
+        messageId: String,
+        timestampMs: Long,
+        payload: JSONObject,
+        createdAt: Long,
+    ): Boolean {
+        val existing = outboxDao.queuedForThread(threadId)
+        val plan = planOutboxActionCoalescing(
+            existing = existing,
+            kind = kind,
+            messageId = messageId,
+            timestampMs = timestampMs,
+        )
+        if (plan.deleteIds.isNotEmpty()) {
+            outboxDao.deleteByIds(plan.deleteIds)
+        }
+        if (!plan.enqueueNew) return false
+        outboxDao.insert(
+            OutboxEntity(
+                threadId = threadId,
+                kind = kind,
+                payloadJson = payload.toString(),
+                localMessageId = null,
+                otid = OfflineThreadingIds.next(),
+                state = OutboxState.PENDING,
+                createdAt = createdAt,
+                updatedAt = createdAt,
+            ),
+        )
+        return true
+    }
+
+    /** Re-queues failed non-send actions (reactions, edits, unsends, pins, reads). */
+    suspend fun retryFailedActions() {
+        if (outboxDao.requeueFailedNonSendActions(clock()) > 0) {
+            wake.trySend(Unit)
+        }
+    }
+
+    /** Drops queued read receipts when the user disables publishing read receipts. */
+    suspend fun cancelPendingReadReceipts() {
+        outboxDao.deleteQueuedByKind(OutboxKind.READ)
+    }
+
     /** Re-queues a failed outgoing message. */
     suspend fun retry(localMessageId: String) {
         val entry = outboxDao.byLocalMessage(localMessageId) ?: return
@@ -743,16 +1190,20 @@ class Outbox(
             val released = complete(entry, response)
             outboxDao.delete(entry.id)
             // Activity tracking must not affect the durable send result.
-            runCatching { onMessageSent(activityEpoch, response.optString("message_id").ifBlank { response.optString("id") }.ifBlank { "outgoing:${entry.otid}" }) }
+            if (entry.kind == OutboxKind.TEXT || entry.kind == OutboxKind.MEDIA) {
+                runCatching { onMessageSent(activityEpoch, response.optString("message_id").ifBlank { response.optString("id") }.ifBlank { "outgoing:${entry.otid}" }) }
+            }
             if (released != null) withContext(Dispatchers.IO) { File(released).delete() }
         }.onFailure { error ->
             val attempts = entry.attempts + 1
             val message = (error.message ?: error.javaClass.simpleName).take(500)
             val localId = entry.localMessageId
             if (attempts >= MAX_ATTEMPTS || error is MediaPickException) {
+                AppLog.w("Outbox", "send ${entry.kind} failed permanently after $attempts attempts: ${error.javaClass.simpleName}")
                 outboxDao.updateState(entry.id, OutboxState.FAILED, attempts, message, clock())
                 if (localId != null) messageDao.setStatus(localId, MessageStatus.FAILED)
             } else {
+                AppLog.w("Outbox", "send ${entry.kind} failed (attempt $attempts/$MAX_ATTEMPTS): ${error.javaClass.simpleName}")
                 outboxDao.updateState(entry.id, OutboxState.PENDING, attempts, message, clock())
                 if (localId != null) messageDao.setStatus(localId, MessageStatus.PENDING)
                 delay(retryBackoffMs * attempts)
@@ -762,16 +1213,20 @@ class Outbox(
 
     private suspend fun send(entry: OutboxEntity): JSONObject {
         val payload = JSONObject(entry.payloadJson)
+        val forwardedFromThreadId = payload.optString("forwarded_from_thread_id")
+        val forwardedFromOwn = payload.optBoolean("forwarded_from_own")
         return when (entry.kind) {
-            "text" -> sender.sendText(
+            OutboxKind.TEXT -> sender.sendText(
                 threadId = entry.threadId,
                 text = payload.optString("text"),
                 replyTo = payload.optString("reply_to"),
                 otid = entry.otid,
                 mentionsJson = payload.optString("mentions"),
+                forwardedFromThreadId = forwardedFromThreadId,
+                forwardedFromOwn = forwardedFromOwn,
             )
 
-            "media" -> {
+            OutboxKind.MEDIA -> {
                 val path = payload.optString("file_path")
                 val exists = withContext(Dispatchers.IO) { File(path).isFile }
                 if (!exists) error("attachment file is missing")
@@ -784,40 +1239,139 @@ class Outbox(
                     otid = entry.otid,
                     voice = payload.optBoolean("voice"),
                     waveformJson = payload.optString("waveform"),
+                    forwardedFromThreadId = forwardedFromThreadId,
+                    forwardedFromOwn = forwardedFromOwn,
                 )
             }
+
+            OutboxKind.REACTION -> sender.react(
+                threadId = entry.threadId,
+                messageId = payload.optString("message_id"),
+                emoji = payload.optString("emoji"),
+                remove = payload.optBoolean("remove"),
+            )
+
+            OutboxKind.EDIT -> sender.edit(
+                threadId = entry.threadId,
+                messageId = payload.optString("message_id"),
+                text = payload.optString("text"),
+            )
+
+            OutboxKind.UNSEND -> sender.unsend(
+                threadId = entry.threadId,
+                messageId = payload.optString("message_id"),
+            )
+
+            OutboxKind.PIN -> {
+                val messageId = payload.optString("message_id")
+                if (payload.optBoolean("pinned", true)) {
+                    sender.pinMessage(
+                        threadId = entry.threadId,
+                        messageId = messageId,
+                        replaceOldest = payload.optBoolean("replace_oldest", true),
+                    )
+                } else {
+                    sender.unpinMessage(
+                        threadId = entry.threadId,
+                        messageId = messageId,
+                    )
+                }
+            }
+
+            OutboxKind.READ -> sender.markRead(
+                threadId = entry.threadId,
+                messageId = payload.optString("message_id"),
+                longThreadId = payload.optString("long_thread_id"),
+                timestampMs = payload.optLong("timestamp_ms"),
+            )
 
             else -> error("unsupported outbox kind ${entry.kind}")
         }
     }
 
     private suspend fun complete(entry: OutboxEntity, result: JSONObject): String? {
-        val localId = entry.localMessageId ?: return null
         val payload = JSONObject(entry.payloadJson)
-        if (entry.kind == "text") {
-            chatStore.completeOutgoingText(
-                localMessageId = localId,
-                threadId = entry.threadId,
-                result = result,
-                fallbackText = payload.optString("text"),
-            )
-        } else {
-            val path = payload.optString("file_path")
-            val localPath = copyToMediaCache(entry.otid, path)
-            chatStore.completeOutgoingMedia(
-                localMessageId = localId,
-                threadId = entry.threadId,
-                result = result,
-                kind = payload.optString("kind"),
-                localPath = localPath,
-                width = payload.optInt("width"),
-                height = payload.optInt("height"),
-                durationMs = payload.optLong("duration_ms"),
-                waveform = payload.optString("waveform"),
-            )
-            return path.takeIf { localPath != path }
+        when (entry.kind) {
+            OutboxKind.TEXT -> {
+                val localId = entry.localMessageId ?: return null
+                chatStore.completeOutgoingText(
+                    localMessageId = localId,
+                    threadId = entry.threadId,
+                    result = result,
+                    fallbackText = payload.optString("text"),
+                )
+            }
+
+            OutboxKind.MEDIA -> {
+                val localId = entry.localMessageId ?: return null
+                val path = payload.optString("file_path")
+                val localPath = copyToMediaCache(entry.otid, path)
+                chatStore.completeOutgoingMedia(
+                    localMessageId = localId,
+                    threadId = entry.threadId,
+                    result = result,
+                    kind = payload.optString("kind"),
+                    localPath = localPath,
+                    width = payload.optInt("width"),
+                    height = payload.optInt("height"),
+                    durationMs = payload.optLong("duration_ms"),
+                    waveform = payload.optString("waveform"),
+                )
+                return path.takeIf { localPath != path }
+            }
+
+            OutboxKind.REACTION -> {
+                val messageId = payload.optString("message_id")
+                if (hasNewerQueuedMutation(entry.threadId, messageId, OutboxKind.REACTION)) return null
+                if (payload.optBoolean("remove")) {
+                    chatStore.removeViewerReaction(messageId)
+                } else {
+                    chatStore.setReaction(
+                        messageId = messageId,
+                        senderFbid = chatStore.viewerFbid(),
+                        emoji = payload.optString("emoji"),
+                        isFromViewer = true,
+                    )
+                }
+            }
+
+            OutboxKind.EDIT -> {
+                val messageId = payload.optString("message_id")
+                if (hasNewerQueuedMutation(entry.threadId, messageId, OutboxKind.EDIT)) return null
+                val text = payload.optString("text")
+                val serverText = result.optString("text").ifBlank { text }
+                val serverEditedAt = result.optLong("timestamp_ms").takeIf { it > 0 }
+                    ?: payload.optLong("edited_at").takeIf { it > 0 }
+                    ?: clock()
+                chatStore.editMessageText(messageId, serverText, serverEditedAt)
+            }
+
+            OutboxKind.UNSEND -> {
+                chatStore.tombstoneMessage(payload.optString("message_id"))
+            }
+
+            OutboxKind.PIN -> {
+                val messageId = payload.optString("message_id")
+                if (hasNewerQueuedMutation(entry.threadId, messageId, OutboxKind.PIN)) return null
+                val pinned = payload.optBoolean("pinned", true)
+                val ids = parsePinnedMessageIds(result)
+                chatStore.setPinnedMessage(entry.threadId, messageId, pinned = pinned, pinnedIds = ids)
+            }
+
+            OutboxKind.READ -> {
+                chatStore.markThreadReadIncludingActivity(entry.threadId, payload.optLong("timestamp_ms"))
+            }
         }
         return null
+    }
+
+    private suspend fun hasNewerQueuedMutation(
+        threadId: String,
+        messageId: String,
+        kind: String,
+    ): Boolean = outboxDao.queuedForThread(threadId).any { queued ->
+        if (queued.kind != kind && queued.kind != OutboxKind.UNSEND) return@any false
+        payloadMessageId(queued.payloadJson) == messageId
     }
 
     /** Keep the durable queued file until the completed message and queue removal are recorded. */
@@ -925,3 +1479,82 @@ internal fun voiceOutboxPayload(
     .put("voice", true)
     .put("waveform", waveform)
     .apply { if (reply != null && reply.id.isNotBlank()) put("reply_to", reply.id) }
+
+internal data class OutboxCoalescePlan(
+    val deleteIds: List<Long>,
+    val enqueueNew: Boolean,
+)
+
+/**
+ * Decides which queued rows in a thread are superseded by a new non-send action.
+ * In-flight (`sending`) rows are never deleted so the drain loop finishes them cleanly.
+ */
+internal fun planOutboxActionCoalescing(
+    existing: List<OutboxEntity>,
+    kind: String,
+    messageId: String,
+    timestampMs: Long,
+): OutboxCoalescePlan {
+    val queued = existing.filter {
+        it.state == OutboxState.PENDING || it.state == OutboxState.FAILED
+    }
+    return when (kind) {
+        OutboxKind.REACTION, OutboxKind.EDIT, OutboxKind.PIN -> {
+            val superseded = queued
+                .filter { it.kind == kind && payloadMessageId(it.payloadJson) == messageId }
+                .map { it.id }
+            OutboxCoalescePlan(deleteIds = superseded, enqueueNew = true)
+        }
+
+        OutboxKind.UNSEND -> {
+            val superseded = queued
+                .filter {
+                    (it.kind == OutboxKind.REACTION ||
+                        it.kind == OutboxKind.EDIT ||
+                        it.kind == OutboxKind.PIN ||
+                        it.kind == OutboxKind.UNSEND) &&
+                        payloadMessageId(it.payloadJson) == messageId
+                }
+                .map { it.id }
+            OutboxCoalescePlan(deleteIds = superseded, enqueueNew = true)
+        }
+
+        OutboxKind.READ -> {
+            val reads = queued.filter { it.kind == OutboxKind.READ }
+            val hasNewerOrEqualPending = reads.any {
+                it.state == OutboxState.PENDING && payloadTimestampMs(it.payloadJson) >= timestampMs
+            }
+            if (hasNewerOrEqualPending) {
+                return OutboxCoalescePlan(deleteIds = emptyList(), enqueueNew = false)
+            }
+            val hasStrictlyNewerFailed = reads.any {
+                it.state == OutboxState.FAILED && payloadTimestampMs(it.payloadJson) > timestampMs
+            }
+            if (hasStrictlyNewerFailed) {
+                return OutboxCoalescePlan(deleteIds = emptyList(), enqueueNew = false)
+            }
+            val superseded = reads
+                .filter { payloadTimestampMs(it.payloadJson) <= timestampMs }
+                .map { it.id }
+            OutboxCoalescePlan(deleteIds = superseded, enqueueNew = true)
+        }
+
+        else -> OutboxCoalescePlan(deleteIds = emptyList(), enqueueNew = true)
+    }
+}
+
+private fun payloadMessageId(payloadJson: String): String =
+    runCatching { JSONObject(payloadJson).optString("message_id") }.getOrDefault("")
+
+private fun payloadTimestampMs(payloadJson: String): Long =
+    runCatching { JSONObject(payloadJson).optLong("timestamp_ms") }.getOrDefault(0L)
+
+private fun parsePinnedMessageIds(json: JSONObject): List<String> {
+    val array = json.optJSONArray("pinned_message_ids") ?: return emptyList()
+    return buildList(array.length()) {
+        for (index in 0 until array.length()) {
+            val id = array.optString(index).trim()
+            if (id.isNotEmpty()) add(id)
+        }
+    }
+}

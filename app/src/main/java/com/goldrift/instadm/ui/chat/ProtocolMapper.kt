@@ -29,7 +29,14 @@ fun ThreadWithParticipants.toConversation(
     unreadCount: Int = 0,
 ): Conversation {
     val thread = this.thread
-    val name = thread.title.ifBlank { participantTitle(participants) }
+    val directNickname = if (thread.isGroup) {
+        ""
+    } else {
+        participants.firstOrNull { !it.isViewer }?.nickname.orEmpty()
+    }
+    val name = directNickname.ifBlank {
+        thread.title.ifBlank { participantTitle(participants) }
+    }
     val adminIds = parseAdminUserIds(thread.adminUserIds).toSet()
     return Conversation(
         id = thread.id,
@@ -53,13 +60,15 @@ fun ThreadWithParticipants.toConversation(
         ),
         isGroup = thread.isGroup,
         participants = participants.filterNot { it.isViewer }.map { participant ->
+            val accountName = participant.name.ifBlank { participant.username }
             ConversationParticipant(
                 fbid = participant.fbid,
-                name = participant.name.ifBlank { participant.username },
-                initials = initialsOf(participant.name.ifBlank { participant.username }),
+                name = accountName,
+                initials = initialsOf(participant.nickname.ifBlank { accountName }),
                 avatarUrl = participant.avatarUrl,
                 igId = participant.igUserId,
                 username = participant.username,
+                nickname = participant.nickname,
                 isAdmin = participant.igUserId.isNotBlank() && participant.igUserId in adminIds,
             )
         },
@@ -76,6 +85,8 @@ fun ThreadWithParticipants.toConversation(
         olderError = previous?.olderError ?: false,
         unreadCount = unreadCount,
         markedUnread = thread.markedUnread,
+        isMuted = thread.isMuted,
+        isPinned = thread.isPinned,
         pinnedMessages = previous?.pinnedMessages.orEmpty(),
     )
 }
@@ -84,6 +95,7 @@ fun PinnedMessageEntity.toPinnedMessage(): PinnedMessage = PinnedMessage(
     messageId = messageId,
     text = text,
     sender = if (isFromViewer) MessageSender.Me else MessageSender.Them,
+    senderFbid = senderFbid,
     senderName = senderName,
     timestamp = if (timestampMs > 0) formatMessageTime(timestampMs) else "",
     timestampMs = timestampMs,
@@ -106,18 +118,23 @@ fun MessageWithMedia.toChatMessage(): ChatMessage = ChatMessage(
     senderFbid = message.senderFbid,
     senderName = message.senderName,
     media = attachments.sortedBy { it.partIndex }.map { it.toMessageMedia() },
-    reactions = reactions.map {
-        MessageReaction(
-            emoji = it.emoji,
-            senderFbid = it.senderFbid,
-            isFromViewer = it.isFromViewer,
-        )
-    },
+    reactions = deduplicateReactions(
+        reactions
+            .sortedBy { it.timestampMs }
+            .map {
+                MessageReaction(
+                    emoji = it.emoji,
+                    senderFbid = it.senderFbid,
+                    isFromViewer = it.isFromViewer,
+                )
+            },
+    ),
     reply = message.replySnapshot(),
     offlineThreadingId = message.otid,
     mentions = parseMentionsJson(message.mentionsJson),
     editedAt = message.editedAt,
     editHistory = parseEditHistoryJson(message.editHistoryJson),
+    isForwarded = message.isForwarded,
 )
 
 private fun MessageEntity.replySnapshot(): ReplySnapshot? {
@@ -133,10 +150,10 @@ private fun MessageEntity.replySnapshot(): ReplySnapshot? {
 }
 
 /** Snapshots a loaded message so the composer and outbox can quote it. */
-fun ChatMessage.toReplySnapshot(): ReplySnapshot = ReplySnapshot(
+fun ChatMessage.toReplySnapshot(senderNameOverride: String = ""): ReplySnapshot = ReplySnapshot(
     id = id,
     text = text,
-    senderName = senderName,
+    senderName = senderNameOverride.ifBlank { senderName },
     isFromViewer = sender == MessageSender.Me,
     kind = kind,
     mediaCount = media.size,
@@ -153,6 +170,8 @@ internal fun AttachmentEntity.toMessageMedia(): MessageMedia = restrictedNotice(
         partIndex = safe.partIndex,
         localPath = safe.localPath,
         waveform = parseWaveform(safe.waveform),
+        attachmentFbid = safe.remoteFbid,
+        transcript = safe.transcript.orEmpty(),
         viewOnce = safe.viewOnce,
         viewMode = safe.viewMode,
         targetId = safe.targetId,
@@ -169,14 +188,14 @@ internal const val UNKNOWN_CONVERSATION_TITLE = "(unknown)"
 private fun participantName(participants: List<ParticipantEntity>, fbid: Long): String {
     if (fbid == 0L) return ""
     return participants.firstOrNull { it.fbid == fbid && !it.isViewer }
-        ?.let { it.name.ifBlank { it.username } }
+        ?.let { it.nickname.ifBlank { it.name.ifBlank { it.username } } }
         .orEmpty()
 }
 
 private fun participantTitle(participants: List<ParticipantEntity>): String {
     val names = participants
         .filterNot { it.isViewer }
-        .map { it.name.ifBlank { it.username } }
+        .map { it.nickname.ifBlank { it.name.ifBlank { it.username } } }
         .filter { it.isNotBlank() }
     return if (names.isEmpty()) UNKNOWN_CONVERSATION_TITLE else names.joinToString(", ")
 }

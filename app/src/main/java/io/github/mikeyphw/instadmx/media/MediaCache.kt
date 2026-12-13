@@ -9,8 +9,11 @@ private val cacheExtension = Regex("[a-z0-9]{1,8}")
 
 // Length framing preserves the identity of IDs containing separators or characters
 // that were collapsed by the previous sanitized/truncated filename scheme.
-internal fun mediaCacheKey(threadId: String, messageId: String, partIndex: Int, targetId: String = ""): String {
-    val fields = if (targetId.isNotBlank()) listOf("shared", targetId)
+internal fun mediaCacheKey(threadId: String, messageId: String, partIndex: Int, targetId: String = "", targetUrl: String = ""): String {
+    val childId = runCatching { java.net.URI(targetUrl.trim()).rawQuery }.getOrNull()
+        ?.split('&')?.firstOrNull { it.substringBefore('=') == "carousel_share_child_media_id" }
+        ?.substringAfter('=', "")?.let { runCatching { java.net.URLDecoder.decode(it, "UTF-8") }.getOrDefault("") }.orEmpty()
+    val fields = if (targetId.isNotBlank()) listOf("shared", targetId) + listOf(childId).filter { it.isNotBlank() }
         else listOf("attachment", threadId, messageId, partIndex.toString())
     val digest = MessageDigest.getInstance("SHA-256")
     for (field in fields) {

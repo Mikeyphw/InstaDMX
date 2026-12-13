@@ -258,7 +258,7 @@ internal fun GroupMembersSheet(
     val target = memberToRemove
     if (target != null) {
         RemoveMemberDialog(
-            memberName = target.name,
+            memberName = target.displayName,
             groupName = conversation.contact.name,
             busy = busy,
             onConfirm = {
@@ -382,7 +382,7 @@ private fun GroupMembersContent(
     val sortedParticipants = remember(conversation.participants) {
         conversation.participants.sortedWith(
             compareByDescending<ConversationParticipant> { it.isAdmin }
-                .thenBy { it.name.lowercase() },
+                .thenBy { it.displayName.lowercase() },
         )
     }
     val totalRows = sortedParticipants.size + 1
@@ -608,7 +608,7 @@ private fun GroupMembersContent(
                             initials = participant.initials,
                             size = 40.dp,
                             imageUrl = participant.avatarUrl,
-                            colorSeed = participant.igId.ifBlank { participant.name },
+                            colorSeed = participant.igId.ifBlank { participant.displayName },
                         )
                     },
                     content = {
@@ -617,7 +617,7 @@ private fun GroupMembersContent(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             Text(
-                                text = participant.name,
+                                text = participant.displayName,
                                 style = MaterialTheme.typography.bodyLarge,
                                 color = MaterialTheme.colorScheme.onSurface,
                                 maxLines = 1,
@@ -629,18 +629,16 @@ private fun GroupMembersContent(
                             }
                         }
                     },
-                    supportingContent = if (participant.username.isNotBlank()) {
+                    supportingContent = participant.supportingLabel.takeIf { it.isNotBlank() }?.let { supporting ->
                         {
                             Text(
-                                text = "@${participant.username}",
+                                text = supporting,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
-                    } else {
-                        null
                     },
                     trailingContent = if (removable || canChangeRole) {
                         {
@@ -659,7 +657,7 @@ private fun GroupMembersContent(
                                                 imageVector = Icons.Rounded.MoreVert,
                                                 contentDescription = stringResource(
                                                     R.string.group_admin_change_cd,
-                                                    participant.name,
+                                                    participant.displayName,
                                                 ),
                                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                             )
@@ -701,7 +699,7 @@ private fun GroupMembersContent(
                                             imageVector = Icons.Rounded.PersonRemove,
                                             contentDescription = stringResource(
                                                 R.string.group_remove_member_cd,
-                                                participant.name,
+                                                participant.displayName,
                                             ),
                                             tint = MaterialTheme.colorScheme.error,
                                         )

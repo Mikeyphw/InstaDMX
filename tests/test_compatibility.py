@@ -862,7 +862,7 @@ class WorkflowTests(unittest.TestCase):
     def test_required_workflow_keeps_old_gates_and_orders_new_ones(self):
         workflow = (ROOT / ".github/workflows/instadmx-ci.yml").read_text()
         self.assertIn("name: InstaDMX required CI", workflow)
-        ordered = ("instadmx_compat.py source --ci", "unittest discover -s tests", "go build ./...", "go vet ./...", "go test ./...", "Set up Android SDK", "build-android-aar.sh", "instadmx_compat.py bridge --receipt", ":app:testDebugUnitTest :app:assembleDebug :app:assembleDev :app:assembleDemo :app:assembleDebugAndroidTest", "instadmx_compat.py build", "actions/upload-artifact@v4")
+        ordered = ("instadmx_compat.py source --ci", "instadmx_m18.py --verify-checkout --verify-equivalence", "scripts/instadmx_regressions.py", "go build ./...", "go vet ./...", "go test ./...", "Set up Android SDK", "build-android-aar.sh", "instadmx_compat.py bridge --receipt", ":app:testDebugUnitTest :app:assembleDebug :app:assembleDev :app:assembleDemo :app:assembleDebugAndroidTest", "instadmx_compat.py build", "actions/upload-artifact@v4")
         indexes = [workflow.index(item) for item in ordered]
         self.assertEqual(indexes, sorted(indexes))
         self.assertIn('--receipt "$RUNNER_TEMP/instadmx-bridge.json"', workflow)

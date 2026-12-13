@@ -53,6 +53,8 @@ data class AppSettings(
     val doubleTapEmoji: String = DEFAULT_DOUBLE_TAP_EMOJI,
     val sendTypingIndicators: Boolean = true,
     val sendReadReceipts: Boolean = true,
+    /** Reports active presence and shows others' online status while the app is open. */
+    val showOnlineStatus: Boolean = true,
     val showNotificationPreviews: Boolean = true,
     val backgroundSyncMode: BackgroundSyncMode = BackgroundSyncMode.Live,
     /** Keeps a voice note playing when its chat closes, with a bar at the bottom. */
@@ -63,6 +65,10 @@ data class AppSettings(
     val mediaCacheLimit: MediaCacheLimit = MediaCacheLimit.Standard,
     val chatAppearance: ChatAppearance = ChatAppearance(),
     val adaptiveSync: AdaptiveSyncSettings = AdaptiveSyncSettings(),
+    /** Shows the notes tray in the inbox when true. */
+    val notesEnabled: Boolean = true,
+    /** The viewer accepted Meta transcription for voice notes (the first-use dialog). */
+    val voiceTranscriptionConsent: Boolean = false,
 ) {
     val usesAdaptiveSync: Boolean
         get() = backgroundSyncMode == BackgroundSyncMode.Periodic && adaptiveSync.enabled

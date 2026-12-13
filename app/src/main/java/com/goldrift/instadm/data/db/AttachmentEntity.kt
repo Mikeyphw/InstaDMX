@@ -36,6 +36,8 @@ data class AttachmentEntity(
     @ColumnInfo(name = "local_path") val localPath: String = "",
     /** JSON array of amplitudes (0..1) for voice notes, when Instagram sends one. */
     val waveform: String? = null,
+    /** On-demand transcription for voice notes, cached locally once fetched. */
+    val transcript: String? = null,
     /**
      * Instagram view-once media. [url] stays empty: the one allowed view
      * belongs to the official app, so the bubble only shows a notice.

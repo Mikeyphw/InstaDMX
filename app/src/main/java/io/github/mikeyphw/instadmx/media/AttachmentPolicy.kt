@@ -37,6 +37,10 @@ internal fun mergeAttachmentWithCache(
         downloadState = downloadState,
         waveform = incoming.waveform ?: existing?.waveform?.takeIf { it.isNotBlank() }
             ?: duplicate?.waveform?.takeIf { it.isNotBlank() },
+        transcript = incoming.transcript?.takeIf { it.isNotBlank() }
+            ?: existing?.transcript?.takeIf { it.isNotBlank() }
+            ?: duplicate?.transcript?.takeIf { it.isNotBlank() },
+        remoteFbid = incoming.remoteFbid.ifBlank { existing?.remoteFbid.orEmpty().ifBlank { duplicate?.remoteFbid.orEmpty() } },
     )
 }
 

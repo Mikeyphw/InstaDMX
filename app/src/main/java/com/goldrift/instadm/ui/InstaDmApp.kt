@@ -86,12 +86,14 @@ import coil.imageLoader
 import com.goldrift.instadm.InstaDmApplication
 import com.goldrift.instadm.R
 import com.goldrift.instadm.data.PendingShare
+import com.goldrift.instadm.data.ReplySnapshot
 import com.goldrift.instadm.ui.chat.CameraCaptureOverlay
 import com.goldrift.instadm.ui.chat.CameraCaptureRequest
 import com.goldrift.instadm.ui.chat.ChatBanner
 import com.goldrift.instadm.ui.chat.ChatScreen
 import com.goldrift.instadm.ui.chat.Contact
 import com.goldrift.instadm.ui.chat.Conversation
+import com.goldrift.instadm.ui.chat.InboxFolder
 import com.goldrift.instadm.ui.chat.InboxState
 import com.goldrift.instadm.ui.chat.InboxStatus
 import com.goldrift.instadm.ui.chat.MediaPickerOverlay
@@ -99,6 +101,7 @@ import com.goldrift.instadm.ui.chat.MediaPickerRequest
 import com.goldrift.instadm.ui.chat.MediaViewerOverlay
 import com.goldrift.instadm.ui.chat.MediaViewerRequest
 import com.goldrift.instadm.ui.chat.MediaViewerRequestSaver
+import com.goldrift.instadm.ui.chat.senderDisplayName
 import com.goldrift.instadm.ui.chat.toReplySnapshot
 import com.goldrift.instadm.ui.chat.withCurrentPage
 import com.goldrift.instadm.ui.chat.VoicePlayer
@@ -109,6 +112,7 @@ import com.goldrift.instadm.ui.components.MiniVoicePlayer
 import com.goldrift.instadm.ui.components.MiniVoicePlayerInset
 import com.goldrift.instadm.ui.components.showVoiceMiniPlayer
 import com.goldrift.instadm.ui.components.thresholdActivated
+import com.goldrift.instadm.ui.inbox.InboxNote
 import com.goldrift.instadm.ui.inbox.InboxScreen
 import com.goldrift.instadm.ui.login.LoginScreen
 import com.goldrift.instadm.ui.profile.AvatarViewerOverlay
@@ -122,6 +126,7 @@ import com.goldrift.instadm.ui.search.CreateGroupScreen
 import com.goldrift.instadm.ui.search.MessageSearchScreen
 import com.goldrift.instadm.ui.search.SearchScreen
 import com.goldrift.instadm.ui.search.toSearchUsers
+import com.goldrift.instadm.ui.settings.DiagnosticsScreen
 import com.goldrift.instadm.ui.settings.SettingsScreen
 import com.goldrift.instadm.ui.share.ShareCompletion
 import com.goldrift.instadm.ui.share.SharePickerScreen
@@ -139,6 +144,7 @@ private object Routes {
     const val MessageSearch = "message-search"
     const val NewGroup = "group/new"
     const val Settings = "settings"
+    const val Diagnostics = "diagnostics"
     const val ThreadIdArg = "threadId"
     const val ChatRoute = "$Chat/{$ThreadIdArg}"
 
@@ -198,6 +204,10 @@ fun InstaDmApp(
     var selectedChatId by rememberSaveable { mutableStateOf<String?>(null) }
     // The note the player bar opened, waiting for its chat to show it.
     var focusMessage by remember { mutableStateOf<Pair<String, String>?>(null) }
+    // Note being replied to, with the thread it opens; cleared on send or dismiss.
+    var noteReplyTarget by remember { mutableStateOf<Pair<String, InboxNote>?>(null) }
+    // Tray note to highlight on return to the inbox, from a DM note quote tap.
+    var noteHighlightId by remember { mutableStateOf<String?>(null) }
     // Reported by the open chat, so the bar can float just above its composer.
     var composerHeight by remember { mutableStateOf(0.dp) }
     var mediaViewerRequest by rememberSaveable(stateSaver = MediaViewerRequestSaver) {
@@ -286,6 +296,18 @@ fun InstaDmApp(
                         popUpTo(Routes.Inbox)
                         launchSingleTop = true
                     }
+                }
+            }
+        }
+        // Tapping a live note quote in a chat returns to the inbox tray and
+        // highlights the note there; expired quotes never reach this.
+        val openHighlightedNote: (ReplySnapshot) -> Unit = { reply ->
+            inboxState.noteIdForQuote(reply)?.let { targetId ->
+                noteHighlightId = targetId
+                if (wide && currentRoute == Routes.Inbox && !sharePickerOpen) {
+                    selectedChatId = null
+                } else {
+                    navController.popBackStack(Routes.Inbox, inclusive = false)
                 }
             }
         }
@@ -391,6 +413,14 @@ fun InstaDmApp(
                         readReceiptsEnabled = settings.sendReadReceipts,
                         voicePlayer = voicePlayer,
                         voiceBackgroundPlayback = settings.voiceBackgroundPlayback,
+                        voiceTranscriptionConsent = settings.voiceTranscriptionConsent,
+                        onVoiceTranscriptionConsent = { settingsState.setVoiceTranscriptionConsent(true) },
+                        notesEnabled = settings.notesEnabled,
+                        notes = inboxState.notes,
+                        noteReplyTarget = noteReplyTarget,
+                        onNoteQuoteClick = openHighlightedNote,
+                        noteHighlightId = noteHighlightId,
+                        onConsumeNoteHighlight = { noteHighlightId = null },
                         focusMessage = focusMessage,
                         onFocusHandled = { focusMessage = null },
                         onComposerHeight = { composerHeight = it },
@@ -405,14 +435,20 @@ fun InstaDmApp(
                         onUpdateSeen = updates::markBadgeSeen,
                         onInstallUpdate = updates::install,
                         onRefresh = {
-                            inboxState.refresh()
-                            application.backgroundSync.onSessionChanged()
+                            inboxState.refreshActiveFolder()
+                            if (inboxState.selectedFolder == InboxFolder.Inbox) {
+                                application.backgroundSync.onSessionChanged()
+                            }
                         },
                         onLogin = { navController.navigate(Routes.Login) },
                         onOpenChat = { threadId ->
                             inboxState.clearError()
                             navController.navigate(Routes.chat(threadId))
                         },
+                        onNoteReplyTarget = { threadId, note ->
+                            noteReplyTarget = threadId to note
+                        },
+                        onClearNoteReplyTarget = { noteReplyTarget = null },
                         onSearch = { navController.navigate(Routes.MessageSearch) },
                         onNewChat = { navController.navigate(Routes.Search) },
                         onSettings = { navController.navigate(Routes.Settings) },
@@ -443,6 +479,11 @@ fun InstaDmApp(
                         settingsState.setSendReadReceipts(enabled)
                         if (!enabled) inboxState.cancelPendingReadReceipts()
                     },
+                    onShowOnlineStatusChange = { enabled ->
+                        settingsState.setShowOnlineStatus(enabled)
+                        if (!enabled) inboxState.clearPresence()
+                        application.backgroundSync.onOnlineStatusChanged()
+                    },
                     onShowNotificationPreviewsChange = { enabled ->
                         settingsState.setShowNotificationPreviews(enabled)
                         if (!enabled) application.messageNotifier.dropMessageNotifications()
@@ -459,6 +500,14 @@ fun InstaDmApp(
                         settingsState.setVoiceBackgroundPlayback(enabled)
                         if (!enabled) voicePlayer.stop()
                     },
+                    onNotesEnabledChange = { enabled ->
+                        settingsState.setNotesEnabled(enabled)
+                        if (enabled) {
+                            inboxState.loadNotes()
+                        } else {
+                            inboxState.clearNotes()
+                        }
+                    },
                     onAutoCheckUpdatesChange = settingsState::setAutoCheckUpdates,
                     updateState = updateState,
                     installedVersion = updates.installedVersionName,
@@ -470,6 +519,16 @@ fun InstaDmApp(
                         runCatching { context.imageLoader.memoryCache?.clear() }
                         runCatching { context.imageLoader.diskCache?.clear() }
                     },
+                    onOpenDiagnostics = { navController.navigate(Routes.Diagnostics) },
+                    onBack = { navController.popBackStack() },
+                )
+            }
+
+            composable(Routes.Diagnostics) {
+                DiagnosticsScreen(
+                    loadSnapshot = { application.diagnostics.collect() },
+                    exportReport = { snapshot -> application.diagnostics.exportReportUri(snapshot) },
+                    onClearLogs = { application.diagnostics.clearLogs() },
                     onBack = { navController.popBackStack() },
                 )
             }
@@ -553,6 +612,11 @@ fun InstaDmApp(
                         readReceiptsEnabled = settings.sendReadReceipts,
                         voicePlayer = voicePlayer,
                         voiceBackgroundPlayback = settings.voiceBackgroundPlayback,
+                        voiceTranscriptionConsent = settings.voiceTranscriptionConsent,
+                        onVoiceTranscriptionConsent = { settingsState.setVoiceTranscriptionConsent(true) },
+                        noteReply = noteReplyTarget?.takeIf { it.first == conversation.id }?.second,
+                        onClearNoteReply = { noteReplyTarget = null },
+                        onNoteQuoteClick = openHighlightedNote,
                         focusMessageId = focusMessage
                             ?.takeIf { it.first == conversation.id }?.second,
                         onFocusHandled = { focusMessage = null },
@@ -732,6 +796,10 @@ private fun MainPane(
     readReceiptsEnabled: Boolean,
     voicePlayer: VoicePlayer,
     voiceBackgroundPlayback: Boolean,
+    voiceTranscriptionConsent: Boolean,
+    onVoiceTranscriptionConsent: () -> Unit,
+    notesEnabled: Boolean,
+    notes: List<InboxNote>,
     focusMessage: Pair<String, String>? = null,
     onFocusHandled: () -> Unit = {},
     onComposerHeight: (Dp) -> Unit = {},
@@ -748,6 +816,12 @@ private fun MainPane(
     onRefresh: () -> Unit,
     onLogin: () -> Unit,
     onOpenChat: (String) -> Unit,
+    onNoteReplyTarget: (String, InboxNote) -> Unit,
+    onClearNoteReplyTarget: () -> Unit,
+    onNoteQuoteClick: (ReplySnapshot) -> Unit,
+    noteHighlightId: String? = null,
+    onConsumeNoteHighlight: () -> Unit = {},
+    noteReplyTarget: Pair<String, InboxNote>? = null,
     onSearch: () -> Unit,
     onNewChat: () -> Unit,
     onSettings: () -> Unit,
@@ -756,10 +830,48 @@ private fun MainPane(
     onOpenMediaPicker: (MediaPickerRequest) -> Unit,
     onLogout: () -> Unit,
 ) {
+    // Replying opens the existing DM, or a draft chat when there is none
+    // yet, mirroring how search starts a conversation.
+    val resolveNoteConversation: (InboxNote) -> Conversation? = { note ->
+        inboxState.conversationForNoteAuthor(note)
+            ?: if (note.authorFbid > 0) {
+                val draftId = inboxState.startDraft(
+                    recipientFbid = note.authorFbid.toString(),
+                    name = note.authorDisplayName,
+                    username = note.authorUsername,
+                    avatarUrl = note.authorAvatarUrl,
+                )
+                inboxState.conversation(draftId)
+            } else {
+                null
+            }
+    }
+    val openNoteConversation: (Conversation) -> Unit = { target ->
+        if (wide) {
+            onSelectChat(target.id)
+        } else {
+            onOpenChat(target.id)
+        }
+    }
+    val openNoteAuthor: (InboxNote) -> Unit = { note ->
+        resolveNoteConversation(note)?.let { target ->
+            onNoteReplyTarget(target.id, note)
+            openNoteConversation(target)
+        }
+    }
+    // After a quick reply from the detail sheet the message is already sent,
+    // so the thread opens plain, without a fresh reply chip.
+    val openNoteAuthorThread: (InboxNote) -> Unit = { note ->
+        onClearNoteReplyTarget()
+        resolveNoteConversation(note)?.let { openNoteConversation(it) }
+    }
     if (!wide) {
+        BackHandler(enabled = inboxState.selectedFolder != InboxFolder.Inbox) {
+            inboxState.selectFolder(InboxFolder.Inbox)
+        }
         InboxScreen(
-            conversations = inboxState.conversations,
-            status = inboxState.status,
+            conversations = inboxState.visibleConversations,
+            status = inboxState.activeFolderStatus,
             errorMessage = inboxState.errorMessage,
             pendingUpdate = pendingUpdate,
             showUpdateBadge = showUpdateBadge,
@@ -771,32 +883,60 @@ private fun MainPane(
             onConversationClick = onOpenChat,
             viewerName = inboxState.viewerName,
             viewerAvatarUrl = inboxState.viewerAvatarUrl,
-            hasMoreConversations = inboxState.hasMoreConversations,
-            isLoadingMore = inboxState.isLoadingMoreConversations,
-            moreError = inboxState.moreConversationsError,
-            onLoadMore = inboxState::loadMoreConversations,
-            onRetryMore = inboxState::retryMoreConversations,
+            hasMoreConversations = inboxState.activeHasMoreConversations,
+            isLoadingMore = inboxState.activeIsLoadingMore,
+            moreError = inboxState.activeMoreError,
+            onLoadMore = inboxState::loadMoreActiveFolder,
+            onRetryMore = inboxState::retryMoreActiveFolder,
             onSearch = onSearch,
             onNewChat = onNewChat,
             onSettings = onSettings,
             onLogout = onLogout,
             isTyping = inboxState::isTyping,
             typingParticipants = inboxState::typingParticipants,
+            presenceFor = inboxState::presenceFor,
             onDismissError = inboxState::clearError,
             onViewAvatar = onViewAvatar,
+            onSetMuted = inboxState::setMuted,
+            onSetPinned = inboxState::setPinned,
+            onDeleteThread = inboxState::deleteThread,
+            onAcceptRequest = inboxState::acceptMessageRequest,
+            selectedFolder = inboxState.selectedFolder,
+            pendingRequestCount = inboxState.pendingRequestCount,
+            spamRequestCount = inboxState.spamRequestCount,
+            onSelectFolder = inboxState::selectFolder,
+            notes = notes,
+            notesEnabled = notesEnabled,
+            onNoteClick = openNoteAuthor,
+            onOpenNoteThread = openNoteAuthorThread,
+            highlightedNoteId = noteHighlightId,
+            onConsumeHighlightedNote = onConsumeNoteHighlight,
+            onReplyNote = { note, text, onDone, onError ->
+                inboxState.replyToNote(
+                    note,
+                    text,
+                    onThreadReady = { onDone() },
+                    onError = onError,
+                )
+            },
+            onCreateNote = inboxState::createNote,
+            onDeleteNote = inboxState::deleteNote,
             listBottomInset = listBottomInset,
         )
         return
     }
 
-    // Back closes the detail pane before it leaves the inbox.
+    // Back closes the detail pane before switching back from Requests/Spam to Inbox.
+    BackHandler(enabled = inboxState.selectedFolder != InboxFolder.Inbox) {
+        inboxState.selectFolder(InboxFolder.Inbox)
+    }
     BackHandler(enabled = selectedChatId != null) { onSelectChat(null) }
     val selected = selectedChatId?.let { inboxState.conversation(it) }
 
     Row(Modifier.fillMaxSize()) {
             InboxScreen(
-                conversations = inboxState.conversations,
-                status = inboxState.status,
+                conversations = inboxState.visibleConversations,
+                status = inboxState.activeFolderStatus,
                 errorMessage = inboxState.errorMessage,
                 onRefresh = onRefresh,
                 onLogin = onLogin,
@@ -813,19 +953,50 @@ private fun MainPane(
                 modifier = Modifier.width(InboxPaneWidth),
                 viewerName = inboxState.viewerName,
                 viewerAvatarUrl = inboxState.viewerAvatarUrl,
-                hasMoreConversations = inboxState.hasMoreConversations,
-                isLoadingMore = inboxState.isLoadingMoreConversations,
-                moreError = inboxState.moreConversationsError,
-                onLoadMore = inboxState::loadMoreConversations,
-                onRetryMore = inboxState::retryMoreConversations,
+                hasMoreConversations = inboxState.activeHasMoreConversations,
+                isLoadingMore = inboxState.activeIsLoadingMore,
+                moreError = inboxState.activeMoreError,
+                onLoadMore = inboxState::loadMoreActiveFolder,
+                onRetryMore = inboxState::retryMoreActiveFolder,
                 onSearch = onSearch,
                 onNewChat = onNewChat,
                 onSettings = onSettings,
                 onLogout = onLogout,
                 isTyping = inboxState::isTyping,
                 typingParticipants = inboxState::typingParticipants,
+                presenceFor = inboxState::presenceFor,
                 onDismissError = inboxState::clearError,
                 onViewAvatar = onViewAvatar,
+                onSetMuted = inboxState::setMuted,
+                onSetPinned = inboxState::setPinned,
+                onDeleteThread = { threadId, markAsSpam ->
+                    inboxState.deleteThread(threadId, markAsSpam).also { error ->
+                        if (error == null && selectedChatId == threadId) {
+                            onSelectChat(null)
+                        }
+                    }
+                },
+                onAcceptRequest = inboxState::acceptMessageRequest,
+                selectedFolder = inboxState.selectedFolder,
+                pendingRequestCount = inboxState.pendingRequestCount,
+                spamRequestCount = inboxState.spamRequestCount,
+                onSelectFolder = inboxState::selectFolder,
+                notes = notes,
+                notesEnabled = notesEnabled,
+                onNoteClick = openNoteAuthor,
+            onOpenNoteThread = openNoteAuthorThread,
+            highlightedNoteId = noteHighlightId,
+            onConsumeHighlightedNote = onConsumeNoteHighlight,
+            onReplyNote = { note, text, onDone, onError ->
+                inboxState.replyToNote(
+                    note,
+                    text,
+                    onThreadReady = { onDone() },
+                    onError = onError,
+                )
+            },
+                onCreateNote = inboxState::createNote,
+                onDeleteNote = inboxState::deleteNote,
                 listBottomInset = listBottomInset,
             )
             VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -860,6 +1031,12 @@ private fun MainPane(
                     readReceiptsEnabled = readReceiptsEnabled,
                     voicePlayer = voicePlayer,
                     voiceBackgroundPlayback = voiceBackgroundPlayback,
+                    voiceTranscriptionConsent = voiceTranscriptionConsent,
+                    onVoiceTranscriptionConsent = onVoiceTranscriptionConsent,
+                    noteReply = noteReplyTarget?.takeIf { it.first == selected.id }?.second,
+                    onClearNoteReply = onClearNoteReplyTarget,
+                    onNoteQuoteClick = onNoteQuoteClick,
+                    onStarted = { startedThreadId -> onSelectChat(startedThreadId) },
                     focusMessageId = focusMessage?.takeIf { it.first == selected.id }?.second,
                     onFocusHandled = onFocusHandled,
                     onComposerHeight = onComposerHeight,
@@ -1021,6 +1198,8 @@ private fun ChatDestination(
     readReceiptsEnabled: Boolean,
     voicePlayer: VoicePlayer,
     voiceBackgroundPlayback: Boolean,
+    voiceTranscriptionConsent: Boolean,
+    onVoiceTranscriptionConsent: () -> Unit,
     focusMessageId: String? = null,
     onFocusHandled: () -> Unit = {},
     onComposerHeight: (Dp) -> Unit = {},
@@ -1030,6 +1209,9 @@ private fun ChatDestination(
     onOpenMedia: (MediaViewerRequest) -> Unit = {},
     onOpenCamera: (CameraCaptureRequest) -> Unit = {},
     onOpenMediaPicker: (MediaPickerRequest) -> Unit = {},
+    noteReply: InboxNote? = null,
+    onClearNoteReply: () -> Unit = {},
+    onNoteQuoteClick: (ReplySnapshot) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val threadId = conversation.id
@@ -1053,7 +1235,23 @@ private fun ChatDestination(
         conversation = activeConversation,
         mediaProcessingProgress = mediaProcessingProgress,
         onSend = { text, reply, mentions ->
-            if (isDraft) {
+            if (noteReply != null) {
+                sendingDraft = true
+                draftError = null
+                inboxState.replyToNote(
+                    note = noteReply,
+                    rawText = text,
+                    onThreadReady = { startedId ->
+                        sendingDraft = false
+                        onClearNoteReply()
+                        if (isDraft && startedId.isNotEmpty()) onStarted(startedId)
+                    },
+                    onError = { message ->
+                        sendingDraft = false
+                        draftError = message
+                    },
+                )
+            } else if (isDraft) {
                 sendingDraft = true
                 draftError = null
                 inboxState.startConversation(
@@ -1069,20 +1267,39 @@ private fun ChatDestination(
                     },
                 )
             } else {
-                inboxState.send(threadId, text, reply?.toReplySnapshot(), mentions)
+                val replySnapshot = reply?.toReplySnapshot(
+                    senderNameOverride = activeConversation.senderDisplayName(
+                        senderFbid = reply.senderFbid,
+                        fallbackName = reply.senderName,
+                    ),
+                )
+                inboxState.send(threadId, text, replySnapshot, mentions)
             }
         },
         onBack = onBack,
         onPrepareMedia = { uri -> inboxState.prepareMedia(uri) },
         onSendMedia = { media, reply ->
-            inboxState.sendMedia(threadId, media, reply?.toReplySnapshot())
+            val replySnapshot = reply?.toReplySnapshot(
+                senderNameOverride = activeConversation.senderDisplayName(
+                    senderFbid = reply.senderFbid,
+                    fallbackName = reply.senderName,
+                ),
+            )
+            inboxState.sendMedia(threadId, media, replySnapshot)
         },
         onSendVoice = { recording, reply ->
-            inboxState.sendVoiceNote(threadId, recording, reply?.toReplySnapshot())
+            val replySnapshot = reply?.toReplySnapshot(
+                senderNameOverride = activeConversation.senderDisplayName(
+                    senderFbid = reply.senderFbid,
+                    fallbackName = reply.senderName,
+                ),
+            )
+            inboxState.sendVoiceNote(threadId, recording, replySnapshot)
         },
         onRetryMedia = { messageId -> inboxState.retryMedia(threadId, messageId) },
         isTyping = inboxState.isTyping(threadId),
         typingSenders = inboxState.typingParticipants(threadId),
+        presence = inboxState.presenceForThread(threadId),
         onTyping = { if (!isDraft) inboxState.notifyTyping(threadId) },
         isLoading = sendingDraft || inboxState.isLoading(threadId),
         errorMessage = draftError ?: inboxState.errorMessage,
@@ -1096,6 +1313,11 @@ private fun ChatDestination(
         onEnsureVoiceWaveform = { messageId, media ->
             inboxState.ensureVoiceWaveform(threadId, messageId, media)
         },
+        onTranscribeAudio = { messageId, media ->
+            inboxState.transcribeAudio(threadId, messageId, media.partIndex, media.attachmentFbid)
+        },
+        voiceTranscriptionConsent = voiceTranscriptionConsent,
+        onVoiceTranscriptionConsent = onVoiceTranscriptionConsent,
         onMarkRead = { messageId -> inboxState.markRead(threadId, messageId) },
         onLoadOlder = { inboxState.loadOlder(threadId) },
         onRetryOlder = { inboxState.retryOlder(threadId) },
@@ -1104,6 +1326,10 @@ private fun ChatDestination(
         onUnsend = { messageId -> inboxState.unsend(threadId, messageId) },
         onPin = { messageId -> inboxState.pinMessage(threadId, messageId) },
         onUnpin = { messageId -> inboxState.unpinMessage(threadId, messageId) },
+        forwardTargets = inboxState.conversations,
+        onForward = { message, targetThreadIds ->
+            inboxState.forwardMessage(threadId, message, targetThreadIds)
+        },
         onSearchUsers = { query -> inboxState.searchUsers(query) },
         onAddMembers = { users -> inboxState.addMembers(threadId, users) },
         onRemoveMember = { participant -> inboxState.removeMember(threadId, participant) },
@@ -1124,12 +1350,17 @@ private fun ChatDestination(
         readReceiptsEnabled = readReceiptsEnabled,
         voicePlayer = voicePlayer,
         voiceBackgroundPlayback = voiceBackgroundPlayback,
+        noteReply = noteReply,
+        onDismissNoteReply = onClearNoteReply,
+        onNoteQuoteClick = onNoteQuoteClick,
         focusMessageId = focusMessageId,
         onFocusHandled = onFocusHandled,
         onComposerHeight = onComposerHeight,
         onOpenMediaViewer = onOpenMedia,
         onOpenCamera = onOpenCamera,
         onOpenMediaPicker = onOpenMediaPicker,
+        onAcceptRequest = { inboxState.acceptMessageRequest(threadId) },
+        onDeclineRequest = { markAsSpam -> inboxState.deleteThread(threadId, markAsSpam) },
         modifier = modifier,
     )
 }

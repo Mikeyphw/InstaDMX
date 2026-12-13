@@ -243,7 +243,7 @@ class MediaReader(context: Context) {
             target.delete()
             throw cancellation
         } catch (error: Exception) {
-            Log.w("MediaReader", "Video transcoding failed for ${picked.mimeType}", error)
+            AppLog.w("MediaReader", "Video transcoding failed for ${picked.mimeType}", error)
             target.delete()
             throw MediaPickException(
                 appContext.getString(R.string.chat_media_video_transcode_failed),

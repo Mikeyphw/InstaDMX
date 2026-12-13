@@ -366,6 +366,167 @@ func TestBestVideoVersion(t *testing.T) {
 	}
 }
 
+func TestResolveMediaItem(t *testing.T) {
+	t.Run("prefers video over image when both exist", func(t *testing.T) {
+		item := &responses.Items{
+			VideoVersions: []responses.VideoVersions{
+				{URL: "https://cdn.example/video.mp4", Width: 720, Height: 1280},
+			},
+			ImageVersions2: responses.ImageVersions2{
+				Candidates: []responses.Candidates{
+					{URL: "https://cdn.example/cover.jpg", Width: 1080, Height: 1920},
+				},
+			},
+			VideoDuration: 12.5,
+		}
+		got, err := resolveMediaItem(item, "")
+		if err != nil {
+			t.Fatalf("resolveMediaItem: %v", err)
+		}
+		if got.Type != "video" || got.URL != "https://cdn.example/video.mp4" || got.DurationMS != 12500 {
+			t.Errorf("got = %+v", got)
+		}
+	})
+
+	t.Run("picks largest image candidate for photo post", func(t *testing.T) {
+		item := &responses.Items{
+			ImageVersions2: responses.ImageVersions2{
+				Candidates: []responses.Candidates{
+					{URL: "https://cdn.example/small.jpg", Width: 320, Height: 400},
+					{URL: "https://cdn.example/full.jpg", Width: 1080, Height: 1350},
+				},
+			},
+		}
+		got, err := resolveMediaItem(item, "")
+		if err != nil {
+			t.Fatalf("resolveMediaItem: %v", err)
+		}
+		if got.Type != "image" || got.URL != "https://cdn.example/full.jpg" || got.Width != 1080 || got.Height != 1350 {
+			t.Errorf("got = %+v", got)
+		}
+	})
+
+	t.Run("selects matching carousel child slide", func(t *testing.T) {
+		item := &responses.Items{
+			CarouselMedia: []*responses.Items{
+				{
+					ID: "111_999",
+					Pk: "111",
+					ImageVersions2: responses.ImageVersions2{
+						Candidates: []responses.Candidates{
+							{URL: "https://cdn.example/slide1.jpg", Width: 1080, Height: 1080},
+						},
+					},
+				},
+				{
+					ID: "222_999",
+					Pk: "222",
+					VideoVersions: []responses.VideoVersions{
+						{URL: "https://cdn.example/slide2.mp4", Width: 720, Height: 900},
+					},
+				},
+			},
+		}
+		got, err := resolveMediaItem(item, "222")
+		if err != nil {
+			t.Fatalf("resolveMediaItem: %v", err)
+		}
+		if got.Type != "video" || got.URL != "https://cdn.example/slide2.mp4" {
+			t.Errorf("got = %+v, want slide 2 video", got)
+		}
+	})
+
+	t.Run("falls back to first carousel slide when parent has no media", func(t *testing.T) {
+		item := &responses.Items{
+			CarouselMedia: []*responses.Items{
+				{
+					ID: "111_999",
+					ImageVersions2: responses.ImageVersions2{
+						Candidates: []responses.Candidates{
+							{URL: "https://cdn.example/slide1.jpg", Width: 1080, Height: 1080},
+						},
+					},
+				},
+			},
+		}
+		got, err := resolveMediaItem(item, "")
+		if err != nil {
+			t.Fatalf("resolveMediaItem: %v", err)
+		}
+		if got.Type != "image" || got.URL != "https://cdn.example/slide1.jpg" {
+			t.Errorf("got = %+v, want slide 1 image", got)
+		}
+	})
+
+	t.Run("errors when item has no media", func(t *testing.T) {
+		if _, err := resolveMediaItem(&responses.Items{}, ""); err == nil {
+			t.Error("expected error for empty media item")
+		}
+	})
+}
+
+func TestSelectStoryItem(t *testing.T) {
+	first := &responses.ReelItem{Items: responses.Items{Pk: "100", ID: "100_42"}}
+	second := &responses.ReelItem{Items: responses.Items{Pk: "200", ID: "200_42"}}
+
+	t.Run("matches story by pk in Reels map", func(t *testing.T) {
+		resp := &responses.ReelInfoResponse{
+			Reels: map[string]responses.ReelInfo{
+				"42": {ID: "42", Items: []*responses.ReelItem{first, second}},
+			},
+		}
+		got, err := selectStoryItem(resp, "42", "200")
+		if err != nil {
+			t.Fatalf("selectStoryItem: %v", err)
+		}
+		if got.Pk != "200" {
+			t.Errorf("pk = %q, want 200", got.Pk)
+		}
+	})
+
+	t.Run("falls back to ReelsMedia slice", func(t *testing.T) {
+		resp := &responses.ReelInfoResponse{
+			ReelsMedia: []responses.ReelInfo{
+				{ID: "42", Items: []*responses.ReelItem{second}},
+			},
+		}
+		got, err := selectStoryItem(resp, "42", "200")
+		if err != nil {
+			t.Fatalf("selectStoryItem: %v", err)
+		}
+		if got.Pk != "200" {
+			t.Errorf("pk = %q, want 200", got.Pk)
+		}
+	})
+
+	t.Run("errors when story item is absent", func(t *testing.T) {
+		resp := &responses.ReelInfoResponse{
+			Reels: map[string]responses.ReelInfo{
+				"42": {ID: "42", Items: []*responses.ReelItem{first}},
+			},
+		}
+		if _, err := selectStoryItem(resp, "42", "999"); err == nil {
+			t.Error("expected error for missing story item")
+		}
+	})
+}
+
+func TestParseSharedMediaTarget(t *testing.T) {
+	t.Run("story URL with reel_id", func(t *testing.T) {
+		parsed := parseSharedMediaTarget("", "", "https://www.instagram.com/stories/alice/123456/?reel_id=789")
+		if !parsed.isStory || parsed.mediaID != "123456" || parsed.reelID != "789" {
+			t.Errorf("parsed = %+v", parsed)
+		}
+	})
+
+	t.Run("carousel post URL extracts child ID and shortcode", func(t *testing.T) {
+		parsed := parseSharedMediaTarget("987", "", "https://www.instagram.com/p/POST_1/?carousel_share_child_media_id=555")
+		if parsed.isStory || parsed.mediaID != "987" || parsed.shortcode != "POST_1" || parsed.carouselMediaID != "555" {
+			t.Errorf("parsed = %+v", parsed)
+		}
+	})
+}
+
 func TestDownloadMediaURL(t *testing.T) {
 	pngData := encodeTestPNG(t)
 	var fetchDestination string

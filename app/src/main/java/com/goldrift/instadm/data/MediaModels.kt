@@ -21,7 +21,7 @@ fun parseMedia(json: JSONArray?): List<MessageMedia> {
         }
         // A reel can arrive without a preview; keep it so the play card
         // and the media-ID download still work.
-        if (type != "reel" && url.isBlank() && fallbackUrl.isBlank() &&
+        if (type !in setOf("reel", "post", "story") && url.isBlank() && fallbackUrl.isBlank() &&
             previewUrl.isBlank() && previewFallbackUrl.isBlank()
         ) {
             continue
@@ -37,6 +37,7 @@ fun parseMedia(json: JSONArray?): List<MessageMedia> {
             durationMs = item.optInt("duration_ms"),
             partIndex = index,
             waveform = parseWaveform(item.optJSONArray("waveform")),
+            attachmentFbid = item.optString("attachment_fbid"),
             targetId = item.optString("target_id"),
             shortcode = item.optString("shortcode"),
             targetUrl = item.optString("target_url"),

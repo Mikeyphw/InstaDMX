@@ -44,6 +44,33 @@ func TestExportCookiesJSON(t *testing.T) {
 	}
 }
 
+func TestSyncStateJSONRoundTripAndValidation(t *testing.T) {
+	client, err := New(fakeCookies)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	defer client.Close()
+
+	if _, err := client.ExportSyncStateJSON(); err == nil {
+		t.Fatal("ExportSyncStateJSON on fresh client succeeded, want error")
+	}
+	if err := client.LoadSyncStateJSON("not-json"); err == nil {
+		t.Fatal("LoadSyncStateJSON accepted invalid JSON")
+	}
+
+	input := `{"version":1,"seq_id":1234,"seq_id_ts_ms":1730000000000,"own_fbid":55,"own_ig_id":"1"}`
+	if err := client.LoadSyncStateJSON(input); err != nil {
+		t.Fatalf("LoadSyncStateJSON: %v", err)
+	}
+	exported, err := client.ExportSyncStateJSON()
+	if err != nil {
+		t.Fatalf("ExportSyncStateJSON: %v", err)
+	}
+	if !strings.Contains(exported, `"seq_id":1234`) || !strings.Contains(exported, `"own_ig_id":"1"`) {
+		t.Errorf("exported = %s, want seq_id=1234 and own_ig_id=1", exported)
+	}
+}
+
 func TestValidationBeforeNetwork(t *testing.T) {
 	client, err := New(fakeCookies)
 	if err != nil {
@@ -113,6 +140,15 @@ func TestValidationBeforeNetwork(t *testing.T) {
 	}
 	if _, err := client.LeaveGroupJSON("", 1); err == nil || !strings.Contains(err.Error(), "thread ID is required") {
 		t.Errorf("leave group error = %v", err)
+	}
+	if _, err := client.DeleteThreadJSON("", false, 1); err == nil || !strings.Contains(err.Error(), "thread ID is required") {
+		t.Errorf("delete thread error = %v", err)
+	}
+	if _, err := client.FolderPageJSON("invalid", "", 20, 1); err == nil || !strings.Contains(err.Error(), "unsupported folder") {
+		t.Errorf("folder page error = %v", err)
+	}
+	if _, err := client.AcceptMessageRequestJSON("", 1); err == nil || !strings.Contains(err.Error(), "thread ID is required") {
+		t.Errorf("accept message request error = %v", err)
 	}
 	if _, err := client.CreateGroupJSON("not-json", "", "", 1); err == nil || !strings.Contains(err.Error(), "parse recipient FBIDs") {
 		t.Errorf("create group bad json error = %v", err)

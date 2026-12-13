@@ -34,9 +34,73 @@ data class ConversationParticipant(
     val igId: String = "",
     /** Instagram handle without leading `@`, used for mention autocomplete. */
     val username: String = "",
+    /** Chat-specific nickname from Instagram; empty when none is set. */
+    val nickname: String = "",
     /** True when this participant holds admin permissions in the group. */
     val isAdmin: Boolean = false,
-)
+) {
+    /** Name shown inside this chat: the nickname when set, else the account name. */
+    val displayName: String get() = nickname.ifBlank { name.ifBlank { username } }
+
+    /**
+     * Secondary line under [displayName] in member and mention lists: shows the
+     * account name alongside `@username` when a nickname hides the real name.
+     */
+    val supportingLabel: String
+        get() {
+            val account = name.trim().takeIf {
+                it.isNotEmpty() && !it.equals(displayName, ignoreCase = true)
+            }
+            val handle = username.trim().takeIf {
+                it.isNotEmpty() && !it.equals(displayName, ignoreCase = true)
+            }?.let { "@$it" }
+            return listOfNotNull(account, handle).joinToString(" · ")
+        }
+}
+
+/** Presence status value Instagram sends for a user who is active now. */
+internal const val PRESENCE_STATUS_ACTIVE = 2
+
+/** Latest presence for one user. Ephemeral: Instagram pushes it live and never persists it. */
+data class UserPresence(
+    val status: Int,
+    val lastActiveSeconds: Long,
+) {
+    val isActive: Boolean get() = status == PRESENCE_STATUS_ACTIVE
+}
+
+/** How the chat header describes a direct participant's presence. */
+sealed interface ActiveLabel {
+    data object Now : ActiveLabel
+    data class Minutes(val minutes: Int) : ActiveLabel
+    data class Hours(val hours: Int) : ActiveLabel
+}
+
+/**
+ * Label for [presence] at [nowMs], or null when nothing should show: an
+ * active user reads "Active now", a recent one "Active X ago", and anyone
+ * inactive for a day or more shows nothing, like the web client.
+ */
+internal fun activeLabel(presence: UserPresence, nowMs: Long): ActiveLabel? {
+    if (presence.isActive) return ActiveLabel.Now
+    val lastSeconds = presence.lastActiveSeconds
+    if (lastSeconds <= 0) return null
+    val ageMs = nowMs - lastSeconds * 1_000
+    if (ageMs < 45_000) return ActiveLabel.Now
+    val ageMinutes = ageMs / 60_000
+    return when {
+        ageMinutes < 60 -> ActiveLabel.Minutes(ageMinutes.toInt().coerceAtLeast(1))
+        ageMinutes < 24 * 60 -> ActiveLabel.Hours((ageMinutes / 60).toInt())
+        else -> null
+    }
+}
+
+/** System folder shown in the inbox switcher. */
+enum class InboxFolder(val protocolName: String) {
+    Inbox("INBOX"),
+    Requests("PENDING"),
+    Spam("SPAM"),
+}
 
 /** A single DM thread shown in the inbox. */
 data class Conversation(
@@ -73,6 +137,10 @@ data class Conversation(
     val unreadCount: Int = 0,
     /** Instagram's own mark-unread flag, shown as a dot when nothing is cached. */
     val markedUnread: Boolean = false,
+    /** True while notifications and in-app banners are silenced for this thread. */
+    val isMuted: Boolean = false,
+    /** True when this thread is pinned to the top of the inbox. */
+    val isPinned: Boolean = false,
     /**
      * Recipient FBID of a chat opened from search that has no thread yet. The
      * thread is created by the first message, so this chat stays out of the
@@ -84,11 +152,38 @@ data class Conversation(
 ) {
     /** Whether the inbox row should stand out as having unseen messages. */
     val hasUnread: Boolean get() = unreadCount > 0 || markedUnread
+
+    /** True when the thread is still in the pending message requests or spam folder. */
+    val isMessageRequest: Boolean get() = systemFolder in READ_REQUEST_FOLDERS
+
+    /** True when Instagram filtered this message request as spam. */
+    val isSpamRequest: Boolean get() = systemFolder == InboxFolder.Spam.protocolName
 }
 
 /** True when group membership actions (add, remove, leave) apply to this conversation. */
 fun Conversation.canManageMembership(): Boolean =
     isGroup && draftRecipientFbid.isBlank()
+
+/** True when mute/unmute applies to this conversation (drafts have no server thread yet). */
+fun Conversation.canToggleMute(): Boolean =
+    draftRecipientFbid.isBlank()
+
+/** Keeps pinned threads on top, ordered newest activity first within each group. */
+fun List<Conversation>.sortedForInbox(): List<Conversation> =
+    sortedWith(
+        compareByDescending<Conversation> { it.isPinned }
+            .thenByDescending { it.lastActivityMs },
+    )
+
+/** Preset mute durations matching Instagram's `mute_seconds` contract (-1 = forever, 0 = unmute). */
+enum class MuteDuration(val seconds: Int) {
+    OneHour(3_600),
+    EightHours(28_800),
+    TwentyFourHours(86_400),
+    Forever(-1),
+}
+
+const val UNMUTE_SECONDS = 0
 
 /**
  * True when the viewer can remove [target] from a group. Instagram enforces
@@ -159,6 +254,29 @@ fun Conversation.withoutParticipant(userIgId: String = "", userFbid: Long = 0L):
     return if (remaining.size == participants.size) this else copy(participants = remaining)
 }
 
+/**
+ * Display name for another participant's message or pin inside this chat.
+ * Prefers the participant's current chat nickname (or the direct thread's
+ * title, which carries the direct nickname) over a cached account name.
+ */
+fun Conversation.senderDisplayName(
+    senderFbid: Long,
+    fallbackName: String = "",
+): String {
+    if (senderFbid != 0L) {
+        participants.firstOrNull { it.fbid == senderFbid }
+            ?.displayName
+            ?.takeIf { it.isNotBlank() }
+            ?.let { return it }
+    }
+    if (!isGroup) {
+        contact.name
+            .takeIf { it.isNotBlank() && it != UNKNOWN_CONVERSATION_TITLE }
+            ?.let { return it }
+    }
+    return fallbackName.trim()
+}
+
 /** Returns a copy of this conversation with [added] merged into [participants]. */
 fun Conversation.withAddedParticipants(
     added: List<ConversationParticipant>,
@@ -174,7 +292,10 @@ fun Conversation.withAddedParticipants(
         val key = participant.igId.ifBlank { "fbid:${participant.fbid}" }
         val existing = merged[key]
         merged[key] = if (existing != null) {
-            participant.copy(isAdmin = existing.isAdmin || participant.isAdmin)
+            participant.copy(
+                isAdmin = existing.isAdmin || participant.isAdmin,
+                nickname = participant.nickname.ifBlank { existing.nickname },
+            )
         } else {
             participant
         }
@@ -237,6 +358,7 @@ data class PinnedMessage(
     val messageId: String,
     val text: String,
     val sender: MessageSender,
+    val senderFbid: Long = 0L,
     val senderName: String = "",
     val timestamp: String = "",
     val timestampMs: Long = 0,
@@ -275,6 +397,8 @@ data class ChatMessage(
     val editedAt: Long = 0,
     /** Recorded prior revisions from Instagram's edit history, oldest first. */
     val editHistory: List<MessageEditEntry> = emptyList(),
+    /** True when Instagram flagged this message as forwarded. */
+    val isForwarded: Boolean = false,
 )
 
 /**

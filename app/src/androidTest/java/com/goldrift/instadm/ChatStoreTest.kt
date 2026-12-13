@@ -69,6 +69,37 @@ class ChatStoreTest {
     }
 
     @Test
+    fun mailboxStoresParticipantNicknames() = runBlocking {
+        val mailbox = JSONObject(MAILBOX)
+        mailbox.getJSONArray("threads")
+            .getJSONObject(0)
+            .getJSONArray("participants")
+            .getJSONObject(0)
+            .put("nickname", "Testy")
+
+        store.ingestMailbox(mailbox)
+
+        val participant = store.observeInbox().first().single().participants.single()
+        assertEquals("Testy", participant.nickname)
+        assertEquals("Test Participant", participant.name)
+
+        store.ingestRealtimeMessage(
+            threadId = "t1",
+            message = RealtimeMessage(
+                id = "m-rt-nick",
+                senderFbid = 200L,
+                senderName = "Test Participant",
+                text = "ping",
+                isFromViewer = false,
+                timestampMs = now + 10_000L,
+                kind = "text",
+            ),
+        )
+
+        assertEquals("Testy", store.message("m-rt-nick")?.senderName)
+    }
+
+    @Test
     fun ingestingTheSameMailboxTwiceDoesNotDuplicate() = runBlocking {
         store.ingestMailbox(JSONObject(MAILBOX))
         store.ingestMailbox(JSONObject(MAILBOX))
@@ -1030,6 +1061,7 @@ class ChatStoreTest {
                       "media": [
                         {
                           "type": "audio",
+                          "attachment_fbid": "voice-attachment-1",
                           "url": "https://cdn.example.invalid/voice.m4a",
                           "duration_ms": 2500
                         }
@@ -1043,12 +1075,14 @@ class ChatStoreTest {
         )
         store.markAttachmentReady("voice-msg-1", partIndex = 0, path = "/tmp/voice.m4a")
         store.setAttachmentWaveform("voice-msg-1", partIndex = 0, waveform = listOf(0.2f, 0.9f, 0.4f))
+        assertTrue(store.setAttachmentTranscript("thread-1", "voice-msg-1", partIndex = 0, attachmentFbid = "voice-attachment-1", transcript = "See you at seven"))
 
         val saved = store.observeThread("thread-1").first()
             .first { it.message.id == "voice-msg-1" }
             .attachments
             .single()
         assertEquals(listOf(0.2f, 0.9f, 0.4f), parseWaveform(saved.waveform))
+        assertEquals("See you at seven", saved.transcript)
 
         store.clearDownloadedMediaFiles()
 
@@ -1058,6 +1092,7 @@ class ChatStoreTest {
             .single()
         assertEquals("", afterClear.localPath)
         assertEquals(listOf(0.2f, 0.9f, 0.4f), parseWaveform(afterClear.waveform))
+        assertEquals("See you at seven", afterClear.transcript)
     }
 
     @Test
@@ -1303,6 +1338,23 @@ class ChatStoreTest {
 
         store.deleteThread("group-1")
         assertEquals(null, store.threadWithParticipants("group-1"))
+    }
+
+    @Test
+    fun setReactionReplacesPriorViewerReactionAcrossDifferentFbids() = runBlocking {
+        store.ingestMailbox(JSONObject(MAILBOX))
+        store.ingestThread(JSONObject(THREAD))
+
+        store.setReaction("message-1", senderFbid = 0L, emoji = "❤️", isFromViewer = true)
+        store.setReaction("message-1", senderFbid = 222L, emoji = "👍", isFromViewer = false)
+        store.setReaction("message-1", senderFbid = 111L, emoji = "😂", isFromViewer = true)
+
+        val message = store.observeThread("thread-1").first().first { it.message.id == "message-1" }
+        val viewerReactions = message.reactions.filter { it.isFromViewer }
+        assertEquals(1, viewerReactions.size)
+        assertEquals("😂", viewerReactions.single().emoji)
+        assertEquals(111L, viewerReactions.single().senderFbid)
+        assertEquals(1, message.reactions.count { !it.isFromViewer && it.emoji == "👍" })
     }
 
     private suspend fun ChatStore.conversationThread(threadId: String) =

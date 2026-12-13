@@ -70,3 +70,75 @@ func TestSetPinnedValidation(t *testing.T) {
 		t.Errorf("empty thread error = %v", err)
 	}
 }
+
+func TestBuildDeleteThreadRequest(t *testing.T) {
+	request := buildDeleteThreadRequest("thread-id", true)
+	if request.ThreadID != "thread-id" || !request.MarkAsSpam {
+		t.Errorf("request = %+v", request)
+	}
+
+	plain := buildDeleteThreadRequest("thread-id", false)
+	if plain.ThreadID != "thread-id" || plain.MarkAsSpam {
+		t.Errorf("plain request = %+v", plain)
+	}
+}
+
+func TestNewDeleteThreadResult(t *testing.T) {
+	response := &slidetypes.DeleteThreadResponse{}
+	response.HideThread.ID = "long-thread-id"
+
+	result := newDeleteThreadResult("thread-id", true, response)
+	if result.ProtocolVersion != ProtocolVersion || result.ThreadID != "thread-id" || !result.MarkAsSpam || result.ResponseThreadID != "long-thread-id" {
+		t.Errorf("result = %+v", result)
+	}
+}
+
+func TestDeleteThreadValidation(t *testing.T) {
+	var nilClient *Client
+	if _, err := nilClient.DeleteThread(context.Background(), "thread-id", false); err == nil || !strings.Contains(err.Error(), "client is not initialized") {
+		t.Errorf("nil client error = %v", err)
+	}
+
+	client := &Client{inner: &instameow.Client{}}
+	if _, err := client.DeleteThread(context.Background(), "  ", false); err == nil || !strings.Contains(err.Error(), "thread ID is required") {
+		t.Errorf("empty thread error = %v", err)
+	}
+}
+
+func TestBuildAcceptMessageRequestRequest(t *testing.T) {
+	request := buildAcceptMessageRequestRequest("thread-id", "otid-9")
+	if request.ThreadID != "thread-id" || request.IGInboxFolder != nil || request.OfflineThreadingID != "otid-9" {
+		t.Errorf("request = %+v", request)
+	}
+}
+
+func TestNewAcceptMessageRequestResult(t *testing.T) {
+	response := &slidetypes.AcceptMessageRequestResponse{}
+	response.Data.Folder = "INBOX"
+	response.Data.SystemFolder = "INBOX"
+	response.Data.ThreadID = "long-thread-id"
+
+	result := newAcceptMessageRequestResult("thread-id", "otid-9", response)
+	if result.ProtocolVersion != ProtocolVersion || result.ThreadID != "thread-id" ||
+		result.Folder != "INBOX" || result.SystemFolder != "INBOX" ||
+		result.ResponseThreadID != "long-thread-id" || result.OfflineThreadingID != "otid-9" {
+		t.Errorf("result = %+v", result)
+	}
+
+	fallback := newAcceptMessageRequestResult("thread-id", "otid-10", &slidetypes.AcceptMessageRequestResponse{})
+	if fallback.SystemFolder != FolderInbox {
+		t.Errorf("fallback.SystemFolder = %q, want %q", fallback.SystemFolder, FolderInbox)
+	}
+}
+
+func TestAcceptMessageRequestValidation(t *testing.T) {
+	var nilClient *Client
+	if _, err := nilClient.AcceptMessageRequest(context.Background(), "thread-id"); err == nil || !strings.Contains(err.Error(), "client is not initialized") {
+		t.Errorf("nil client error = %v", err)
+	}
+
+	client := &Client{inner: &instameow.Client{}}
+	if _, err := client.AcceptMessageRequest(context.Background(), "  "); err == nil || !strings.Contains(err.Error(), "thread ID is required") {
+		t.Errorf("empty thread error = %v", err)
+	}
+}

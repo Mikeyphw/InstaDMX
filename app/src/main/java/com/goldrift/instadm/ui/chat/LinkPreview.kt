@@ -109,10 +109,10 @@ internal fun openLocationInMaps(context: Context, location: LiveLocation): Boole
 
 /**
  * Preview and link for a shared post, story, reel, or external page. The
- * preview (or reel cover) sits on top, with the target link on a tinted strip
+ * preview (or cover) sits on top, with the target link on a tinted strip
  * attached beneath it so every share keeps a readable destination even after a
- * signed preview expires. A reel preview opens the in-app player; its link
- * strip still opens Instagram.
+ * signed preview expires. Reel, post, and story previews open the in-app
+ * viewer; their link strip still opens Instagram.
  */
 @Composable
 fun ShareCard(
@@ -124,7 +124,7 @@ fun ShareCard(
     modifier: Modifier = Modifier,
 ) {
     val shareUrl = media.shareUrl
-    val hasPreview = media.isReel || media.thumbnailUrl.isNotBlank()
+    val hasPreview = media.isSharedMedia || media.thumbnailUrl.isNotBlank()
     val hasLink = shareUrl.isNotBlank()
     if (!hasPreview && !hasLink) return
 
@@ -149,9 +149,9 @@ fun ShareCard(
         modifier = modifier
             .then(
                 when {
-                    // A reel cover is portrait, so a fixed width keeps the link
-                    // line from widening the card past the cover.
-                    media.isReel -> Modifier.width(ReelCoverWidth)
+                    // Reel and story covers are portrait, so a fixed width
+                    // keeps the link line from widening the card past the cover.
+                    media.isReel || media.isStory -> Modifier.width(ReelCoverWidth)
                     fillWidth -> Modifier.fillMaxWidth()
                     else -> Modifier.widthIn(min = 180.dp, max = 260.dp)
                 },
@@ -159,15 +159,20 @@ fun ShareCard(
             .clip(shape),
     ) {
         if (hasPreview) {
-            if (media.isReel) {
-                ReelCover(
+            when {
+                media.isReel -> ReelCover(
                     media = media,
                     longClickLabel = longClickLabel,
                     onLongClick = onLongClick,
                     onOpen = onOpenReel,
                 )
-            } else {
-                LinkPreview(
+                media.isPost || media.isStory -> SharedMediaCover(
+                    media = media,
+                    longClickLabel = longClickLabel,
+                    onLongClick = onLongClick,
+                    onOpen = onOpenReel,
+                )
+                else -> LinkPreview(
                     media = media,
                     longClickLabel = longClickLabel,
                     onLongClick = onLongClick,
@@ -448,6 +453,50 @@ private fun ReelCover(
                     .padding(8.dp),
             )
         }
+    }
+}
+
+/** Shared post or story cover: opens the resolved image or video in-app. */
+@Composable
+private fun SharedMediaCover(
+    media: MessageMedia,
+    longClickLabel: String,
+    onLongClick: (() -> Unit)?,
+    onOpen: () -> Unit,
+) {
+    val badgeText = stringResource(
+        if (media.isStory) R.string.chat_story_badge else R.string.chat_post_badge,
+    )
+    val openLabel = stringResource(
+        if (media.isStory) R.string.chat_story_open else R.string.chat_post_open,
+    )
+    val sizingModifier = if (media.isStory) {
+        Modifier
+            .fillMaxWidth()
+            .heightIn(max = 320.dp)
+            .aspectRatio(media.aspectRatio)
+    } else {
+        Modifier
+            .fillMaxWidth()
+            .clampedAspectRatio(media.aspectRatio, MaxPreviewHeight)
+    }
+    Box(
+        modifier = sizingModifier
+            .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+            .combinedClickable(
+                onClickLabel = openLabel,
+                onLongClickLabel = longClickLabel,
+                onLongClick = onLongClick,
+                onClick = onOpen,
+            ),
+    ) {
+        SharePreviewImage(media)
+        MediaOverlayPill(
+            text = badgeText,
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(8.dp),
+        )
     }
 }
 

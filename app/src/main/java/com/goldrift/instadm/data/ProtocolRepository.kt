@@ -31,15 +31,22 @@ internal interface SessionBacking {
     fun readCookies(): String?
     fun saveCookies(cookiesJson: String)
     fun clearCookies()
+    fun clearSyncState() {}
 }
 
 internal interface ProtocolBackend : Closeable {
     fun exportCookiesJson(): String
     fun mailbox(limit: Int): JSONObject
     fun mailboxPage(cursor: String, limit: Int): JSONObject
+    fun folderPage(folder: String, cursor: String, limit: Int): JSONObject
     fun thread(threadId: String, limit: Int, afterCursor: String = ""): JSONObject
     fun searchUsers(query: String): JSONObject
     fun profile(igid: String): JSONObject
+    fun notesTray(): JSONObject
+    fun createNote(text: String): JSONObject
+    fun deleteNote(trayItemId: String): JSONObject
+    fun replyNote(trayItemId: String, otherUserIGID: String, text: String): JSONObject
+    fun transcribeAudio(attachmentFbid: String): JSONObject
     fun sendNewDM(recipientFbid: String, text: String, otid: String): JSONObject
     fun sendText(
         threadId: String,
@@ -47,6 +54,8 @@ internal interface ProtocolBackend : Closeable {
         replyTo: String,
         otid: String,
         mentionsJson: String = "",
+        forwardedFromThreadId: String = "",
+        forwardedFromOwn: Boolean = false,
     ): JSONObject
     fun sendMedia(
         threadId: String,
@@ -57,6 +66,8 @@ internal interface ProtocolBackend : Closeable {
         otid: String = "",
         voice: Boolean = false,
         waveformJson: String = "",
+        forwardedFromThreadId: String = "",
+        forwardedFromOwn: Boolean = false,
     ): JSONObject
     fun markRead(
         threadId: String,
@@ -78,6 +89,10 @@ internal interface ProtocolBackend : Closeable {
     fun removeGroupAvatar(threadId: String): JSONObject
     fun addAdmins(threadId: String, userIgIds: List<String>): JSONObject
     fun removeAdmins(threadId: String, userIgIds: List<String>): JSONObject
+    fun mute(threadId: String, muteSeconds: Int): JSONObject
+    fun pin(threadId: String, pinned: Boolean): JSONObject
+    fun deleteThread(threadId: String, markAsSpam: Boolean): JSONObject
+    fun acceptMessageRequest(threadId: String): JSONObject
     fun downloadMedia(
         threadId: String,
         messageId: String,
@@ -87,6 +102,7 @@ internal interface ProtocolBackend : Closeable {
     fun downloadSharedMedia(
         mediaId: String,
         shortcode: String,
+        targetUrl: String,
         destPath: String,
     ): JSONObject
 }
@@ -95,10 +111,19 @@ private class GoClientBackend(private val inner: GoClient) : ProtocolBackend {
     override fun exportCookiesJson(): String = inner.exportCookiesJson()
     override fun mailbox(limit: Int): JSONObject = inner.mailbox(limit)
     override fun mailboxPage(cursor: String, limit: Int): JSONObject = inner.mailboxPage(cursor, limit)
+    override fun folderPage(folder: String, cursor: String, limit: Int): JSONObject =
+        inner.folderPage(folder, cursor, limit)
     override fun thread(threadId: String, limit: Int, afterCursor: String): JSONObject =
         inner.thread(threadId, limit, afterCursor)
     override fun searchUsers(query: String): JSONObject = inner.searchUsers(query)
     override fun profile(igid: String): JSONObject = inner.profile(igid)
+    override fun notesTray(): JSONObject = inner.notesTray()
+    override fun createNote(text: String): JSONObject = inner.createNote(text)
+    override fun deleteNote(trayItemId: String): JSONObject = inner.deleteNote(trayItemId)
+    override fun replyNote(trayItemId: String, otherUserIGID: String, text: String): JSONObject =
+        inner.replyNote(trayItemId, otherUserIGID, text)
+    override fun transcribeAudio(attachmentFbid: String): JSONObject =
+        inner.transcribeAudio(attachmentFbid)
     override fun sendNewDM(recipientFbid: String, text: String, otid: String): JSONObject =
         inner.sendNewDM(recipientFbid, text, otid)
     override fun sendText(
@@ -107,7 +132,17 @@ private class GoClientBackend(private val inner: GoClient) : ProtocolBackend {
         replyTo: String,
         otid: String,
         mentionsJson: String,
-    ): JSONObject = inner.sendText(threadId, text, replyTo, otid, mentionsJson)
+        forwardedFromThreadId: String,
+        forwardedFromOwn: Boolean,
+    ): JSONObject = inner.sendText(
+        threadId = threadId,
+        text = text,
+        replyTo = replyTo,
+        otid = otid,
+        mentionsJson = mentionsJson,
+        forwardedFromThreadId = forwardedFromThreadId,
+        forwardedFromOwn = forwardedFromOwn,
+    )
     override fun sendMedia(
         threadId: String,
         filePath: String,
@@ -117,6 +152,8 @@ private class GoClientBackend(private val inner: GoClient) : ProtocolBackend {
         otid: String,
         voice: Boolean,
         waveformJson: String,
+        forwardedFromThreadId: String,
+        forwardedFromOwn: Boolean,
     ): JSONObject = inner.sendMedia(
         threadId = threadId,
         filePath = filePath,
@@ -126,6 +163,8 @@ private class GoClientBackend(private val inner: GoClient) : ProtocolBackend {
         otid = otid,
         voice = voice,
         waveformJson = waveformJson,
+        forwardedFromThreadId = forwardedFromThreadId,
+        forwardedFromOwn = forwardedFromOwn,
     )
     override fun markRead(
         threadId: String,
@@ -161,6 +200,14 @@ private class GoClientBackend(private val inner: GoClient) : ProtocolBackend {
         inner.addAdmins(threadId, userIgIds)
     override fun removeAdmins(threadId: String, userIgIds: List<String>): JSONObject =
         inner.removeAdmins(threadId, userIgIds)
+    override fun mute(threadId: String, muteSeconds: Int): JSONObject =
+        inner.mute(threadId, muteSeconds)
+    override fun pin(threadId: String, pinned: Boolean): JSONObject =
+        inner.pin(threadId, pinned)
+    override fun deleteThread(threadId: String, markAsSpam: Boolean): JSONObject =
+        inner.deleteThread(threadId, markAsSpam)
+    override fun acceptMessageRequest(threadId: String): JSONObject =
+        inner.acceptMessageRequest(threadId)
     override fun downloadMedia(
         threadId: String,
         messageId: String,
@@ -170,8 +217,9 @@ private class GoClientBackend(private val inner: GoClient) : ProtocolBackend {
     override fun downloadSharedMedia(
         mediaId: String,
         shortcode: String,
+        targetUrl: String,
         destPath: String,
-    ): JSONObject = inner.downloadSharedMedia(mediaId, shortcode, destPath)
+    ): JSONObject = inner.downloadSharedMedia(mediaId, shortcode, targetUrl, destPath)
     override fun close() = inner.close()
 }
 
@@ -223,6 +271,7 @@ class ProtocolRepository internal constructor(
                 ?.takeIf { it.isNotBlank() }
                 ?: cookiesJson
             stateMutex.withLock {
+                sessionStore.clearSyncState()
                 sessionStore.saveCookies(persisted)
                 sessionGeneration++
                 rpcClient?.close()
@@ -285,6 +334,10 @@ class ProtocolRepository internal constructor(
         it.mailboxPage(cursor, INBOX_PAGE_SIZE)
     }
 
+    override suspend fun loadFolder(folder: String, cursor: String): JSONObject = withRpcClient {
+        it.folderPage(folder, cursor, INBOX_PAGE_SIZE)
+    }
+
     override suspend fun loadThread(threadId: String): JSONObject = withRpcClient {
         it.thread(threadId, THREAD_PAGE_SIZE)
     }
@@ -295,6 +348,32 @@ class ProtocolRepository internal constructor(
 
     override suspend fun profile(igid: String): JSONObject = withRpcClient {
         it.profile(igid)
+    }
+
+    override suspend fun loadNotesTray(): JSONObject = withRpcClient { it.notesTray() }
+
+    override suspend fun createNote(text: String): JSONObject = withRpcClient {
+        it.createNote(text)
+    }
+
+    override suspend fun deleteNote(trayItemId: String): JSONObject = withRpcClient {
+        it.deleteNote(trayItemId)
+    }
+
+    override suspend fun replyNote(
+        trayItemId: String,
+        otherUserIGID: String,
+        text: String,
+    ): JSONObject = withRpcClient { it.replyNote(trayItemId, otherUserIGID, text) }
+
+    override suspend fun transcribeAudio(attachmentFbid: String): String {
+        val text = withRpcClient { it.transcribeAudio(attachmentFbid) }
+            .optString("text")
+            .trim()
+        if (text.isEmpty()) {
+            throw IllegalStateException("Instagram returned an empty transcription")
+        }
+        return text
     }
 
     override suspend fun sendNewDm(recipientFbid: String, text: String, otid: String): JSONObject =
@@ -311,8 +390,18 @@ class ProtocolRepository internal constructor(
         replyTo: String,
         otid: String,
         mentionsJson: String,
+        forwardedFromThreadId: String,
+        forwardedFromOwn: Boolean,
     ): JSONObject = withRpcClient {
-        it.sendText(threadId, text, replyTo, otid, mentionsJson)
+        it.sendText(
+            threadId = threadId,
+            text = text,
+            replyTo = replyTo,
+            otid = otid,
+            mentionsJson = mentionsJson,
+            forwardedFromThreadId = forwardedFromThreadId,
+            forwardedFromOwn = forwardedFromOwn,
+        )
     }
 
     /** Uploads one attachment and sends it to an existing thread on the upload lane. */
@@ -325,6 +414,8 @@ class ProtocolRepository internal constructor(
         otid: String,
         voice: Boolean,
         waveformJson: String,
+        forwardedFromThreadId: String,
+        forwardedFromOwn: Boolean,
     ): JSONObject = withUploadClient {
         it.sendMedia(
             threadId = threadId,
@@ -335,6 +426,8 @@ class ProtocolRepository internal constructor(
             otid = otid,
             voice = voice,
             waveformJson = waveformJson,
+            forwardedFromThreadId = forwardedFromThreadId,
+            forwardedFromOwn = forwardedFromOwn,
         )
     }
 
@@ -412,6 +505,18 @@ class ProtocolRepository internal constructor(
     override suspend fun removeAdmins(threadId: String, userIgIds: List<String>): JSONObject =
         withRpcClient { it.removeAdmins(threadId, userIgIds) }
 
+    override suspend fun setMuted(threadId: String, muteSeconds: Int): JSONObject =
+        withRpcClient { it.mute(threadId, muteSeconds) }
+
+    override suspend fun setPinned(threadId: String, pinned: Boolean): JSONObject =
+        withRpcClient { it.pin(threadId, pinned) }
+
+    override suspend fun deleteThread(threadId: String, markAsSpam: Boolean): JSONObject =
+        withRpcClient { it.deleteThread(threadId, markAsSpam) }
+
+    override suspend fun acceptMessageRequest(threadId: String): JSONObject =
+        withRpcClient { it.acceptMessageRequest(threadId) }
+
     /**
      * Downloads one attachment into the app cache and returns the local file.
      * Cache hits return without touching the Go client; concurrent requests for
@@ -425,7 +530,7 @@ class ProtocolRepository internal constructor(
     ): File = withContext(Dispatchers.IO) {
         require(!media.isRestricted) { "Limited media must be viewed in Instagram" }
         val cacheDir = sessionStore.mediaCacheDir
-        val baseName = mediaCacheKey(threadId, messageId, media.partIndex, media.targetId)
+        val baseName = mediaCacheKey(threadId, messageId, media.partIndex, media.targetId, media.targetUrl)
         val epoch = downloadCache.snapshot()
         val identity = epoch to baseName
         downloadCache.find(baseName, epoch)?.let { return@withContext it }
@@ -472,7 +577,7 @@ class ProtocolRepository internal constructor(
         val temp = newMediaStagingFile(cacheDir)
         try {
             val result = if (media.targetId.isNotBlank()) {
-                active.downloadSharedMedia(media.targetId, media.shortcode, temp.absolutePath)
+                active.downloadSharedMedia(media.targetId, media.shortcode, media.targetUrl, temp.absolutePath)
             } else {
                 active.downloadMedia(threadId, messageId, media.partIndex, temp.absolutePath)
             }

@@ -37,6 +37,15 @@ fun main() {
             check(moved.start().offsetPx == 0f)
             cases++
         }
+        for (step in -150..150) {
+            val both = start.move(step * density, max, canReply = true, canEdit = true)
+            check(both.offsetPx == (step * density).coerceIn(-max, max))
+            check(both.shouldReply(threshold, true) == (step >= 56))
+            check(both.shouldEdit(threshold, true) == (step <= -56))
+            check(!both.shouldEdit(threshold, false) && !both.reset().shouldEdit(threshold, true))
+            check(start.move(step * density, max, canReply = false, canEdit = true).offsetPx <= 0f)
+            cases++
+        }
         val armed = start.move(max, max)
         val unarmed = armed.move(-max, max)
         check(!unarmed.armed(threshold) && unarmed.move(threshold, max).armed(threshold))

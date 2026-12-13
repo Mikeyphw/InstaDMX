@@ -36,6 +36,32 @@ import org.junit.Test
 
 class MediaPlayerMathTest {
     @Test
+    fun sharedPostsAndStoriesAreViewableInChatMediaViewer() {
+        val post = MessageMedia(
+            type = "post",
+            url = "",
+            targetId = "987654321",
+            shortcode = "POST123",
+            targetUrl = "https://www.instagram.com/p/POST123/",
+        )
+        val story = MessageMedia(
+            type = "story",
+            url = "",
+            targetId = "555666777",
+            targetUrl = "https://www.instagram.com/stories/alice/555666777/?reel_id=42",
+        )
+        val link = MessageMedia(
+            type = "link",
+            url = "https://example.com/page",
+            targetUrl = "https://example.com/page",
+        )
+
+        assertTrue(isViewableChatMedia(post))
+        assertTrue(isViewableChatMedia(story))
+        assertFalse(isViewableChatMedia(link))
+    }
+
+    @Test
     fun verticalSwipeDismissesPastDistanceOrMatchingFling() {
         assertTrue(
             shouldDismissMedia(

@@ -7,7 +7,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / 'app/src/main/java/com/goldrift/instadm/data/db'
-SCHEMA = ROOT / 'app/schemas/com.goldrift.instadm.data.db.InstaDmDatabase/13.json'
+SCHEMA = ROOT / 'app/schemas/com.goldrift.instadm.data.db.InstaDmDatabase/18.json'
 
 
 def kotlin_strings(code):
@@ -42,7 +42,7 @@ class LimitedMediaSqlTests(unittest.TestCase):
             self.add('attachments', message_id='m1', part_index=index, kind='video', view_once=flag, view_mode=mode,
                      remote_fbid='remote', url='https://example.invalid/video', preview_url='https://example.invalid/preview',
                      local_path='/cache/previous', width=640, height=480, duration_ms=123, mime_type='video/mp4',
-                     waveform='[0.5]', download_state='ready', target_id='target', shortcode='code', target_url='https://example.invalid', title='title', subtitle='subtitle')
+                     waveform='[0.5]', transcript='sensitive transcript', download_state='ready', target_id='target', shortcode='code', target_url='https://example.invalid', title='title', subtitle='subtitle')
         self.add('attachments', message_id='m2', part_index=0, kind='video', view_once=1, view_mode='replayed')
 
     def tearDown(self):
@@ -61,6 +61,7 @@ class LimitedMediaSqlTests(unittest.TestCase):
     def test_existing_restricted_rows_redact_payload_and_keep_identity(self):
         ordinary = self.row(0)
         self.db.execute(cleanup_sql())
+        self.db.execute(kotlin_strings((DATA / "InstaDmDatabase.kt").read_text().split("const val REDACT_RESTRICTED_TRANSCRIPTS_SQL =", 1)[1].split("\n\n", 1)[0]))
         self.assertEqual(self.row(0), ordinary)
         for index, expected_mode in enumerate(('viewed', 'replayed', 'unknown', 'unknown', 'replayed', 'unknown'), 1):
             row = self.row(index)
@@ -70,6 +71,7 @@ class LimitedMediaSqlTests(unittest.TestCase):
             for key in ('width', 'height', 'duration_ms'):
                 self.assertEqual(row[key], 0, (index, key))
             self.assertIsNone(row['waveform'])
+            self.assertIsNone(row['transcript'])
             self.assertEqual(row['download_state'], 'none')
         # Redaction is idempotent (no writes to already-clean rows).
         self.assertEqual(self.db.execute(cleanup_sql()).rowcount, 0)
@@ -83,6 +85,19 @@ class LimitedMediaSqlTests(unittest.TestCase):
                 self.assertEqual(result.rowcount, int(index == 0), (name, index))
                 if index:
                     self.assertEqual(self.row(index), old)
+
+    def test_transcript_write_is_scoped_to_current_ordinary_voice_attachment(self):
+        self.db.execute("UPDATE attachments SET kind='audio' WHERE message_id='m1'")
+        query = dao_sql('setAttachmentTranscript')
+        params = dict(threadId='t1', messageId='m1', partIndex=0, attachmentFbid='remote', transcript='new')
+        for index in range(1, 7):
+            self.assertEqual(self.db.execute(query, dict(params, partIndex=index)).rowcount, 0)
+        for update in [dict(threadId='t2'), dict(attachmentFbid='changed'), dict(attachmentFbid='')]:
+            self.assertEqual(self.db.execute(query, dict(params, **update)).rowcount, 0)
+        self.assertEqual(self.db.execute(query, params).rowcount, 1)
+        self.assertEqual(self.row(0)['transcript'], 'new')
+        self.db.execute("UPDATE messages SET status='deleted' WHERE id='m1'")
+        self.assertEqual(self.db.execute(query, params).rowcount, 0)
 
     def test_current_policy_and_viewer_query_are_thread_and_part_scoped(self):
         query = dao_sql('downloadableAttachment')

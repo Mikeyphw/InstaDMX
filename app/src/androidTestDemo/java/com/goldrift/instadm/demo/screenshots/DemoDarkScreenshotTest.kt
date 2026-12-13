@@ -28,13 +28,15 @@ class DemoDarkScreenshotTest {
 
     @Test
     fun captureDarkScreens() {
+        session.awaitDescription("Open chat with Maya Chen")
         session.capture("01-inbox-dark")
 
-        session.tap("Maya Chen")
+        session.tapConversation("Maya Chen")
         session.awaitText("8pm?")
         session.awaitText("Maya pinned a message.")
         session.capture("02-chat-dark")
 
+        session.scrollTranscriptToMessage("demo_maya_7")
         compose.onAllNodesWithContentDescription("Open media")[0].performClick()
         session.revealMediaControls()
         session.awaitDescription("Close")
@@ -42,6 +44,7 @@ class DemoDarkScreenshotTest {
         session.capture("03-media-viewer-dark")
         compose.onNodeWithContentDescription("Close").performClick()
 
+        session.scrollTranscriptToMessage("demo_maya_9")
         session.awaitText("8pm?")
         session.node("8pm?").performTouchInput { longClick() }
         compose.waitForIdle()

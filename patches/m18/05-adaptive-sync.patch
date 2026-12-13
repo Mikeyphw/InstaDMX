@@ -1,0 +1,441 @@
+diff --git a/app/src/main/java/com/goldrift/instadm/service/BackgroundSyncController.kt b/app/src/main/java/com/goldrift/instadm/service/BackgroundSyncController.kt
+index c588cbec54a5a081ee22ffbf7843197620595b84..ec4ea6c649084f976e9e5add0ace7b87b88ec952 100644
+--- a/app/src/main/java/com/goldrift/instadm/service/BackgroundSyncController.kt
++++ b/app/src/main/java/com/goldrift/instadm/service/BackgroundSyncController.kt
+@@ -3,10 +3,15 @@ package com.goldrift.instadm.service
+ import android.content.Context
+ import androidx.work.Constraints
+ import androidx.work.ExistingPeriodicWorkPolicy
++import androidx.work.ExistingWorkPolicy
++import androidx.work.OneTimeWorkRequestBuilder
++import androidx.work.workDataOf
+ import androidx.work.NetworkType
+ import androidx.work.PeriodicWorkRequestBuilder
+ import androidx.work.WorkManager
+ import com.goldrift.instadm.InstaDmApplication
++import com.goldrift.instadm.data.BackgroundSyncMode
++import io.github.mikeyphw.instadmx.sync.AdaptiveSyncCoordinator
+ import java.util.concurrent.TimeUnit
+ 
+ /**
+@@ -17,11 +22,22 @@ class BackgroundSyncController(
+     private val app: InstaDmApplication,
+ ) {
+     private val foregroundWatch by lazy { ForegroundRealtimeWatch(app.sessionStore) }
++    internal val adaptive by lazy { AdaptiveSyncCoordinator(app, foregroundWatch) }
++    private var scheduledInterval: Long? = null
++
++    internal fun onMessageActivity(id: String) = adaptive.recordMessage(id)
++    internal fun activityGeneration(): Long = adaptive.activityGeneration
++    internal fun onSentMessageActivity(epoch: Long, id: String) = adaptive.recordMessage(id, epoch)
++    internal fun onRealtimeServiceQuiescent() = adaptive.serviceQuiescent()
++    internal fun onRealtimeServiceUserStopped() = adaptive.userStoppedService()
++    internal fun acceptsRealtimeServiceStart(): Boolean = if (adaptive.selected) adaptive.acceptsServiceStart()
++        else app.settings.current.backgroundSyncMode == BackgroundSyncMode.Live
+ 
+     fun onProcessStart() {
+         if (!app.supportsBackgroundSync) return
+         val plan = currentPlan(isForeground = AppVisibility.isForeground)
+         applyWorkSchedule(plan.schedulePeriodicWork)
++        if (adaptive.selected) adaptive.reconcile(AppVisibility.isForeground)
+     }
+ 
+     fun onForeground() = reconcile(isForeground = true, restartLive = false)
+@@ -35,21 +51,24 @@ class BackgroundSyncController(
+     fun onOnlineStatusChanged() = syncPresenceActive(isForeground = AppVisibility.isForeground)
+ 
+     fun onSignedOut() {
++        scheduledInterval = null
++        adaptive.leaveMode(stopService = true)
+         PresenceSubscriptions.shared.clear()
+         foregroundWatch.stop()
+-        if (RealtimeService.isRunning) {
+-            RealtimeService.stop(app)
+-        }
+         if (app.supportsBackgroundSync) {
+             cancelPeriodicWork(app)
+         }
+     }
+ 
+     fun setTyping(threadId: String, typing: Boolean) {
+-        if (RealtimeService.isRunning) {
+-            RealtimeService.setTyping(threadId, typing)
+-        } else {
+-            foregroundWatch.setTyping(threadId, typing)
++        if (adaptive.selected) {
++            adaptive.setTyping(threadId, typing)
++            return
++        }
++        val plan = currentPlan(isForeground = AppVisibility.isForeground)
++        when {
++            plan.runForegroundService -> RealtimeService.setTyping(threadId, typing)
++            plan.runForegroundWatch -> foregroundWatch.setTyping(threadId, typing)
+         }
+     }
+ 
+@@ -70,6 +89,15 @@ class BackgroundSyncController(
+             applyWorkSchedule(plan.schedulePeriodicWork)
+         }
+ 
++        if (adaptive.selected) {
++            adaptive.reconcile(isForeground, restartLive)
++            return
++        }
++        adaptive.leaveMode()
++        adaptive.afterMailboxPass { applyOrdinaryPlan(plan, isForeground, restartLive) }
++    }
++
++    private fun applyOrdinaryPlan(plan: BackgroundSyncPlan, isForeground: Boolean, restartLive: Boolean) {
+         if (plan.runForegroundService) {
+             foregroundWatch.stop()
+             if (isForeground) {
+@@ -115,19 +143,29 @@ class BackgroundSyncController(
+ 
+     private fun applyWorkSchedule(schedule: Boolean) {
+         if (schedule) {
+-            schedulePeriodicWork(app)
++            val interval = if (adaptive.selected) app.settings.current.adaptiveSync.standbyMinutes.toLong()
++                else PERIODIC_INTERVAL_MINUTES
++            if (scheduledInterval != interval) {
++                // UPDATE preserves the existing schedule's enqueue time. A new
++                // process also restores the ordinary 15-minute interval if needed.
++                schedulePeriodicWork(app, interval)
++                scheduledInterval = interval
++            }
+         } else {
+             cancelPeriodicWork(app)
++            scheduledInterval = null
+         }
+     }
+ 
+     companion object {
+         private const val PERIODIC_WORK_NAME = "instadm.periodic_sync"
++        private const val ADAPTIVE_CONTINUATION_WORK = "instadmx.adaptive_sync.continuation"
++        internal const val ADAPTIVE_CONTINUATION = "instadmx_adaptive_continuation"
+         private const val PERIODIC_INTERVAL_MINUTES = 15L
+ 
+-        internal fun schedulePeriodicWork(context: Context) {
++        internal fun schedulePeriodicWork(context: Context, intervalMinutes: Long = PERIODIC_INTERVAL_MINUTES) {
+             val request = PeriodicWorkRequestBuilder<PeriodicSyncWorker>(
+-                PERIODIC_INTERVAL_MINUTES,
++                intervalMinutes,
+                 TimeUnit.MINUTES,
+             )
+                 .setConstraints(
+@@ -139,7 +177,7 @@ class BackgroundSyncController(
+             WorkManager.getInstance(context.applicationContext)
+                 .enqueueUniquePeriodicWork(
+                     PERIODIC_WORK_NAME,
+-                    ExistingPeriodicWorkPolicy.KEEP,
++                    ExistingPeriodicWorkPolicy.UPDATE,
+                     request,
+                 )
+         }
+@@ -147,6 +185,24 @@ class BackgroundSyncController(
+         internal fun cancelPeriodicWork(context: Context) {
+             WorkManager.getInstance(context.applicationContext)
+                 .cancelUniqueWork(PERIODIC_WORK_NAME)
++            cancelAdaptiveContinuation(context)
++        }
++
++        internal fun scheduleAdaptiveContinuation(context: Context, delayMs: Long, append: Boolean) {
++            val request = OneTimeWorkRequestBuilder<PeriodicSyncWorker>()
++                .setInputData(workDataOf(ADAPTIVE_CONTINUATION to true))
++                .setInitialDelay(delayMs, TimeUnit.MILLISECONDS)
++                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
++                .build()
++            WorkManager.getInstance(context.applicationContext).enqueueUniqueWork(
++                ADAPTIVE_CONTINUATION_WORK,
++                if (append) ExistingWorkPolicy.APPEND_OR_REPLACE else ExistingWorkPolicy.KEEP,
++                request,
++            )
++        }
++
++        internal fun cancelAdaptiveContinuation(context: Context) {
++            WorkManager.getInstance(context.applicationContext).cancelUniqueWork(ADAPTIVE_CONTINUATION_WORK)
+         }
+     }
+ }
+diff --git a/app/src/main/java/com/goldrift/instadm/service/ForegroundRealtimeWatch.kt b/app/src/main/java/com/goldrift/instadm/service/ForegroundRealtimeWatch.kt
+index b5eb18d01eb33b2f82779f5620245e92d23714d6..50692d76a16cc7eb597f997f5c4eafa02e35aed5 100644
+--- a/app/src/main/java/com/goldrift/instadm/service/ForegroundRealtimeWatch.kt
++++ b/app/src/main/java/com/goldrift/instadm/service/ForegroundRealtimeWatch.kt
+@@ -67,6 +67,8 @@ internal class ForegroundRealtimeWatch(
+     @Volatile
+     private var wanted = false
+ 
++    internal val isBusy: Boolean get() = wanted || client != null || starting || reloading
++
+     fun start() {
+         wanted = true
+         if (client != null || starting) return
+@@ -114,6 +116,18 @@ internal class ForegroundRealtimeWatch(
+         }
+     }
+ 
++    /** An adaptive handoff waits for a pending start/reload to finish before starting another watch. */
++    suspend fun stopAndAwait(): Boolean {
++        stop()
++        while (starting || reloading) {
++            if (wanted) return false
++            delay(25.milliseconds)
++        }
++        if (wanted) return false
++        closeWatch()
++        return true
++    }
++
+     fun setTyping(threadId: String, typing: Boolean): Boolean {
+         val active = client ?: return false
+         scope.launch {
+diff --git a/app/src/main/java/com/goldrift/instadm/service/PeriodicSyncRunner.kt b/app/src/main/java/com/goldrift/instadm/service/PeriodicSyncRunner.kt
+index 41ea8d1117f85799c59870d0b514bfddbbafa40c..71c218a6dbcf9bfc4cad5b7119df09554bf1aee8 100644
+--- a/app/src/main/java/com/goldrift/instadm/service/PeriodicSyncRunner.kt
++++ b/app/src/main/java/com/goldrift/instadm/service/PeriodicSyncRunner.kt
+@@ -41,6 +41,7 @@ interface PeriodicSyncBackend {
+  */
+ class PeriodicSyncRunner(
+     private val backend: PeriodicSyncBackend,
++    private val onFreshMessage: (SyncIncomingMessage) -> Unit = {},
+ ) {
+     suspend fun syncOnce(limit: Int = PERIODIC_SYNC_THREAD_LIMIT) {
+         val before = backend.snapshotThreads()
+@@ -71,7 +72,6 @@ class PeriodicSyncRunner(
+             if (!allowNotifications) continue
+ 
+             val result = backend.unreadIncoming(threadId)
+-            if (result.isMuted) continue
+             val previous = before[threadId]
+             val cutoffTs = if (previous != null && previous.messagesSyncedAt == 0L) {
+                 previous.lastMessageTs
+@@ -82,7 +82,8 @@ class PeriodicSyncRunner(
+                 .filter { it.id !in existingIds && it.timestampMs > cutoffTs }
+                 .sortedWith(compareBy<SyncIncomingMessage> { it.timestampMs }.thenBy { it.id })
+             for (message in fresh) {
+-                backend.notifyMessage(threadId, message)
++                onFreshMessage(message)
++                if (!result.isMuted) backend.notifyMessage(threadId, message)
+             }
+         }
+ 
+diff --git a/app/src/main/java/com/goldrift/instadm/service/PeriodicSyncWorker.kt b/app/src/main/java/com/goldrift/instadm/service/PeriodicSyncWorker.kt
+index 5797cb5f9c9fe7caf03aea89ab44dd5e6a93162b..174c660488bca27f5637b27a6797f0d769ca78a4 100644
+--- a/app/src/main/java/com/goldrift/instadm/service/PeriodicSyncWorker.kt
++++ b/app/src/main/java/com/goldrift/instadm/service/PeriodicSyncWorker.kt
+@@ -1,6 +1,7 @@
+ package com.goldrift.instadm.service
+ 
+ import android.content.Context
++import android.os.SystemClock
+ import androidx.work.CoroutineWorker
+ import androidx.work.WorkerParameters
+ import com.goldrift.instadm.InstaDmApplication
+@@ -9,6 +10,13 @@ import com.goldrift.instadm.data.BackgroundSyncMode
+ import com.goldrift.instadm.data.RealtimeEvent
+ import com.goldrift.instadm.data.RealtimeMessage
+ import kotlinx.coroutines.CancellationException
++import kotlinx.coroutines.delay
++import kotlinx.coroutines.NonCancellable
++import kotlinx.coroutines.withContext
++import kotlinx.coroutines.ensureActive
++import kotlin.coroutines.coroutineContext
++import io.github.mikeyphw.instadmx.sync.AdaptiveSyncCoordinator
++import io.github.mikeyphw.instadmx.sync.ADAPTIVE_WORK_BUDGET_MS
+ 
+ /**
+  * Periodic WorkManager fallback when the user chooses [BackgroundSyncMode.Periodic]
+@@ -24,14 +32,40 @@ class PeriodicSyncWorker(
+             !app.sessionStore.hasStoredSession() ||
+             app.settings.current.backgroundSyncMode != BackgroundSyncMode.Periodic
+         ) {
+-            BackgroundSyncController.cancelPeriodicWork(app)
+             return Result.success()
+         }
+-        // While on screen, ForegroundRealtimeWatch already streams live updates.
+-        if (AppVisibility.isForeground) return Result.success()
+-
++        val adaptive = app.backgroundSync.adaptive
++        val continuation = inputData.getBoolean(BackgroundSyncController.ADAPTIVE_CONTINUATION, false)
++        var acquired: AdaptiveSyncCoordinator.WorkerPermit? = null
++        var continueAfter: Long? = null
+         return try {
+-            PeriodicSyncRunner(AppPeriodicSyncBackend(app)).syncOnce()
++            // Assign inside the non-cancellable acquisition so prompt cancellation
++            // cannot discard an admitted token before the finally block owns it.
++            withContext(NonCancellable) { acquired = adaptive.beginWorker(continuation) }
++            val permit = acquired ?: return Result.success()
++            coroutineContext.ensureActive()
++            val started = SystemClock.elapsedRealtime()
++            var followup = continuation
++            while (adaptive.beginPass(permit, followup)) {
++                val fresh = mutableSetOf<String>()
++                var completed = false
++                val nextDelay: Long?
++                try {
++                    PeriodicSyncRunner(AppPeriodicSyncBackend(app)) { message ->
++                        if (message.id.isNotBlank()) fresh.add(message.id)
++                    }.syncOnce()
++                    completed = true
++                } finally {
++                    nextDelay = adaptive.finishPass(permit, fresh.takeIf { completed })
++                }
++                if (nextDelay == null) break
++                if (SystemClock.elapsedRealtime() - started + nextDelay >= ADAPTIVE_WORK_BUDGET_MS) {
++                    continueAfter = nextDelay
++                    break
++                }
++                delay(nextDelay)
++                followup = true
++            }
+             AppLog.i(TAG, "periodic sync completed")
+             Result.success()
+         } catch (error: CancellationException) {
+@@ -39,6 +73,8 @@ class PeriodicSyncWorker(
+         } catch (error: Throwable) {
+             AppLog.w(TAG, "periodic sync failed: ${error.javaClass.simpleName}")
+             Result.retry()
++        } finally {
++            acquired?.let { adaptive.finishWorker(it, continueAfter) }
+         }
+     }
+ 
+diff --git a/app/src/main/java/com/goldrift/instadm/service/RealtimeService.kt b/app/src/main/java/com/goldrift/instadm/service/RealtimeService.kt
+index cd6c4a7498baca09aa28e75a3e11020271b3c1fc..25a6d9bbae84aaad8755493096e447bf83822e31 100644
+--- a/app/src/main/java/com/goldrift/instadm/service/RealtimeService.kt
++++ b/app/src/main/java/com/goldrift/instadm/service/RealtimeService.kt
+@@ -25,6 +25,7 @@ import com.goldrift.instadm.data.SessionStore
+ import kotlinx.coroutines.CoroutineScope
+ import kotlinx.coroutines.Dispatchers
+ import kotlinx.coroutines.SupervisorJob
++import kotlinx.coroutines.Job
+ import kotlinx.coroutines.cancel
+ import kotlinx.coroutines.delay
+ import kotlinx.coroutines.launch
+@@ -82,13 +83,19 @@ class RealtimeService : Service() {
+     override fun onBind(intent: Intent?): IBinder? = null
+ 
+     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
++        val controller = (application as? InstaDmApplication)?.backgroundSync
+         if (intent?.action == ACTION_STOP) {
++            controller?.onRealtimeServiceUserStopped()
+             keepStatusOnDestroy = false
+-            RealtimeBus.setStatus(RealtimeStatus.Stopped)
++            if (!foregroundWatchOwnsStatus()) RealtimeBus.setStatus(RealtimeStatus.Stopped)
+             stopSelf()
+             return START_NOT_STICKY
+         }
+ 
++        if (controller?.acceptsRealtimeServiceStart() == false) {
++            stopSelf()
++            return START_NOT_STICKY
++        }
+         keepStatusOnDestroy = false
+         val initialText = lastStatusText ?: getString(R.string.realtime_connecting)
+         startForegroundNow(initialText)
+@@ -97,21 +104,27 @@ class RealtimeService : Service() {
+         } else {
+             requestWatch()
+         }
+-        return START_STICKY
++        return if (controller?.adaptive?.selected == true) START_NOT_STICKY else START_STICKY
+     }
+ 
+     override fun onDestroy() {
++        retiring.incrementAndGet()
+         destroyed = true
+         serviceScope.cancel()
+         stopWatch()
+         if (active === this) {
+             active = null
+         }
+-        if (!keepStatusOnDestroy) {
++        if (!keepStatusOnDestroy && !foregroundWatchOwnsStatus()) {
+             RealtimeBus.setStatus(RealtimeStatus.Stopped)
+         }
+         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+         AppLog.i(TAG, "service destroyed")
++        val controller = (application as? InstaDmApplication)?.backgroundSync
++        serviceScope.coroutineContext[Job]!!.invokeOnCompletion {
++            retiring.decrementAndGet()
++            controller?.onRealtimeServiceQuiescent()
++        }
+         super.onDestroy()
+     }
+ 
+@@ -167,6 +180,16 @@ class RealtimeService : Service() {
+         }
+     }
+ 
++    private fun foregroundWatchOwnsStatus(): Boolean {
++        val app = application as? InstaDmApplication ?: return false
++        return resolveBackgroundSyncPlan(
++            mode = app.settings.current.backgroundSyncMode,
++            hasSession = app.sessionStore.hasStoredSession(),
++            supportsBackgroundSync = app.supportsBackgroundSync,
++            isForeground = AppVisibility.isForeground,
++        ).runForegroundWatch
++    }
++
+     private fun sharedSessionStore(): SessionStore =
+         (application as? InstaDmApplication)?.sessionStore ?: SessionStore(this)
+ 
+@@ -285,6 +308,9 @@ class RealtimeService : Service() {
+ 
+             else -> if (event.shouldPublishToBus) {
+                 RealtimeBus.publish(event)
++                if (event.type == "message.new") {
++                    event.message?.id?.let { (application as? InstaDmApplication)?.backgroundSync?.onMessageActivity(it) }
++                }
+             }
+         }
+     }
+@@ -416,7 +442,12 @@ class RealtimeService : Service() {
+         @Volatile
+         private var active: RealtimeService? = null
+ 
++        private val retiring = AtomicInteger()
++
+         val isRunning: Boolean
+             get() = active != null
++
++        internal val isBusy: Boolean
++            get() = isRunning || retiring.get() != 0
+     }
+ }
+diff --git a/app/src/test/java/com/goldrift/instadm/BackgroundSyncTest.kt b/app/src/test/java/com/goldrift/instadm/BackgroundSyncTest.kt
+index 31f51dd43f96688fca109fedfc1747eb3c660cce..7d7b9879026aa11a25d33536f93ff5bab901cca2 100644
+--- a/app/src/test/java/com/goldrift/instadm/BackgroundSyncTest.kt
++++ b/app/src/test/java/com/goldrift/instadm/BackgroundSyncTest.kt
+@@ -132,7 +132,9 @@ class BackgroundSyncTest {
+             ),
+         )
+ 
+-        PeriodicSyncRunner(backend).syncOnce()
++        val fresh = mutableListOf<String>()
++        PeriodicSyncRunner(backend) { fresh += it.id }.syncOnce()
++        assertEquals(listOf("m2", "m3"), fresh)
+ 
+         assertEquals(listOf("t1" to "m2", "t1" to "m3"), backend.notified)
+         assertEquals(1, backend.dismissCount)
+@@ -175,7 +177,9 @@ class BackgroundSyncTest {
+             ),
+         )
+ 
+-        PeriodicSyncRunner(backend).syncOnce()
++        val fresh = mutableListOf<String>()
++        PeriodicSyncRunner(backend) { fresh += it.id }.syncOnce()
++        assertTrue(fresh.isEmpty())
+ 
+         assertEquals(listOf("t1"), backend.fetchedThreads)
+         assertTrue(backend.notified.isEmpty())
+@@ -200,7 +204,9 @@ class BackgroundSyncTest {
+             ),
+         )
+ 
+-        PeriodicSyncRunner(backend).syncOnce()
++        val fresh = mutableListOf<String>()
++        PeriodicSyncRunner(backend) { fresh += it.id }.syncOnce()
++        assertEquals(listOf("m1"), fresh)
+ 
+         assertEquals(listOf("muted", "stale_unread"), backend.fetchedThreads)
+         assertTrue(backend.notified.isEmpty())

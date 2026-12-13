@@ -1,0 +1,1202 @@
+{
+  "base": {
+    "commit": "d6f0e9562b43f0927c7ae46110ffa7d4ef3842b3",
+    "tree": "f3ac680dec7525c0f75481df8401ff9b0bb3ea10"
+  },
+  "old_upstream": {
+    "commit": "edba8e1d7dbc0be20bb365083752855ef9c38fc7",
+    "tree": "0d269484bab3d85509455d32aadced2d4e36a92a"
+  },
+  "patch_only_tree": "8e29a82c6ed7911ec8e81c22ab7e498a62fff1a0",
+  "patches": [
+    {
+      "bytes": 6356,
+      "file": "01-fork-identity.patch",
+      "id": "01-fork-identity",
+      "paths": [
+        ".agents/reference.md",
+        "app/build.gradle.kts",
+        "app/src/demo/res/values/strings.xml",
+        "app/src/dev/res/values/strings.xml",
+        "app/src/main/AndroidManifest.xml",
+        "baselineprofile/src/main/java/com/goldrift/instadm/baselineprofile/BaselineProfileGenerator.kt",
+        "baselineprofile/src/main/java/com/goldrift/instadm/baselineprofile/StartupBenchmarks.kt",
+        "settings.gradle.kts"
+      ],
+      "post_tree": "701dbbd8376680c8d659e1a3719097e813a7f4fc",
+      "pre_tree": "bbd7f86bae6b4c833c3b35da8f671adf44dbe9d1",
+      "requires": [],
+      "sha256": "b702acb248ad7f2a6b05763a9754351eeb7af8409a5ed2489324bd3761de623f"
+    },
+    {
+      "bytes": 41297,
+      "file": "02-settings-host-integration.patch",
+      "id": "02-settings-host-integration",
+      "paths": [
+        "app/src/main/java/com/goldrift/instadm/InstaDmApplication.kt",
+        "app/src/main/java/com/goldrift/instadm/MainActivity.kt",
+        "app/src/main/java/com/goldrift/instadm/data/AppSettings.kt",
+        "app/src/main/java/com/goldrift/instadm/data/SettingsStore.kt",
+        "app/src/main/java/com/goldrift/instadm/ui/InstaDmApp.kt",
+        "app/src/main/java/com/goldrift/instadm/ui/settings/SettingsScreen.kt",
+        "app/src/main/res/values/strings.xml",
+        "app/src/main/res/xml/backup_rules.xml",
+        "app/src/main/res/xml/data_extraction_rules.xml",
+        "app/src/test/java/com/goldrift/instadm/SettingsStoreTest.kt"
+      ],
+      "post_tree": "346763f09f2cd8ca685c2477716f671e9b5c4348",
+      "pre_tree": "701dbbd8376680c8d659e1a3719097e813a7f4fc",
+      "requires": [
+        "01-fork-identity"
+      ],
+      "sha256": "025e8cc6ab46e0db87fe92bb6f4559c36577a0ee35144d7160310487f6c29a0a"
+    },
+    {
+      "bytes": 31145,
+      "file": "03-appearance-and-inbox.patch",
+      "id": "03-appearance-and-inbox",
+      "paths": [
+        "app/src/main/java/com/goldrift/instadm/ui/chat/TranscriptLayout.kt",
+        "app/src/main/java/com/goldrift/instadm/ui/inbox/InboxScreen.kt",
+        "app/src/main/java/com/goldrift/instadm/ui/theme/Theme.kt",
+        "app/src/test/java/com/goldrift/instadm/ThemeColorsTest.kt"
+      ],
+      "post_tree": "82d3a22d292e78a9e05fba143db5c255c5c9c5fc",
+      "pre_tree": "346763f09f2cd8ca685c2477716f671e9b5c4348",
+      "requires": [
+        "02-settings-host-integration"
+      ],
+      "sha256": "33ba85072d0ccbe4c1619a79090faa7f7e46577cf07ab1694f21a5a3430ec82d"
+    },
+    {
+      "bytes": 149532,
+      "file": "04-media-data-and-chat-integration.patch",
+      "id": "04-media-data-and-chat-integration",
+      "paths": [
+        "app/src/androidTest/java/com/goldrift/instadm/ChatStoreTest.kt",
+        "app/src/demo/java/com/goldrift/instadm/demo/DemoData.kt",
+        "app/src/demo/java/com/goldrift/instadm/demo/DemoProtocol.kt",
+        "app/src/main/java/com/goldrift/instadm/data/ChatStore.kt",
+        "app/src/main/java/com/goldrift/instadm/data/MediaModels.kt",
+        "app/src/main/java/com/goldrift/instadm/data/Outbox.kt",
+        "app/src/main/java/com/goldrift/instadm/data/ProtocolRepository.kt",
+        "app/src/main/java/com/goldrift/instadm/data/db/AttachmentEntity.kt",
+        "app/src/main/java/com/goldrift/instadm/data/db/InstaDmDatabase.kt",
+        "app/src/main/java/com/goldrift/instadm/data/db/MessageDao.kt",
+        "app/src/main/java/com/goldrift/instadm/ui/chat/ChatScreen.kt",
+        "app/src/main/java/com/goldrift/instadm/ui/chat/InboxState.kt",
+        "app/src/main/java/com/goldrift/instadm/ui/chat/LinkPreview.kt",
+        "app/src/main/java/com/goldrift/instadm/ui/chat/MediaPlayerMath.kt",
+        "app/src/main/java/com/goldrift/instadm/ui/chat/MediaViewer.kt",
+        "app/src/main/java/com/goldrift/instadm/ui/chat/MediaViewerOverlay.kt",
+        "app/src/main/java/com/goldrift/instadm/ui/chat/ProtocolMapper.kt",
+        "app/src/main/java/com/goldrift/instadm/ui/chat/VoiceNote.kt",
+        "app/src/test/java/com/goldrift/instadm/AttachmentShapeTest.kt",
+        "app/src/test/java/com/goldrift/instadm/MediaCacheTest.kt",
+        "app/src/test/java/com/goldrift/instadm/ProtocolRepositoryConcurrencyTest.kt",
+        "app/src/test/java/com/goldrift/instadm/ViewOnceNoticeTextTest.kt",
+        "go-core/README.md",
+        "go-core/igcore/media.go",
+        "go-core/igcore/media_test.go",
+        "go-core/igcore/view.go",
+        "go-core/igcore/view_test.go"
+      ],
+      "post_tree": "427e5b629753861c7852368b730aa878ad6fc945",
+      "pre_tree": "82d3a22d292e78a9e05fba143db5c255c5c9c5fc",
+      "requires": [
+        "03-appearance-and-inbox"
+      ],
+      "sha256": "1871ede2f03fe7b395eadb8355591502cd6ada7e582f9b3488885d098b61a0e1"
+    },
+    {
+      "bytes": 19653,
+      "file": "05-adaptive-sync.patch",
+      "id": "05-adaptive-sync",
+      "paths": [
+        "app/src/main/java/com/goldrift/instadm/service/BackgroundSyncController.kt",
+        "app/src/main/java/com/goldrift/instadm/service/ForegroundRealtimeWatch.kt",
+        "app/src/main/java/com/goldrift/instadm/service/PeriodicSyncRunner.kt",
+        "app/src/main/java/com/goldrift/instadm/service/PeriodicSyncWorker.kt",
+        "app/src/main/java/com/goldrift/instadm/service/RealtimeService.kt",
+        "app/src/test/java/com/goldrift/instadm/BackgroundSyncTest.kt"
+      ],
+      "post_tree": "8d2be9dedec7b88ab091e5e1986022e161a01752",
+      "pre_tree": "427e5b629753861c7852368b730aa878ad6fc945",
+      "requires": [
+        "04-media-data-and-chat-integration"
+      ],
+      "sha256": "0c8839954013d09a55083247bcc2fa9c42a38c99705ce4cbaa4cf97bbc67daba"
+    },
+    {
+      "bytes": 31861,
+      "file": "06-independent-updater.patch",
+      "id": "06-independent-updater",
+      "paths": [
+        "app/src/main/java/com/goldrift/instadm/ui/update/UpdateDialog.kt",
+        "app/src/main/java/com/goldrift/instadm/update/UpdateInstaller.kt",
+        "app/src/main/java/com/goldrift/instadm/update/UpdateManager.kt",
+        "app/src/main/java/com/goldrift/instadm/update/UpdateManifest.kt",
+        "app/src/test/java/com/goldrift/instadm/update/BadgeSeenTest.kt",
+        "app/src/test/java/com/goldrift/instadm/update/UpdateManifestTest.kt"
+      ],
+      "post_tree": "b274005e1450b505c728afca373237d7e37c6911",
+      "pre_tree": "8d2be9dedec7b88ab091e5e1986022e161a01752",
+      "requires": [
+        "05-adaptive-sync"
+      ],
+      "sha256": "d7bcd5fcc9a688098e01262f133c313fef21f85f836d38c4ec50c5566ae5cb16"
+    },
+    {
+      "bytes": 16092,
+      "file": "07-release-and-build-controls.patch",
+      "id": "07-release-and-build-controls",
+      "paths": [
+        ".github/workflows/release.yml",
+        "scripts/build-dev.sh",
+        "scripts/build-release.sh"
+      ],
+      "post_tree": "a2a31c77cd70fc5cf9962147548afd0fbdd0bbee",
+      "pre_tree": "b274005e1450b505c728afca373237d7e37c6911",
+      "requires": [
+        "06-independent-updater"
+      ],
+      "sha256": "082bf1626b506945e9efe03181af7ec88f0c97568df799dbe532358dd4995f33"
+    },
+    {
+      "bytes": 20080,
+      "file": "08-documentation-and-screenshot-layout.patch",
+      "id": "08-documentation-and-screenshot-layout",
+      "paths": [
+        "AGENTS.md",
+        "README.md",
+        "scripts/demo-screenshots.sh",
+        "scripts/update-readme-screenshots.py"
+      ],
+      "post_tree": "8afeee7ea34b4fe902ed2db7b1eb0d72c25b896e",
+      "pre_tree": "a2a31c77cd70fc5cf9962147548afd0fbdd0bbee",
+      "requires": [
+        "07-release-and-build-controls"
+      ],
+      "sha256": "eecd15fc9d0e2b0ac964810f5941b561b1cd1a9f933c9712479b346a394a374e"
+    },
+    {
+      "bytes": 1128825,
+      "file": "09-screenshot-dark-removals.patch",
+      "id": "09-screenshot-dark-removals",
+      "paths": [
+        "screenshots/dark/01-inbox-dark.png",
+        "screenshots/dark/02-chat-dark.png",
+        "screenshots/dark/03-media-viewer-dark.png",
+        "screenshots/dark/04-actions-dark.png",
+        "screenshots/dark/05-group-dark.png",
+        "screenshots/dark/06-settings-dark.png"
+      ],
+      "post_tree": "49fd037377e0746a24ac12f376867fec257a1ec0",
+      "pre_tree": "8afeee7ea34b4fe902ed2db7b1eb0d72c25b896e",
+      "requires": [
+        "08-documentation-and-screenshot-layout"
+      ],
+      "sha256": "0f304d3cae0877a7300d6e381de67db8f3e02e7981442ac3de0672492658112a"
+    },
+    {
+      "bytes": 4126144,
+      "file": "10-screenshot-light-removals.patch",
+      "id": "10-screenshot-light-removals",
+      "paths": [
+        "screenshots/light/01-inbox-light.png",
+        "screenshots/light/02-chat-light.png",
+        "screenshots/light/03-media-viewer-light.png",
+        "screenshots/light/04-actions-light.png",
+        "screenshots/light/05-voice-light.png",
+        "screenshots/light/06-echo-light.png",
+        "screenshots/light/07-edit-light.png",
+        "screenshots/light/08-unsend-light.png",
+        "screenshots/light/09-link-and-voice-light.png",
+        "screenshots/light/10-group-light.png",
+        "screenshots/light/11-media-cards-light.png",
+        "screenshots/light/12-search-light.png",
+        "screenshots/light/13-account-menu-light.png",
+        "screenshots/light/14-settings-light.png",
+        "screenshots/light/15-banner-light.png",
+        "screenshots/light/16-music-and-location-light.png",
+        "screenshots/light/17-pinned-messages-light.png",
+        "screenshots/light/18-edit-history-light.png",
+        "screenshots/light/19-group-members-light.png",
+        "screenshots/light/20-mentions-light.png",
+        "screenshots/light/21-profile-light.png",
+        "screenshots/light/22-avatar-viewer-light.png",
+        "screenshots/light/23-new-group-light.png",
+        "screenshots/light/24-message-search-light.png"
+      ],
+      "post_tree": "a4027d88ae044427546ecd1b5f10268c7e1e18bc",
+      "pre_tree": "49fd037377e0746a24ac12f376867fec257a1ec0",
+      "requires": [
+        "09-screenshot-dark-removals"
+      ],
+      "sha256": "bfea87aaa55e581da928170ceaad8784a5fa0a527c13b88f49b46a281f03e84a"
+    },
+    {
+      "bytes": 395442,
+      "file": "11-screenshot-two-pane-removals.patch",
+      "id": "11-screenshot-two-pane-removals",
+      "paths": [
+        "screenshots/two-pane/01-two-pane-empty-light.png",
+        "screenshots/two-pane/02-two-pane-chat-light.png"
+      ],
+      "post_tree": "0faa12de04aa818e24dcee1b739d6cfd1f338032",
+      "pre_tree": "a4027d88ae044427546ecd1b5f10268c7e1e18bc",
+      "requires": [
+        "10-screenshot-light-removals"
+      ],
+      "sha256": "a116ca15f5c392148da843af4d96235702fbb21356c99e2d1f29893d68eb6b02"
+    },
+    {
+      "bytes": 1487,
+      "file": "12-v121-integration.patch",
+      "id": "12-v121-integration",
+      "paths": [
+        "app/src/main/java/com/goldrift/instadm/ui/chat/MessageActions.kt"
+      ],
+      "post_tree": "8e29a82c6ed7911ec8e81c22ab7e498a62fff1a0",
+      "pre_tree": "0faa12de04aa818e24dcee1b739d6cfd1f338032",
+      "requires": [
+        "11-screenshot-two-pane-removals"
+      ],
+      "sha256": "0e1091a1dad6cc380d605062aee87a9b8a010d51ae69e635d5c92091084057f1"
+    }
+  ],
+  "projection_tree": "c31bb3bbcea8e52dfe826ec65843dd798c2882dd",
+  "retained": [
+    {
+      "blob": "1febc5fc828362e9d67c97d6b1e59d5f68719e18",
+      "mode": "100644",
+      "path": ".github/workflows/instadmx-ci.yml",
+      "sha256": "8a73d1e12f66f35b58274051f2db80c9724a8177bbaee95e5b073608612bb344"
+    },
+    {
+      "blob": "6cea95f2c4d113dd0206847cf2ed396a7b767369",
+      "mode": "100644",
+      "path": ".github/workflows/instadmx-main-compat.yml",
+      "sha256": "ac95a06a47f660a7f4d5d93f869e133455c8ab4bfa0959ed8f9129081dab2588"
+    },
+    {
+      "blob": "38f4d6333331a1e2649e32c4af849c32a4c85d02",
+      "mode": "100644",
+      "path": ".github/workflows/instadmx-sync.yml",
+      "sha256": "11579b58012b4ee352af95341d436e0575e278fa0505e3778eceed3641446982"
+    },
+    {
+      "blob": "e63630692490fec2026ab4d1d1fa25755bd9e4b7",
+      "mode": "100644",
+      "path": "app/src/androidTest/java/io/github/mikeyphw/instadmx/appearance/ConversationAppearanceUiTest.kt",
+      "sha256": "ff4dd5c1fa33182fa8e1f5cd249bf578d5935f4a59e89f5e3435619e2af60d23"
+    },
+    {
+      "blob": "98b2f6467cbeae968de2d50402dfebefec764421",
+      "mode": "100644",
+      "path": "app/src/androidTest/java/io/github/mikeyphw/instadmx/appearance/InboxAppearanceUiTest.kt",
+      "sha256": "9c309eff15d87cbd5fdfb5cabdf339cc6b7d9353efb3450dd421c77b0aacf6bd"
+    },
+    {
+      "blob": "2b9519b54942c7de6936772d1bb9b504d7de7831",
+      "mode": "100644",
+      "path": "app/src/androidTest/java/io/github/mikeyphw/instadmx/appearance/VisualEditorUiTest.kt",
+      "sha256": "33bb14ecc718bf43fbf050031e42dc55a29447283b5b177280c81802bd6ce673"
+    },
+    {
+      "blob": "4600ab784d4f5f4df4bc9badd3676aa03a5faf7b",
+      "mode": "100644",
+      "path": "app/src/androidTest/java/io/github/mikeyphw/instadmx/settings/ForkPreferencesInstrumentedTest.kt",
+      "sha256": "0f09b155b2d5122ec4f6706c00fabd671c3a25cdc99dbb7feabb50edbdf282cc"
+    },
+    {
+      "blob": "bdd04e892f46a164f2c6f89faeecc8d8ec819b8a",
+      "mode": "100644",
+      "path": "app/src/androidTest/java/io/github/mikeyphw/instadmx/settings/InstaDmxIdentityInstrumentedTest.kt",
+      "sha256": "15acaa1b8aecb03d2b8cac649ad4aebc492bec0ffba33519f16793297d2e71fc"
+    },
+    {
+      "blob": "b1477dc2381d8a5149ad8c6bffda2c4a2df198a2",
+      "mode": "100644",
+      "path": "app/src/main/java/com/goldrift/instadm/data/MessageMedia.kt",
+      "sha256": "37b1e08164684fcc6296ecf34f8f7a2e3a04866eb196cdcfd33008e3ac689922"
+    },
+    {
+      "blob": "c8739e35730d0dcb836fa18b3bbe36e5ab120e19",
+      "mode": "100644",
+      "path": "app/src/main/java/com/goldrift/instadm/ui/theme/Type.kt",
+      "sha256": "07e44dc9ecf3f7ebe7debe074f9195fb2cd298543233c9e4bff2fe8055c1ef4c"
+    },
+    {
+      "blob": "bf38fa49a5cafc3b0cbf04f6a7df9c8c7acd5989",
+      "mode": "100644",
+      "path": "app/src/main/java/io/github/mikeyphw/instadmx/appearance/AppearanceProfile.kt",
+      "sha256": "dff76dcbce32b957ab83e3f57115065eaa53945da2abe924807edbf2f8aa62cd"
+    },
+    {
+      "blob": "0b74ce2d94310137ebdef9580a8d991dde6a82ac",
+      "mode": "100644",
+      "path": "app/src/main/java/io/github/mikeyphw/instadmx/appearance/ChatAppearance.kt",
+      "sha256": "57b076a9c1cc75b8814b23dcb15a8dca8ce8a747c07403b17657612d567f1d07"
+    },
+    {
+      "blob": "f8b635b6512acbbcd8ece390de651e2ed47e7baf",
+      "mode": "100644",
+      "path": "app/src/main/java/io/github/mikeyphw/instadmx/appearance/ChatAppearanceSettings.kt",
+      "sha256": "a2009486b6686be22ba077ff8532b190ad463e5a9ee0a331be39d8e9502dbb07"
+    },
+    {
+      "blob": "ba49015d2ee9ee2455f5ae6321a63bd4e650cf7d",
+      "mode": "100644",
+      "path": "app/src/main/java/io/github/mikeyphw/instadmx/appearance/InboxPresentation.kt",
+      "sha256": "373461df016ae821e68d37e30d13a60547146099ae124322814bccd1d8b85759"
+    },
+    {
+      "blob": "d942d28d2e111ddf41eafed5ba3615b17cf04a2a",
+      "mode": "100644",
+      "path": "app/src/main/java/io/github/mikeyphw/instadmx/integration/ForkPreferenceCodec.kt",
+      "sha256": "c01fd0b377e0564ea2bd46684a70804b5696581d8ddd66ae1791c465d3682674"
+    },
+    {
+      "blob": "1bb8dedad3a98a584fc0d94195f64444360284c4",
+      "mode": "100644",
+      "path": "app/src/main/java/io/github/mikeyphw/instadmx/integration/ForkSettingsPort.kt",
+      "sha256": "5d4aa1344f730acf4077c9a50afd09ef6ceb940164dc86c8ea3a1e877b8f8251"
+    },
+    {
+      "blob": "c90f3fb0067ee7cb0d3f7b7c72dbf8e49bb70d3f",
+      "mode": "100644",
+      "path": "app/src/main/java/io/github/mikeyphw/instadmx/media/AttachmentPolicy.kt",
+      "sha256": "e791b786ab5f8199b500bf6fbb536047363bc03aa8885f42bce901f862c25135"
+    },
+    {
+      "blob": "0526c47874202a09e8c491badd31f08783f239bb",
+      "mode": "100644",
+      "path": "app/src/main/java/io/github/mikeyphw/instadmx/media/ConversationMedia.kt",
+      "sha256": "bef9d3d2ca2a95bb086a8c57f4e517aa09a3972a17b2101c1e478e90197645ae"
+    },
+    {
+      "blob": "f04504364fc997cbe00de2ee4753953d181f4245",
+      "mode": "100644",
+      "path": "app/src/main/java/io/github/mikeyphw/instadmx/media/ConversationMediaSheet.kt",
+      "sha256": "547c2d4caad1f9b7aa0629296ff928eb33a7f2e47cc1e293cd3a9680b4a93182"
+    },
+    {
+      "blob": "0c76413cd7d35afdfc0b08033fd71cc82aab6412",
+      "mode": "100644",
+      "path": "app/src/main/java/io/github/mikeyphw/instadmx/media/LimitedMediaPolicy.kt",
+      "sha256": "e5e1fc352b604c18b620577734ac0c5a0806d5be72c11fe1c227cbf8d02a7b45"
+    },
+    {
+      "blob": "9f0c8025256a4f3b7376247594aade91aa78dd91",
+      "mode": "100644",
+      "path": "app/src/main/java/io/github/mikeyphw/instadmx/media/MediaCache.kt",
+      "sha256": "99e41eada79201a680769d1f9d2543bc6946bff0f1ef90bb8c0dae67f9d7174e"
+    },
+    {
+      "blob": "ad2dfd683cb718d9614681350faa7d5816fd50a9",
+      "mode": "100644",
+      "path": "app/src/main/java/io/github/mikeyphw/instadmx/media/MediaExport.kt",
+      "sha256": "89c801a9c50dc047f53d556dc0089a27f6ae2af01437879c6de5e2de9d0c2099"
+    },
+    {
+      "blob": "c46032c44a553d33a586728a02c1d08085800edb",
+      "mode": "100644",
+      "path": "app/src/main/java/io/github/mikeyphw/instadmx/media/MediaExportPolicy.kt",
+      "sha256": "c6ac9499c14c1bbdb538a5837bfcaf21e3c57941950382697fd6516d5767b290"
+    },
+    {
+      "blob": "8d15a47d9ffb1f2ee83ce93646357f3759acd3c5",
+      "mode": "100644",
+      "path": "app/src/main/java/io/github/mikeyphw/instadmx/settings/BoundedDocument.kt",
+      "sha256": "a6ca228659d5eadc3904a71f13b378d2783d8ca55566105e30d63b956ae82d12"
+    },
+    {
+      "blob": "8532a6b7c1ddc6eab97ca0cadea3c0d72dc34279",
+      "mode": "100644",
+      "path": "app/src/main/java/io/github/mikeyphw/instadmx/settings/ForkPreferences.kt",
+      "sha256": "c66cba7764045a0b7d01e7567e430d0027786caa764e32eda0e05abc9a703693"
+    },
+    {
+      "blob": "d49bceec0c9ad4a1b0714fa9e82a72d12907515c",
+      "mode": "100644",
+      "path": "app/src/main/java/io/github/mikeyphw/instadmx/settings/ForkSettings.kt",
+      "sha256": "f2d35cd4c357c828f4c1472485adfdd791abcfe441bf6d40fecdc5a325d05434"
+    },
+    {
+      "blob": "fcc7d13d76a455dc37735c8dd687abc3366c4d51",
+      "mode": "100644",
+      "path": "app/src/main/java/io/github/mikeyphw/instadmx/sync/AdaptiveSyncCoordinator.kt",
+      "sha256": "f399825efe993dc336551149ea24a9ce488e3ef2c4bb0d4200cb9313435ba023"
+    },
+    {
+      "blob": "d9119d532e12bc762614ff1835b5dee115a1f3bb",
+      "mode": "100644",
+      "path": "app/src/main/java/io/github/mikeyphw/instadmx/sync/AdaptiveSyncOptions.kt",
+      "sha256": "9ae8e2fac814cafd767b3e64479a3db95d257d0791303dd954af4204af994059"
+    },
+    {
+      "blob": "ecebd2d069d7a367fef6756c5aef7d8eb88297c2",
+      "mode": "100644",
+      "path": "app/src/main/java/io/github/mikeyphw/instadmx/sync/AdaptiveSyncPolicy.kt",
+      "sha256": "5779052d61779b25a92c5d17426f3dc6e2d43825c30efa6223ff02d0da51abe0"
+    },
+    {
+      "blob": "cf5f50696780b237cfe826437f4fcb949d1e4250",
+      "mode": "100644",
+      "path": "app/src/main/java/io/github/mikeyphw/instadmx/updater/UpdateHttp.kt",
+      "sha256": "f187e416c1a867ca2e31983eab79df963076b36ef24ef49f2b298721307b627a"
+    },
+    {
+      "blob": "8f554273516d5e074ca3ad3a405f1b95f70b89c0",
+      "mode": "100644",
+      "path": "app/src/main/java/io/github/mikeyphw/instadmx/updater/UpdateSecurity.kt",
+      "sha256": "48f054972206ca989953f1c631ab373087ab44d29c6e52bb60ab286a5977fcbf"
+    },
+    {
+      "blob": "5e2120965af19b57219223085a29ac6954903e51",
+      "mode": "100644",
+      "path": "app/src/main/res/drawable/instadmx_icon_backplate.xml",
+      "sha256": "4dd117ba1515be63119b68bf37291aee1ca6966740579494645e75fffd1c9b2b"
+    },
+    {
+      "blob": "86b99539052748609bdaed2b9613468ef3d8d03d",
+      "mode": "100644",
+      "path": "app/src/main/res/drawable/instadmx_icon_foreground.xml",
+      "sha256": "90cccc784d5194cf92f57c227c677fc9f0c55e010150e98e6614ca3468edb2e2"
+    },
+    {
+      "blob": "1558d25b41d2c794c1e2970d960806113e06214a",
+      "mode": "100644",
+      "path": "app/src/main/res/drawable/instadmx_icon_monochrome.xml",
+      "sha256": "4fabfb7b0c0618836b727ec5149c504a44d830a3be4c4ed55ec7ebacb0696bed"
+    },
+    {
+      "blob": "5eac21b15d6754484b36fa9e57ebaaa9824a21ae",
+      "mode": "100644",
+      "path": "app/src/main/res/mipmap-anydpi-v26/instadmx_launcher.xml",
+      "sha256": "b5bf4a01cb5150e6fe6c605f5b8d082bf38d6c2c0c329e6c8ca3e44d9b1df2db"
+    },
+    {
+      "blob": "633c065316490aa31a1d58f1129a4a84ed2340f2",
+      "mode": "100644",
+      "path": "app/src/main/res/mipmap-anydpi/instadmx_launcher.xml",
+      "sha256": "513d7a3ab396d34242a5712b50e21fb45a186ae3330f54704bc168a79c198322"
+    },
+    {
+      "blob": "9a2802643ea822991a1a610343ba05094870e1da",
+      "mode": "100644",
+      "path": "app/src/main/res/values/instadmx_strings.xml",
+      "sha256": "b1fc041d9d199bbfa3a014948047c3e797b36a158d7c63341867f9e5f73a743d"
+    },
+    {
+      "blob": "027c0b8e8a9b5d10bdfec13452aecde04fec21cc",
+      "mode": "100644",
+      "path": "app/src/test/java/com/goldrift/instadm/CoveredReadWatermarkTest.kt",
+      "sha256": "2eacbf9071f94bad76a5a7415278ebfee74bbac6676960e9f1552f6bf3ebea74"
+    },
+    {
+      "blob": "a741a4ade79f6718398132f920a964c33e340f7f",
+      "mode": "100644",
+      "path": "app/src/test/java/io/github/mikeyphw/instadmx/appearance/AppearanceProfileTest.kt",
+      "sha256": "0c847b32e78e6bd7eecdd010bbd21b7142922d6eb9d2c202b23d350c0aa01e1a"
+    },
+    {
+      "blob": "d5cd5cb6a88b91503100421d40db118dd3a6ccb9",
+      "mode": "100644",
+      "path": "app/src/test/java/io/github/mikeyphw/instadmx/appearance/ConversationAppearanceTest.kt",
+      "sha256": "275231d2c10507991a5a4fa019230e2ba4482ef9e765c8873a364f538c5be0df"
+    },
+    {
+      "blob": "7109e2f576475650410cd74ea4b41ea27ec33c79",
+      "mode": "100644",
+      "path": "app/src/test/java/io/github/mikeyphw/instadmx/appearance/InboxAppearanceTest.kt",
+      "sha256": "525f421f3bf66fea15fb0a8d5ec840f67b45e5a83a5454e82f5de988187c6128"
+    },
+    {
+      "blob": "7b77c875936ce81cc9d35649207b88540bad3bb3",
+      "mode": "100644",
+      "path": "app/src/test/java/io/github/mikeyphw/instadmx/media/DownloadReliabilityCases.kt",
+      "sha256": "d1ac172978f443ddc4f73b0186eeb70c18090aae99979e263e096e7dda23e98d"
+    },
+    {
+      "blob": "6f551b40a1a1b07e1f1359bb6c9f19778b5e46e1",
+      "mode": "100644",
+      "path": "app/src/test/java/io/github/mikeyphw/instadmx/media/LimitedMediaPolicyTest.kt",
+      "sha256": "708d08c83d2cfdf78ed6b421da7e4dc28db2a951c4608cdd697f8a3d34c598fd"
+    },
+    {
+      "blob": "2fd20fd7b0e5b386676d05f7ca9abd4876f487c7",
+      "mode": "100644",
+      "path": "app/src/test/java/io/github/mikeyphw/instadmx/media/MediaExportPolicyTest.kt",
+      "sha256": "d6c5e7d11d65f137f7e9a8da83b864acb8eca589a91c38178ad3148a72a26e95"
+    },
+    {
+      "blob": "a12195b3299fc9511ba1a6071e82f3f601dc6093",
+      "mode": "100644",
+      "path": "app/src/test/java/io/github/mikeyphw/instadmx/media/MediaReliabilityCases.kt",
+      "sha256": "b96ea2aa6992c3f7b7f073f3fe02c16ebff7838cacfb249d45152e22e38f628e"
+    },
+    {
+      "blob": "570a23316492b5a8b9d550275e62b059d9aaa22d",
+      "mode": "100644",
+      "path": "app/src/test/java/io/github/mikeyphw/instadmx/media/MediaReliabilityTest.kt",
+      "sha256": "f475588211955c0b78d9e6fd7c93b4ad65381242f48fe24ce72c0e10f0a40b2d"
+    },
+    {
+      "blob": "b0465266f373dce1e560962fe2ffe30ec6a858af",
+      "mode": "100644",
+      "path": "app/src/test/java/io/github/mikeyphw/instadmx/settings/BoundedDocumentTest.kt",
+      "sha256": "2e904693050bd6b56fe7529de24f8f0159b4127ea70000495a61d5af76f5a8fa"
+    },
+    {
+      "blob": "65b26a2057460124a1f52df72245e7432eda0551",
+      "mode": "100644",
+      "path": "app/src/test/java/io/github/mikeyphw/instadmx/sync/AdaptiveSyncCases.kt",
+      "sha256": "35654d371e8987aeae0f6b5d6f0ee78d29207591a3a9bec5f3e1f97d1cbac95f"
+    },
+    {
+      "blob": "33292101c993530e013850a365c89bca83ace242",
+      "mode": "100644",
+      "path": "app/src/test/java/io/github/mikeyphw/instadmx/sync/AdaptiveSyncTest.kt",
+      "sha256": "473c3d12816cb9fc437d21e6218b3a26ba5116e5c2289955108a8ffa4f9a2ebb"
+    },
+    {
+      "blob": "f044b9a5a5aafb12a7ea6cdb16c3d8b43911d490",
+      "mode": "100644",
+      "path": "app/src/test/java/io/github/mikeyphw/instadmx/updater/UpdateSecurityTest.kt",
+      "sha256": "d6a99ecaefb8d8546201c1605a1c9cdf7a73e42cf12fd7de1aad5a5d4e7a0428"
+    },
+    {
+      "blob": "88906a2f508dc933617a4190f6f6c33f1c9af33d",
+      "mode": "100644",
+      "path": "config/delivery-required-ci.json",
+      "sha256": "259b85ce24e50a5ceaba9626559ef8116f4406748fa2b2e0223f2d4120740044"
+    },
+    {
+      "blob": "c584c315da415b37f5edb93f94e934e7199eb0e3",
+      "mode": "100644",
+      "path": "config/instadmx-assets/instadmx-replay.json",
+      "sha256": "b159c41e5ad5816d5efc04360c2684803842fe5323e320af1fd7be7e4955bda2"
+    },
+    {
+      "blob": "147e04a6f83644ad0e9be1091baaf1bd00237f03",
+      "mode": "100644",
+      "path": "config/instadmx-assets/instadmx-sync-ownership.json",
+      "sha256": "1b57f5aa685638bd7520ae9a4e81487021096c9cddbcb9af81f6a79a12362449"
+    },
+    {
+      "blob": "1f9e65f49053dac975dacbabea9c417c343582f4",
+      "mode": "100644",
+      "path": "config/instadmx-assets/instadmx-upstream.json",
+      "sha256": "f692ff972463d320bcdf80e5b24280044fca8d3223ea0ac261f0c5d08fd8afa3"
+    },
+    {
+      "blob": "0ded6c82ecd38187fe6ec414d9f2614dccaf4598",
+      "mode": "100644",
+      "path": "docs/instadmx-fork.md",
+      "sha256": "a81185242388d63ce6534989c27b0a7caafffc6d73f25f45c92ea2eac74f3257"
+    },
+    {
+      "blob": "4deecb32629e664bd5e4027660ac5eab2d2977f2",
+      "mode": "100644",
+      "path": "docs/roadmaps/instadmx.md",
+      "sha256": "9960a9112587b50ffff8fd262554f938043b7916264b7da01300f8a757286047"
+    },
+    {
+      "blob": "16d89917565a0c8bbcfaf605ab2ed462967279f3",
+      "mode": "100644",
+      "path": "docs/screenshots/dark/01-inbox-dark.png",
+      "sha256": "79c2b7eeb6f8c140e48681f997f7f838a90e6139fa453d805e711c9ac5a1923b"
+    },
+    {
+      "blob": "7ba0be1a8c9e2743b4e4aa881abb9a3ba068a0f3",
+      "mode": "100644",
+      "path": "docs/screenshots/dark/02-chat-dark.png",
+      "sha256": "d4d966fce32a794945ca5ff3d877a2bf8a1931cc28f1b63c7abc5967e21f0431"
+    },
+    {
+      "blob": "650c592f32b786ae97ab3bf52a69a175bc30f096",
+      "mode": "100644",
+      "path": "docs/screenshots/dark/03-media-viewer-dark.png",
+      "sha256": "d4cdabc77e072fd2e5d6430d3eadd1d8769fbc8174f0e6d1743c244032a66da7"
+    },
+    {
+      "blob": "f78628267151820ccf79d4ff49930f7d2557eb46",
+      "mode": "100644",
+      "path": "docs/screenshots/dark/04-actions-dark.png",
+      "sha256": "e1dcf267f98a9d8728f8021c5d28caf9cb23fb0a39227fa64ebc55b370ebe4c5"
+    },
+    {
+      "blob": "75978efa0104583e3596556fe8b4bf3b993617e4",
+      "mode": "100644",
+      "path": "docs/screenshots/dark/05-group-dark.png",
+      "sha256": "3d2e633ca03046d6b88259d943512d3fbbed2e4c046e997793049fbd29ca603e"
+    },
+    {
+      "blob": "1cd294183781a4dfea6ea2e5da0cd04164fcb6db",
+      "mode": "100644",
+      "path": "docs/screenshots/dark/06-settings-dark.png",
+      "sha256": "3b0afa670352ac18c46db4ac63d99dce39b29ccae986cec34bb22093310abb9e"
+    },
+    {
+      "blob": "fbd2b53b98dc573fe34fc5b86c62364fe4f22e02",
+      "mode": "100644",
+      "path": "docs/screenshots/light/01-inbox-light.png",
+      "sha256": "952bc552568ed98a6cc423470ced9d9c4392702a6f8f0ff12892540d66d9a594"
+    },
+    {
+      "blob": "dc8a62d844ab98a9267b10292a3225f0cf3e0293",
+      "mode": "100644",
+      "path": "docs/screenshots/light/02-chat-light.png",
+      "sha256": "524f7012e0d030a6cd388657f28ddf1f560cff400c15ada95c71ada271d95275"
+    },
+    {
+      "blob": "72d9c7955f9e60cee1c3c875e07eb66e8a468697",
+      "mode": "100644",
+      "path": "docs/screenshots/light/03-media-viewer-light.png",
+      "sha256": "9d9af5259a21205071b5c5a5e2c7d2fa03b7c53b966510f5b23df683052753d3"
+    },
+    {
+      "blob": "7e737209748a86689d487b555b2b7812539e45a1",
+      "mode": "100644",
+      "path": "docs/screenshots/light/04-actions-light.png",
+      "sha256": "df7ac9a770bc40af2a350e99fd91e5985507b2803bee765da058e1674b136a5e"
+    },
+    {
+      "blob": "f702538802836c2e22becc8493a873535c0572b5",
+      "mode": "100644",
+      "path": "docs/screenshots/light/05-voice-light.png",
+      "sha256": "269d5387da527480080a51f4f91099a1587423366f65709d3f0ae51721dbd6f9"
+    },
+    {
+      "blob": "4e0af3ea18fc218d7bea97a1db4fe218c3b3797c",
+      "mode": "100644",
+      "path": "docs/screenshots/light/06-echo-light.png",
+      "sha256": "bc9ce13dc01c0953f064d8751fb9b1d51a0a0ac753ab52670bc5562cd8e22fc5"
+    },
+    {
+      "blob": "57fbc6f274cf4f30a5deaf73a6019a8d0fc9ddd8",
+      "mode": "100644",
+      "path": "docs/screenshots/light/07-edit-light.png",
+      "sha256": "00f9198b573d99b82cd2f7ce260271a9f47566bea38387d2d96910b057dd8739"
+    },
+    {
+      "blob": "d61b16afbc0a0267a09cc12fe78e384f03383a1c",
+      "mode": "100644",
+      "path": "docs/screenshots/light/08-unsend-light.png",
+      "sha256": "0f3e5a44093cf06a52a9a1a3d8003edc1757fdb9b5c22a90c6454efb8c691543"
+    },
+    {
+      "blob": "50cf0fd0dab83a91b370e1f85927026bd779158f",
+      "mode": "100644",
+      "path": "docs/screenshots/light/09-link-and-voice-light.png",
+      "sha256": "455a5bb6c78e888ab89fbd4677c2cf3676f59ccbfc9aa245622805235f03a322"
+    },
+    {
+      "blob": "3f4e3d22df0397f3730f99011a628cf37bce7a63",
+      "mode": "100644",
+      "path": "docs/screenshots/light/10-group-light.png",
+      "sha256": "c7061899e310eaea78ebd87f9cda3e96b61b2f27f5a418ba23fc71aaac25ef0a"
+    },
+    {
+      "blob": "495fdc9b85b9a7a1e4bee02d359c757e735635ff",
+      "mode": "100644",
+      "path": "docs/screenshots/light/11-media-cards-light.png",
+      "sha256": "3a9d7ec9f625a44bdea578df78a0761e2470138ffe410645e67e13ebd8d47f08"
+    },
+    {
+      "blob": "a58dcabff2938044fcea0bcdab00bc110fe2bcf1",
+      "mode": "100644",
+      "path": "docs/screenshots/light/12-search-light.png",
+      "sha256": "098d915f2bd5787212246ffc1bc96b295c331b1fcf946fd4f9e6f1364ed3b548"
+    },
+    {
+      "blob": "d3fd6905c2ee751b0caf46b533819a67639febd8",
+      "mode": "100644",
+      "path": "docs/screenshots/light/13-account-menu-light.png",
+      "sha256": "bba08a08d71aac6784b0d218054e48beb74c493cf11e0b11ec46f8286dc6ac4e"
+    },
+    {
+      "blob": "bd3d24884ff1c9d158202e3ce1abe820589dffbf",
+      "mode": "100644",
+      "path": "docs/screenshots/light/14-settings-light.png",
+      "sha256": "59cdaa517d242b73512f4c66a61204403387916d71b635d5991e7a6427fff92e"
+    },
+    {
+      "blob": "b5806d3ab1ca6961d055344aadeb7c7c9715ec03",
+      "mode": "100644",
+      "path": "docs/screenshots/light/15-banner-light.png",
+      "sha256": "a35c1ab4b63113b55dc7355cd6ef323443cc2f1874643214f41ce9d31753f58d"
+    },
+    {
+      "blob": "b0d18483484be970131cca7e3c611be9d44544d1",
+      "mode": "100644",
+      "path": "docs/screenshots/light/16-music-and-location-light.png",
+      "sha256": "dcc88f314a87409aa045627e95158aa4ad144200c1d50187d571bf95df58c9f6"
+    },
+    {
+      "blob": "ef15286d82de8db7d1f8f841e2a07d24728304a9",
+      "mode": "100644",
+      "path": "docs/screenshots/light/17-pinned-messages-light.png",
+      "sha256": "5edbb9036f76f7b08c1d8b2b0fcadd12dbdcdfe2dff8663023db3bb265a13bc9"
+    },
+    {
+      "blob": "3e9cf1b597ede4e68986086bfab62386deeb0dc8",
+      "mode": "100644",
+      "path": "docs/screenshots/light/18-edit-history-light.png",
+      "sha256": "7861a44ab0fc750ab01c345c329aa2bd3c948cd462850bca946eecaf487f7472"
+    },
+    {
+      "blob": "e8a8e1e2366d147498d5960b71f6334110eaecb2",
+      "mode": "100644",
+      "path": "docs/screenshots/light/19-group-members-light.png",
+      "sha256": "c3dffa75a84f146875496fe502cca82f7a3e12ef7399338f7c44eab03317ef59"
+    },
+    {
+      "blob": "70e246e38054f62388e561014a27e2837d0f96b0",
+      "mode": "100644",
+      "path": "docs/screenshots/light/20-mentions-light.png",
+      "sha256": "2c8ee9fa248c1ff5d91cadb16494dc7ccb1b2d4a2db4c986d9c3a3bfa87b6e49"
+    },
+    {
+      "blob": "75f946271fc67d1b0d34fde9ee0c937f1c124bdb",
+      "mode": "100644",
+      "path": "docs/screenshots/two-pane/01-two-pane-empty-light.png",
+      "sha256": "ece72a6b7927849cc02826cfb258f093ac1d769a91fc00874cd26c44b0d58213"
+    },
+    {
+      "blob": "c24d964d74a487ea627787c3396f39c39674cad2",
+      "mode": "100644",
+      "path": "docs/screenshots/two-pane/02-two-pane-chat-light.png",
+      "sha256": "b10c8b9e39a40351cd826a4c6c7cda4fde15f706765d0575939809e5193ad727"
+    },
+    {
+      "blob": "7ff81ce7eb892ae790256455df9cdb1062deeebd",
+      "mode": "100644",
+      "path": "patches/m16/01-fork-identity.patch",
+      "sha256": "b702acb248ad7f2a6b05763a9754351eeb7af8409a5ed2489324bd3761de623f"
+    },
+    {
+      "blob": "33211aee7f9c3696439f32666db1d46b4af3cf50",
+      "mode": "100644",
+      "path": "patches/m16/02-settings-host-integration.patch",
+      "sha256": "12b90e41190cfb56d1cb82f70458d6a9c1b9cca6cc4e3fca0d550bf29f4944bd"
+    },
+    {
+      "blob": "de37fa1c97b8acef284c86454606ffa115acbf80",
+      "mode": "100644",
+      "path": "patches/m16/03-appearance-and-inbox.patch",
+      "sha256": "3856c3863b846b342a1774514e7b5594b55932731b5a9264e3e72c4653521ef0"
+    },
+    {
+      "blob": "cbedb70901987a1b2fa08d2650993242651698a8",
+      "mode": "100644",
+      "path": "patches/m16/04-media-data-and-chat-integration.patch",
+      "sha256": "3edfb413a6963fcf6c8def37ea538226af968ce341222b869188ecb56530a4ea"
+    },
+    {
+      "blob": "01409bab7317e7825708cc0256f6c2fd56dcfdec",
+      "mode": "100644",
+      "path": "patches/m16/05-adaptive-sync.patch",
+      "sha256": "1f2648a181ca76724d32446d2a136a96e633fe79a7bf7a83c1bff619f6b58b3b"
+    },
+    {
+      "blob": "70ee7569f08902a0db605f24efa01ed64652d4f3",
+      "mode": "100644",
+      "path": "patches/m16/06-independent-updater.patch",
+      "sha256": "d7bcd5fcc9a688098e01262f133c313fef21f85f836d38c4ec50c5566ae5cb16"
+    },
+    {
+      "blob": "534deda22de2fa4d72b33ec88cb1792bcfb96d68",
+      "mode": "100644",
+      "path": "patches/m16/07-release-and-build-controls.patch",
+      "sha256": "52b61bc8e3303331e0204f24ecfc450da8abfa77b2f40f941c8565cbfaf274c4"
+    },
+    {
+      "blob": "b385da77cb6789270ce5bb44f606a864c249774f",
+      "mode": "100644",
+      "path": "patches/m16/08-documentation-and-screenshot-layout.patch",
+      "sha256": "8a577e3566834ebdc7b661eb2de2fbcea799d83ce080446c1ab30e300a5a52b2"
+    },
+    {
+      "blob": "d8789c0324467ba91ab4c412201bfb42cb6550df",
+      "mode": "100644",
+      "path": "patches/m16/09-screenshot-dark-removals.patch",
+      "sha256": "da64cc71555ea6358ba46133ba408ec0b9ff0f5d038be8792b01a4798770c3f4"
+    },
+    {
+      "blob": "299f7da56f7638af9b150c572493ce5cc9fc7195",
+      "mode": "100644",
+      "path": "patches/m16/10-screenshot-light-removals.patch",
+      "sha256": "6df8c96fadc65471c359b976b0d1ba5f9d711f2d11a8bdc833798b1bd5d8a839"
+    },
+    {
+      "blob": "942389828cd3bbf3b9a262657907bcf0488598fa",
+      "mode": "100644",
+      "path": "patches/m16/11-screenshot-two-pane-removals.patch",
+      "sha256": "8bd95cb363926217cbf8465e76c44c00be798ca4d1ee8a5111b18acc52b5b304"
+    },
+    {
+      "blob": "aae530766f77d2396c271adecfd16a17e011cf8b",
+      "mode": "100644",
+      "path": "patches/m16/README.md",
+      "sha256": "776e58ef1f4ced601b389843b263134d2fed43a0cc8c58878128a5fc4f9f9de6"
+    },
+    {
+      "blob": "e5dfcd7174ad7c0c9a75f2d143e84599cf49c4b2",
+      "mode": "100644",
+      "path": "patches/m16/inventory.json",
+      "sha256": "3a6fae43f05a859e15fc020b25458b9c5dae93f0fa81ae50578c1be34d7faca8"
+    },
+    {
+      "blob": "1f85ecdeae67f87099b295951edd6e27141d1ba6",
+      "mode": "100644",
+      "path": "patches/m16/patch-policy.json",
+      "sha256": "73b250a436037754e9e5e1115619515ed6e7b12e0a7949b59416c4683e85eb52"
+    },
+    {
+      "blob": "8744167a7dbfa43024d15d4d5fe1eb6ce88e6617",
+      "mode": "100644",
+      "path": "patches/m16/retained-source.json",
+      "sha256": "c6edde61ba1944c6520de33554bc995c9a65668d93d71ee7b7e1b5000993bc90"
+    },
+    {
+      "blob": "ba74a9d98f5b07296d8726b46538d35e6c7bc6e7",
+      "mode": "100644",
+      "path": "patches/m16/series.json",
+      "sha256": "2c794c03890dab2a2d0d10919d4b1b0f4fc3abb278826153b30ee1a289794d19"
+    },
+    {
+      "blob": "65e873871dcccf59eec7381db848779bcce9ead4",
+      "mode": "100644",
+      "path": "patches/m16/upstream.lock.json",
+      "sha256": "5f9ed47670a548f72f9a7a78619b79ff3556dfdbff3092b0f7a0a601926861ba"
+    },
+    {
+      "blob": "c92b6c60479fbda4b7f36e9af2646aac07616843",
+      "mode": "100755",
+      "path": "scripts/instadmx_compat.py",
+      "sha256": "6b42e814a18dad561d47cfafbd8662a5f0a85b9906ee561cffe080341a2f5c23"
+    },
+    {
+      "blob": "88165f1a5584ca15ebb3d59c5b9c4aa124836b2e",
+      "mode": "100644",
+      "path": "scripts/instadmx_equivalence.py",
+      "sha256": "3b563cdf54e639957d776fc22f287ab11eeb864b5e9e91aa72c90b5d5dd3eec2"
+    },
+    {
+      "blob": "c03711d5db4d733013d8666cb315899231d1fdff",
+      "mode": "100644",
+      "path": "scripts/instadmx_main_compat.py",
+      "sha256": "d5a2fb76fd084a86a37cfcd61b9e11e28d85fc563c73e7f658b3286aadb09d24"
+    },
+    {
+      "blob": "cb1206780d6e76abd951809d4315092d1f6b2ab9",
+      "mode": "100644",
+      "path": "scripts/instadmx_reconstruct.py",
+      "sha256": "0c2484b233599f8a0df55401bee477bc841142ef61a25bedcd2a7bfebf23c7ab"
+    },
+    {
+      "blob": "30fa764f327b4fac3798f96e10ea208177b9dcad",
+      "mode": "100644",
+      "path": "scripts/instadmx_regressions.py",
+      "sha256": "b254093c7c01bb8baa09c9c43a197fee69d2342d112fb2014f39ec5028f93204"
+    },
+    {
+      "blob": "a1e2505def931f3bcc229aec2f11da59b35b2f13",
+      "mode": "100644",
+      "path": "scripts/instadmx_release.py",
+      "sha256": "32d2dbf54a37b444181328c2952dea8c7a8ef711c1cd485e6335cd5d05ffd589"
+    },
+    {
+      "blob": "a3a098b8669e2973ebd2d17e44179f649d40bcea",
+      "mode": "100644",
+      "path": "scripts/instadmx_replay.py",
+      "sha256": "9108b9731333ff86d91f60d50280dad646499692286e53f8232ef25262a6edf2"
+    },
+    {
+      "blob": "d64fdb5d18a45a1fa7b06f3c9fe684652a39b067",
+      "mode": "100644",
+      "path": "scripts/instadmx_retained_source.py",
+      "sha256": "da6c148ff367c24ba4077f6c56964e12ece81a4669097d1ceba61879f72c1149"
+    },
+    {
+      "blob": "fcd290a63f998e364d959adffbf1674fe7eb8776",
+      "mode": "100644",
+      "path": "scripts/instadmx_source_drift.py",
+      "sha256": "b51d7ba9b663deb95a418f7406cddd1015c17d5468306da8779731c4c66301dc"
+    },
+    {
+      "blob": "f8f847d25f48b5ed7165af7cb625c45a4991fb24",
+      "mode": "100644",
+      "path": "scripts/instadmx_sync.py",
+      "sha256": "34620df653a1addc524d54cbd49e2d8e39c44c9d36ef385b48330f86108c3587"
+    },
+    {
+      "blob": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+      "mode": "100644",
+      "path": "tests/__init__.py",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "blob": "244fd971f82f2d27c48b83eb386a810ea9e2ec3a",
+      "mode": "100644",
+      "path": "tests/kotlin/AdaptiveCoordinatorWitness.kt",
+      "sha256": "2d1bd1a3d299045769404accbca79ce93e9db5041707fbadb92705693aaddf52"
+    },
+    {
+      "blob": "e571abd80def0aa570e54324a40ecb96566aca18",
+      "mode": "100644",
+      "path": "tests/kotlin/AdaptiveSyncWitness.kt",
+      "sha256": "2a2920d6d26b58903eb1d80b2d106312d709501ee7009b597f4844727b8a87fd"
+    },
+    {
+      "blob": "d4accf51fb0dc250833b64b6abf8e174b2ccc54e",
+      "mode": "100644",
+      "path": "tests/kotlin/AppearanceWitness.kt",
+      "sha256": "4c70b8be47c1a9c43cc69a08f600a88208d4f69d8413e0931749f13d99b49372"
+    },
+    {
+      "blob": "dc2986e39a00aab1741c70034aa39d20e4913088",
+      "mode": "100644",
+      "path": "tests/kotlin/ConversationAppearanceWitness.kt",
+      "sha256": "a57622cbb03e7a69578f50d6a875a4ea63689d7f7c1ed5b075f8adf488e1b1b1"
+    },
+    {
+      "blob": "90cae020b27469f8589c448dd81d9e9237d8aaa6",
+      "mode": "100644",
+      "path": "tests/kotlin/DownloadReliabilityWitness.kt",
+      "sha256": "11b6aeedfc3d9a972e37855aac069ec3b08c2b9ba79982e7527eb672598a358b"
+    },
+    {
+      "blob": "ba9dcbe83993a9ec6c71f1bfe7d10095b6d26d08",
+      "mode": "100644",
+      "path": "tests/kotlin/ForkDomainWitness.kt",
+      "sha256": "9c945dc740f8ac0d3123d89b07ef7f5aeebfd35e91827ae2db8e094e126053a7"
+    },
+    {
+      "blob": "8f91192705a518c94a7859510cde3bce9ff2192b",
+      "mode": "100644",
+      "path": "tests/kotlin/ForkSettingsWitness.kt",
+      "sha256": "3906b65f35b850ce7adde6cfe58e177e6cec30c1bc8963be009cffdee45cee9d"
+    },
+    {
+      "blob": "96306725521207171586bcf98c42bfc87816cc07",
+      "mode": "100644",
+      "path": "tests/kotlin/FoundationWitness.kt",
+      "sha256": "a1e3390b6d1607924a79d30d300cdaf4142064d9b51c6a8aa1ac5c9d6a5878d8"
+    },
+    {
+      "blob": "3c471fc8175b34b582bf5a5843ac93845d1f0fa7",
+      "mode": "100644",
+      "path": "tests/kotlin/InboxAppearanceWitness.kt",
+      "sha256": "fd2ca00dfb08be7127534d552524a8fe688c202fac51f43924dabf616c924aad"
+    },
+    {
+      "blob": "5ee10e46fa68cc139283b5fc2534bc414d3177b3",
+      "mode": "100644",
+      "path": "tests/kotlin/LimitedMediaWitness.kt",
+      "sha256": "bc5337a44dfae51998b088d5d296cb4b689abd8dd3349bc100b9f5223ec46cb1"
+    },
+    {
+      "blob": "edd33781264e047291847931b8d09d6c4dd93510",
+      "mode": "100644",
+      "path": "tests/kotlin/MediaReliabilityWitness.kt",
+      "sha256": "601e719e668a140742bee177eb269dc245dc652f51f393089c2ae6df03e08afd"
+    },
+    {
+      "blob": "5e5d251b6884684f14d921cf26c03e43e8dcdcea",
+      "mode": "100644",
+      "path": "tests/kotlin/SettingsStoreWitness.kt",
+      "sha256": "5e9ee4145c8e633a785b854b83f3f4d090af574cd11d282f7388a3fe45ded46a"
+    },
+    {
+      "blob": "85d26e834dbf6ee0433f1194feaaadf9938c74a5",
+      "mode": "100644",
+      "path": "tests/kotlin/VisualEditorWitness.kt",
+      "sha256": "1af7060c17b34bd79eb1d5b671c57dd723491bb06428fbc9f68f23d2212304cd"
+    },
+    {
+      "blob": "6eb1fa8c75fd3bc35a2b8e3099dd845a1c30652b",
+      "mode": "100644",
+      "path": "tests/kotlin/fixtures/adaptive/AndroidClock.kt",
+      "sha256": "ddebe19a33ccb7e798dde0b512df16022c27253c0bac9a1c09c52b15a06b70ed"
+    },
+    {
+      "blob": "84f418e2bd5d24a1c34e0bb4e975abaaf0aba164",
+      "mode": "100644",
+      "path": "tests/kotlin/fixtures/adaptive/AndroidIntent.kt",
+      "sha256": "99a64622403bf339b7223715026ce7914731f8a096829f4c1475941c584614a6"
+    },
+    {
+      "blob": "e5cb1b6d8b8fe38eeb0d1ab5051130f2859541ac",
+      "mode": "100644",
+      "path": "tests/kotlin/fixtures/adaptive/AndroidLog.kt",
+      "sha256": "85acf43a5b179b283bd6a07c98d42ae6b1702b57d0f43f55310d8fac92867730"
+    },
+    {
+      "blob": "f915906eabaadc12bd322912c60dfec67debc849",
+      "mode": "100644",
+      "path": "tests/kotlin/fixtures/adaptive/Application.kt",
+      "sha256": "5b1d1eb443132e8ed6ccbe4cc16da33d66c57a9ae4c52e29550ca4fca84bf4b4"
+    },
+    {
+      "blob": "5220834b0e038afc71bce588f959065270144a9b",
+      "mode": "100644",
+      "path": "tests/kotlin/fixtures/adaptive/Transport.kt",
+      "sha256": "4930e118b92f4d3ae3909ca83728eaf2be36a3ff065d1503e7bfe278b45fd8c9"
+    },
+    {
+      "blob": "1af79f5b9248c434e1ef26b278f69d7807ccf0a5",
+      "mode": "100644",
+      "path": "tests/kotlin/fixtures/hf04/AndroidPreferences.kt",
+      "sha256": "d49b4addbdff5b29b0d0a04067f836c6b4ccb81b94e438677ae41fb4f721a4f4"
+    },
+    {
+      "blob": "462a700cb1bfe66b3d9a456d8ec92edccbee5b12",
+      "mode": "100644",
+      "path": "tests/kotlin/fixtures/hf04/ComposeState.kt",
+      "sha256": "c7212d9fa8314d3ed53987089e3482bd0d68389868a5e0feaafaf4efdc853de1"
+    },
+    {
+      "blob": "1ddef3e71cca7d1883e9c3cc210bcdc76b29402a",
+      "mode": "100644",
+      "path": "tests/kotlin/fixtures/hf04/PreferencesEdit.kt",
+      "sha256": "76cdaeae3adac5a9ec5ba09a88865b21f34296ae8a08f184ed0ba40e246e8d3d"
+    },
+    {
+      "blob": "f7d5143662dc4d441210d5edf4f4765de402a3de",
+      "mode": "100644",
+      "path": "tests/test_compatibility.py",
+      "sha256": "3da4487dbf10f09f19dddc6e729c8fa8e2f27020c7891418b7b104b42ee0c6f0"
+    },
+    {
+      "blob": "faba8edf82bd3537d3727757853d0e82914d197f",
+      "mode": "100644",
+      "path": "tests/test_fork_isolation.py",
+      "sha256": "d7a17043be78d1e4ea77ac6ad59135ebe4083b85d4cd6a30669377c1e4c4bccc"
+    },
+    {
+      "blob": "b5c3f329d65f93a10b1f4abe27ac495ff6a0e69c",
+      "mode": "100644",
+      "path": "tests/test_historical_replay.py",
+      "sha256": "8dee2cdaa4d7352227e8d66f3e46fc9f520e4fa2ea97c0bdb01a8358a8b03eae"
+    },
+    {
+      "blob": "9a87cf97fe0b2ec98adc623c99cf47c98364288c",
+      "mode": "100644",
+      "path": "tests/test_history_equivalence.py",
+      "sha256": "2de5954e4d38ba08ea9ca5aaa961bd8d8ae1fd8a7f2bfa7ffbc3618b2349082e"
+    },
+    {
+      "blob": "83d571b6bb43644f613a64b23f08eab1917488c0",
+      "mode": "100644",
+      "path": "tests/test_hosted_gradle.py",
+      "sha256": "b32bf98da84f0f5489abcf3cc32f8408514ae6c4680a0f345bac9b7f8d2f84c8"
+    },
+    {
+      "blob": "ffb3be25d68bad619ff6cd9eb8a5401713b6e3dd",
+      "mode": "100644",
+      "path": "tests/test_instadmx.py",
+      "sha256": "746271435adf20d74f97ad7b4be7d0651f2ec823f1c333ba2884aef7f0db1d62"
+    },
+    {
+      "blob": "dcbb5631cfcc6bc2c92b983f285dc64a4be60cc4",
+      "mode": "100644",
+      "path": "tests/test_integration_contract.py",
+      "sha256": "58a391a27a6730a1751c792cf9b98ba1a452fba08cf2a48306cf77fa9225dbd8"
+    },
+    {
+      "blob": "5c82788435f0a2ed448af65ffdf56ec1304be447",
+      "mode": "100644",
+      "path": "tests/test_limited_media_sql.py",
+      "sha256": "6b357d2ca91a2381b9ae1711e926c8213734ac92f9c9297ccb09135a648a24dd"
+    },
+    {
+      "blob": "e5effac1e949ffe3a6a1381a2f988b6863734b56",
+      "mode": "100644",
+      "path": "tests/test_m09_release.py",
+      "sha256": "99dc2376f08d6a02da00ebd3deb50f151a1cf552e36c6d47c159307ce63fcb37"
+    },
+    {
+      "blob": "8b8865612f8cab91a4c9d6140ffae33b1b848d4c",
+      "mode": "100644",
+      "path": "tests/test_m18_projection.py",
+      "sha256": "688f4ad032c481f9853c6145a40040ed563dfd12428aa124fb27caffade9771a"
+    },
+    {
+      "blob": "ef958302db2fa3c1e4452309ede83e2e82011aee",
+      "mode": "100644",
+      "path": "tests/test_main_compatibility.py",
+      "sha256": "fad0bb44270fb8b2db0fefe187b6a7ad30f2d9693d7c53fc475f1ad62da33d23"
+    },
+    {
+      "blob": "6cd16d53c8a91c7ea1559d0bef9ff2992611f112",
+      "mode": "100644",
+      "path": "tests/test_mirror_seed.py",
+      "sha256": "ef4909aea3e937f0b8f452ea1c94d18c2e42bafef90b99f06a69ec28903e3342"
+    },
+    {
+      "blob": "37f36e645b2aff146fb96b03a1ac06a8b5272343",
+      "mode": "100644",
+      "path": "tests/test_patch_policy.py",
+      "sha256": "8dbfd235ff3cbed7602b0869cdd264d6f800183ab3d3fc9f22865a5b241d3014"
+    },
+    {
+      "blob": "a5f3a0fe99cf47ca1e6de534faa3546ffad5b5a9",
+      "mode": "100644",
+      "path": "tests/test_patch_reconstruction.py",
+      "sha256": "8d226eb80e5ef377250c95de7665d5dc3719cbef3efd1a8fe787ea6377c503cc"
+    },
+    {
+      "blob": "d99d9326b38bee4d84cafbad60dbf71b60767c3a",
+      "mode": "100644",
+      "path": "tests/test_patch_stack_extraction.py",
+      "sha256": "6b7fed0ecd929f5a8af05f526af1b40622588bbc05b794df2ae2d6214157509b"
+    },
+    {
+      "blob": "80a2ba2beffa6f2743a6daf300a297de7ffa872b",
+      "mode": "100644",
+      "path": "tests/test_push_reconciliation.py",
+      "sha256": "b0040565a7d9ac0abf00aec4483fb5c1816917b4f533c000d83d49c175c699b6"
+    },
+    {
+      "blob": "37544838ca0cf5808cf33c0b120b7bb036f05bda",
+      "mode": "100644",
+      "path": "tests/test_reconstruction_recovery.py",
+      "sha256": "63f8c90b6b216ebb54ec8228b98ce3a33ebd06179b9fb96c2c672f397411074b"
+    },
+    {
+      "blob": "b97e6b6df6528a17d1b7e11a374a06bb02ffdea3",
+      "mode": "100644",
+      "path": "tests/test_release_foundation.py",
+      "sha256": "5251ca5798fd2bd72c50c08f430d3fdf797282755caf698b15c02048190ed542"
+    },
+    {
+      "blob": "fe4af1d66dccfb05154aa816c50bb1204999612d",
+      "mode": "100644",
+      "path": "tests/test_retained_source.py",
+      "sha256": "698fd8b362d629e8076959596a7a1800bc657234da078276236c9aec8c0ab47d"
+    },
+    {
+      "blob": "298764a1ffaca53e4c589a5dd39b09e3090e44d1",
+      "mode": "100644",
+      "path": "tests/test_source_drift.py",
+      "sha256": "897784a579938f19e64d0bce7f98dd5b9499907d6813020052e6d5c8ea58358d"
+    },
+    {
+      "blob": "c57a7c54d552f525e7e0ad6bb80ed681cbc04f7d",
+      "mode": "100644",
+      "path": "tests/test_sync_ownership.py",
+      "sha256": "96a6ad888356537dea55e890d57feb3f9460859b01f2672759fb1084d96767af"
+    }
+  ],
+  "schema": "instadmx.m18.lock.v1",
+  "tag": "v1.21.0",
+  "tag_object": "77c1f325e7c7e4d3e6c76830e2fc25e2200e8288",
+  "upstream": {
+    "commit": "3fe670e9179d5082f08a796b23977ee379d29086",
+    "tree": "bbd7f86bae6b4c833c3b35da8f671adf44dbe9d1"
+  }
+}

@@ -1,0 +1,29 @@
+diff --git a/app/src/main/java/com/goldrift/instadm/ui/chat/MessageActions.kt b/app/src/main/java/com/goldrift/instadm/ui/chat/MessageActions.kt
+index 1e47be81c737c9c1b570fc79a0cce477736fa7da..aba2b406a9bdf2c80acf34c08d0ca903967af071 100644
+--- a/app/src/main/java/com/goldrift/instadm/ui/chat/MessageActions.kt
++++ b/app/src/main/java/com/goldrift/instadm/ui/chat/MessageActions.kt
+@@ -87,14 +87,14 @@ fun ChatMessage.canPin(): Boolean =
+  */
+ fun ChatMessage.canForward(): Boolean {
+     if (!isServerMessage() || isAdminNotice() || isReactionLog()) return false
+-    if (media.any { it.viewOnce }) return false
++    if (media.any { it.isRestricted }) return false
+     return forwardText(this).isNotBlank() || forwardableMedia(this).isNotEmpty()
+ }
+ 
+ /** Direct media attachments that can be downloaded and re-uploaded when forwarding. */
+ fun forwardableMedia(message: ChatMessage): List<MessageMedia> =
+     message.media.filter { item ->
+-        !item.viewOnce &&
++        !item.isRestricted &&
+             !item.isLink &&
+             !item.isMusic &&
+             !item.isSharedMedia &&
+@@ -107,6 +107,7 @@ fun forwardableMedia(message: ChatMessage): List<MessageMedia> =
+  * there is no direct attachment to re-upload.
+  */
+ fun forwardText(message: ChatMessage): String {
++    if (message.media.any { it.isRestricted }) return ""
+     val trimmed = message.text.trim()
+     if (trimmed.isNotEmpty()) return trimmed
+     if (forwardableMedia(message).isNotEmpty()) return ""

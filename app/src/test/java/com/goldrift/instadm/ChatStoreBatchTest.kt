@@ -80,6 +80,7 @@ class ChatStoreBatchTest {
             localPath = "/tmp/voice.m4a",
             downloadState = AttachmentEntity.DOWNLOAD_READY,
             waveform = "[0.2,0.8]",
+            transcript = "See you tonight",
         )
 
         val plan = planServerMessageUpsert(
@@ -106,6 +107,7 @@ class ChatStoreBatchTest {
         assertEquals("/tmp/voice.m4a", plan.attachments.single().localPath)
         assertEquals(AttachmentEntity.DOWNLOAD_READY, plan.attachments.single().downloadState)
         assertEquals("[0.2,0.8]", plan.attachments.single().waveform)
+        assertEquals("See you tonight", plan.attachments.single().transcript)
 
         // Only mid.cleared had pre-existing reactions, so mid.plain and mid.echo skip DELETE.
         assertEquals(listOf("mid.cleared"), plan.reactionIdsToDelete)

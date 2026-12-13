@@ -53,6 +53,17 @@ internal class DemoSeeder(private val chatStore: ChatStore) {
         return checkNotNull(seed).olderConversations
     }
 
+    suspend fun folderPage(folder: String): JSONObject {
+        ensureSeeded()
+        val key = folder.trim().uppercase()
+        return checkNotNull(seed).folders[key]
+            ?: JSONObject()
+                .put("folder", key)
+                .put("threads", org.json.JSONArray())
+                .put("has_next_page", false)
+                .put("end_cursor", "")
+    }
+
     suspend fun thread(threadId: String): JSONObject {
         ensureSeeded()
         return createdGroups[threadId]
@@ -264,20 +275,83 @@ internal class DemoSeeder(private val chatStore: ChatStore) {
     }
 
     /** Removes a left group from the demo mailbox snapshot so pull-to-refresh does not resurrect it. */
-    suspend fun leaveGroup(threadId: String) {
+    suspend fun leaveGroup(threadId: String) = deleteThread(threadId)
+
+    /** Removes a deleted thread from the demo mailbox and folder snapshots so refresh does not resurrect it. */
+    suspend fun deleteThread(threadId: String) {
         if (threadId.isBlank()) return
         ensureSeeded()
         createdGroups.remove(threadId)
         createdGroupMembers.remove(threadId)
         mutex.withLock {
             val current = seed ?: return@withLock
-            val threads = current.mailbox.optJSONArray("threads") ?: return@withLock
-            val kept = org.json.JSONArray()
-            for (index in 0 until threads.length()) {
-                val item = threads.optJSONObject(index) ?: continue
-                if (item.optString("id") != threadId) kept.put(item)
+            removeThreadFromContainer(current.mailbox, threadId)
+            current.folders.values.forEach { removeThreadFromContainer(it, threadId) }
+        }
+    }
+
+    /** Moves a demo message request into the main inbox snapshot. */
+    suspend fun acceptMessageRequest(threadId: String) {
+        if (threadId.isBlank()) return
+        ensureSeeded()
+        mutex.withLock {
+            val current = seed ?: return@withLock
+            current.metaThreads[threadId]?.optJSONObject("thread")?.put("system_folder", "INBOX")
+            var moved: JSONObject? = null
+            current.folders.values.forEach { container ->
+                val removed = removeThreadFromContainer(container, threadId)
+                if (removed != null) moved = removed
             }
-            current.mailbox.put("threads", kept)
+            val item = moved ?: return@withLock
+            item.put("system_folder", "INBOX")
+            if (findMailboxThread(current.mailbox, threadId) == null) {
+                val existing = current.mailbox.optJSONArray("threads") ?: org.json.JSONArray()
+                val updated = org.json.JSONArray().put(item)
+                for (index in 0 until existing.length()) {
+                    updated.put(existing.get(index))
+                }
+                current.mailbox.put("threads", updated)
+            }
+        }
+    }
+
+    private fun removeThreadFromContainer(container: JSONObject, threadId: String): JSONObject? {
+        val threads = container.optJSONArray("threads") ?: return null
+        val kept = org.json.JSONArray()
+        var removed: JSONObject? = null
+        for (index in 0 until threads.length()) {
+            val item = threads.optJSONObject(index) ?: continue
+            if (item.optString("id") == threadId) {
+                removed = item
+            } else {
+                kept.put(item)
+            }
+        }
+        container.put("threads", kept)
+        return removed
+    }
+
+    /** Updates the in-memory demo mute flag so later refreshes preserve the toggle. */
+    suspend fun setMuted(threadId: String, isMuted: Boolean) {
+        if (threadId.isBlank()) return
+        ensureSeeded()
+        mutex.withLock {
+            val current = seed ?: return@withLock
+            current.metaThreads[threadId]?.optJSONObject("thread")?.put("is_muted", isMuted)
+            findMailboxThread(current.mailbox, threadId)?.put("is_muted", isMuted)
+            createdGroups[threadId]?.optJSONObject("thread")?.put("is_muted", isMuted)
+        }
+    }
+
+    /** Updates the in-memory demo pin flag so later refreshes preserve the toggle. */
+    suspend fun setPinned(threadId: String, isPinned: Boolean) {
+        if (threadId.isBlank()) return
+        ensureSeeded()
+        mutex.withLock {
+            val current = seed ?: return@withLock
+            current.metaThreads[threadId]?.optJSONObject("thread")?.put("is_pinned", isPinned)
+            findMailboxThread(current.mailbox, threadId)?.put("is_pinned", isPinned)
+            createdGroups[threadId]?.optJSONObject("thread")?.put("is_pinned", isPinned)
         }
     }
 
@@ -330,6 +404,7 @@ internal class DemoSeeder(private val chatStore: ChatStore) {
     private suspend fun seedLocked() {
         val built = DemoData.build(System.currentTimeMillis())
         chatStore.ingestMailbox(built.mailbox)
+        built.folders.forEach { (folder, json) -> chatStore.ingestFolder(json, folder) }
         built.fullThreads.values.forEach { chatStore.ingestThread(it) }
         seed = built
     }

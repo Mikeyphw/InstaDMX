@@ -1,7 +1,10 @@
 package com.goldrift.instadm
 
 import com.goldrift.instadm.data.BackgroundSyncMode
+import com.goldrift.instadm.data.RealtimeBus
+import com.goldrift.instadm.data.RealtimeStatus
 import com.goldrift.instadm.service.BackgroundSyncPlan
+import com.goldrift.instadm.service.ForegroundRealtimeWatch
 import com.goldrift.instadm.service.PeriodicSyncBackend
 import com.goldrift.instadm.service.PeriodicSyncRunner
 import com.goldrift.instadm.service.SyncIncomingMessage
@@ -97,6 +100,18 @@ class BackgroundSyncTest {
                 isForeground = true,
             ),
         )
+    }
+
+    @Test
+    fun idleForegroundWatchStopPreservesRealtimeServiceStatus() {
+        RealtimeBus.setStatus(RealtimeStatus.Connected)
+        try {
+            val watch = ForegroundRealtimeWatch { null }
+            watch.stop()
+            assertEquals(RealtimeStatus.Connected, RealtimeBus.status.value)
+        } finally {
+            RealtimeBus.setStatus(RealtimeStatus.Stopped)
+        }
     }
 
     @Test

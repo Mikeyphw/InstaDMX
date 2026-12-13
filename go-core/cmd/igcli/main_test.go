@@ -106,6 +106,26 @@ func TestPrintThread(t *testing.T) {
 	}
 }
 
+func TestPrintThreadUsesParticipantNickname(t *testing.T) {
+	detail := &igcore.ThreadDetailView{
+		ProtocolVersion: "test",
+		Thread: igcore.ThreadView{
+			ID:    "short-id",
+			Title: "Maya",
+			Participants: []igcore.ParticipantView{
+				{IGID: "ig-maya", FBID: 222, Username: "maya.chen", Name: "Maya Chen", Nickname: "Maya"},
+			},
+		},
+	}
+
+	var output bytes.Buffer
+	printThread(&output, detail)
+
+	if got := output.String(); !strings.Contains(got, "Participants: Maya\n") {
+		t.Errorf("output does not use nickname in Participants line:\n%s", got)
+	}
+}
+
 func TestDisplayMessageText(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -919,6 +939,18 @@ func TestMembershipCommandValidation(t *testing.T) {
 	if err := runLeave([]string{}, &stdout, &stderr); err == nil || !strings.Contains(err.Error(), "usage: igcli leave") {
 		t.Errorf("leave missing thread error = %v", err)
 	}
+	if err := runDeleteThread([]string{}, &stdout, &stderr); err == nil || !strings.Contains(err.Error(), "usage: igcli delete-thread") {
+		t.Errorf("delete-thread missing thread error = %v", err)
+	}
+	if err := runDeleteThread([]string{"  ", "--cookie-header", "sessionid=a; csrftoken=b; ds_user_id=1"}, &stdout, &stderr); err == nil || !strings.Contains(err.Error(), "thread ID is empty") {
+		t.Errorf("delete-thread blank thread error = %v", err)
+	}
+	if err := runAcceptRequest([]string{}, &stdout, &stderr); err == nil || !strings.Contains(err.Error(), "usage: igcli accept-request") {
+		t.Errorf("accept-request missing thread error = %v", err)
+	}
+	if err := runAcceptRequest([]string{"  ", "--cookie-header", "sessionid=a; csrftoken=b; ds_user_id=1"}, &stdout, &stderr); err == nil || !strings.Contains(err.Error(), "thread ID is empty") {
+		t.Errorf("accept-request blank thread error = %v", err)
+	}
 }
 
 func TestPrintCreateGroupResult(t *testing.T) {
@@ -1056,5 +1088,22 @@ func TestGroupCommandValidation(t *testing.T) {
 				t.Errorf("error = %v, want %q", err, test.want)
 			}
 		})
+	}
+}
+
+func TestWriteSyncStateFilePermissionsAndFormatEvent(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "nested", "watch-state.json")
+	if err := writeSyncStateFile(path, []byte(`{"version":1,"seq_id":42}`)); err != nil {
+		t.Fatalf("writeSyncStateFile: %v", err)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatalf("stat: %v", err)
+	}
+	if got := info.Mode().Perm(); got != 0o600 {
+		t.Errorf("permissions = %o, want 0600", got)
+	}
+	if line := formatEvent(igcore.Event{Type: "sync.state", SeqID: 42}); line != "" {
+		t.Errorf("formatEvent(sync.state) = %q, want empty", line)
 	}
 }

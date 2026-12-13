@@ -12,6 +12,16 @@ object OutboxState {
     const val FAILED = "failed"
 }
 
+object OutboxKind {
+    const val TEXT = "text"
+    const val MEDIA = "media"
+    const val REACTION = "reaction"
+    const val EDIT = "edit"
+    const val UNSEND = "unsend"
+    const val PIN = "pin"
+    const val READ = "read"
+}
+
 /**
  * Durable queue for outgoing work. A send survives process death and retries
  * with the same OTID, so Instagram can deduplicate it.
@@ -26,7 +36,7 @@ object OutboxState {
 data class OutboxEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     @ColumnInfo(name = "thread_id") val threadId: String,
-    /** text, media, reaction, edit, unsend, read */
+    /** One of [OutboxKind]: text, media, reaction, edit, unsend, pin, read. */
     val kind: String,
     /** Kind-specific JSON payload, including absolute media paths. */
     @ColumnInfo(name = "payload_json") val payloadJson: String = "{}",

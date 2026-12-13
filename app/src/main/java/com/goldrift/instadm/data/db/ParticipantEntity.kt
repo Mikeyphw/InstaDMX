@@ -25,6 +25,8 @@ data class ParticipantEntity(
     val fbid: Long = 0,
     val username: String = "",
     val name: String = "",
+    /** Chat-specific nickname from `ThreadInfo.Nicknames`; empty when none is set. */
+    val nickname: String = "",
     @ColumnInfo(name = "avatar_url") val avatarUrl: String = "",
     @ColumnInfo(name = "is_viewer") val isViewer: Boolean = false,
 )

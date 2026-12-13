@@ -1,8 +1,8 @@
 // Package mobile exposes a JSON-only, gomobile-friendly wrapper around igcore.
 // Request methods run with their own timeout; StartWatch streams JSON events on
-// a callback until StopWatch. ExportCookiesJSON is the only method that returns
-// session cookies, for encrypted persistence; bootstrap tokens are never
-// exposed.
+// a callback until StopWatch. ExportCookiesJSON and ExportSyncStateJSON are the
+// only methods that return sensitive session material, for encrypted
+// persistence; bootstrap tokens are never emitted in watch events.
 package mobile
 
 import (
@@ -75,6 +75,30 @@ func (c *Client) ExportCookiesJSON() (string, error) {
 		return "", err
 	}
 	return client.ExportCookiesJSON()
+}
+
+// LoadSyncStateJSON restores a previously exported realtime sync cursor and
+// cached reconnection configs before StartWatch.
+func (c *Client) LoadSyncStateJSON(stateJSON string) error {
+	client, err := c.client()
+	if err != nil {
+		return err
+	}
+	return client.LoadSyncState([]byte(stateJSON))
+}
+
+// ExportSyncStateJSON returns the current seq_id and cached reconnection state
+// as JSON for encrypted persistence across restarts.
+func (c *Client) ExportSyncStateJSON() (string, error) {
+	client, err := c.client()
+	if err != nil {
+		return "", err
+	}
+	data, err := client.ExportSyncState()
+	if err != nil {
+		return "", err
+	}
+	return string(data), nil
 }
 
 func Version() string {
@@ -206,6 +230,21 @@ func (c *Client) MailboxPageJSON(cursor string, limit int32, timeoutSeconds int3
 	return encode(page)
 }
 
+func (c *Client) FolderPageJSON(folder, cursor string, limit int32, timeoutSeconds int32) (string, error) {
+	client, err := c.client()
+	if err != nil {
+		return "", err
+	}
+	ctx, cancel := timeoutContext(timeoutSeconds)
+	defer cancel()
+
+	page, err := client.LoadFolderPage(ctx, folder, cursor, int(limit))
+	if err != nil {
+		return "", err
+	}
+	return encode(page)
+}
+
 func (c *Client) SearchUsersJSON(query string, timeoutSeconds int32) (string, error) {
 	client, err := c.client()
 	if err != nil {
@@ -230,6 +269,81 @@ func (c *Client) ProfileJSON(igid string, timeoutSeconds int32) (string, error) 
 	defer cancel()
 
 	view, err := client.GetProfile(ctx, igid)
+	if err != nil {
+		return "", err
+	}
+	return encode(view)
+}
+
+func (c *Client) NotesTrayJSON(timeoutSeconds int32) (string, error) {
+	client, err := c.client()
+	if err != nil {
+		return "", err
+	}
+	ctx, cancel := timeoutContext(timeoutSeconds)
+	defer cancel()
+
+	view, err := client.GetNotesTray(ctx)
+	if err != nil {
+		return "", err
+	}
+	return encode(view)
+}
+
+func (c *Client) CreateNoteJSON(text string, timeoutSeconds int32) (string, error) {
+	client, err := c.client()
+	if err != nil {
+		return "", err
+	}
+	ctx, cancel := timeoutContext(timeoutSeconds)
+	defer cancel()
+
+	note, err := client.CreateNote(ctx, text)
+	if err != nil {
+		return "", err
+	}
+	return encode(note)
+}
+
+func (c *Client) DeleteNoteJSON(trayItemID string, timeoutSeconds int32) (string, error) {
+	client, err := c.client()
+	if err != nil {
+		return "", err
+	}
+	ctx, cancel := timeoutContext(timeoutSeconds)
+	defer cancel()
+
+	result, err := client.DeleteNote(ctx, trayItemID)
+	if err != nil {
+		return "", err
+	}
+	return encode(result)
+}
+
+func (c *Client) ReplyNoteJSON(trayItemID, otherUserIGID, text string, timeoutSeconds int32) (string, error) {
+	client, err := c.client()
+	if err != nil {
+		return "", err
+	}
+	ctx, cancel := timeoutContext(timeoutSeconds)
+	defer cancel()
+
+	result, err := client.ReplyToNote(ctx, trayItemID, otherUserIGID, text)
+	if err != nil {
+		return "", err
+	}
+	return encode(result)
+}
+
+func (c *Client) TranscribeAudioJSON(attachmentFBID string, timeoutSeconds int32) (string, error) {
+	client, err := c.client()
+	if err != nil {
+		return "", err
+	}
+	ctx, cancel := timeoutContext(timeoutSeconds)
+	defer cancel()
+
+	view, err := client.TranscribeAudio(ctx, attachmentFBID)
 	if err != nil {
 		return "", err
 	}
@@ -263,6 +377,10 @@ func (c *Client) SendTextJSON(threadID, text, replyTo, otid string, timeoutSecon
 }
 
 func (c *Client) SendTextWithMentionsJSON(threadID, text, replyTo, otid, mentionsJSON string, timeoutSeconds int32) (string, error) {
+	return c.SendTextForwardedJSON(threadID, text, replyTo, otid, mentionsJSON, "", false, timeoutSeconds)
+}
+
+func (c *Client) SendTextForwardedJSON(threadID, text, replyTo, otid, mentionsJSON, forwardedFromThreadID string, forwardedFromOwn bool, timeoutSeconds int32) (string, error) {
 	client, err := c.client()
 	if err != nil {
 		return "", err
@@ -273,10 +391,17 @@ func (c *Client) SendTextWithMentionsJSON(threadID, text, replyTo, otid, mention
 			return "", fmt.Errorf("parse mentions: %w", err)
 		}
 	}
+	var forward *igcore.ForwardInfo
+	if src := strings.TrimSpace(forwardedFromThreadID); src != "" {
+		forward = &igcore.ForwardInfo{
+			SourceThreadID: src,
+			FromOwnMessage: forwardedFromOwn,
+		}
+	}
 	ctx, cancel := timeoutContext(timeoutSeconds)
 	defer cancel()
 
-	result, err := client.SendTextWithMentions(ctx, threadID, text, replyTo, otid, mentions)
+	result, err := client.SendTextForwarded(ctx, threadID, text, replyTo, otid, mentions, forward)
 	if err != nil {
 		return "", err
 	}
@@ -379,6 +504,49 @@ func (c *Client) SetTypingJSON(threadID string, typing bool, timeoutSeconds int3
 	})
 }
 
+// RequestPresenceJSON registers FBIDs for presence updates. Updates arrive
+// as "presence" watch events once StartWatch is running.
+func (c *Client) RequestPresenceJSON(fbidsJSON string, timeoutSeconds int32) (string, error) {
+	client, err := c.client()
+	if err != nil {
+		return "", err
+	}
+	var fbids []int64
+	if err := json.Unmarshal([]byte(strings.TrimSpace(fbidsJSON)), &fbids); err != nil {
+		return "", fmt.Errorf("parse presence FBIDs: %w", err)
+	}
+	ctx, cancel := timeoutContext(timeoutSeconds)
+	defer cancel()
+
+	requested, err := client.RequestPresence(ctx, fbids)
+	if err != nil {
+		return "", err
+	}
+	return encode(&igcore.PresenceRequestResult{
+		ProtocolVersion: igcore.ProtocolVersion,
+		Requested:       requested,
+	})
+}
+
+// SetPresenceActiveJSON sets whether this client reports itself as active and
+// foregrounded on the presence stream.
+func (c *Client) SetPresenceActiveJSON(active bool, timeoutSeconds int32) (string, error) {
+	client, err := c.client()
+	if err != nil {
+		return "", err
+	}
+	ctx, cancel := timeoutContext(timeoutSeconds)
+	defer cancel()
+
+	if err := client.SetPresenceActive(ctx, active); err != nil {
+		return "", err
+	}
+	return encode(&igcore.PresenceActiveResult{
+		ProtocolVersion: igcore.ProtocolVersion,
+		Active:          active,
+	})
+}
+
 func (c *Client) SendMediaJSON(threadID, filename, mimeType string, data []byte, replyTo, otid string, timeoutSeconds int32) (string, error) {
 	client, err := c.client()
 	if err != nil {
@@ -395,14 +563,25 @@ func (c *Client) SendMediaJSON(threadID, filename, mimeType string, data []byte,
 }
 
 func (c *Client) SendMediaPathJSON(threadID, filePath, filename, mimeType, replyTo, otid string, timeoutSeconds int32) (string, error) {
+	return c.SendMediaPathForwardedJSON(threadID, filePath, filename, mimeType, replyTo, otid, "", false, timeoutSeconds)
+}
+
+func (c *Client) SendMediaPathForwardedJSON(threadID, filePath, filename, mimeType, replyTo, otid, forwardedFromThreadID string, forwardedFromOwn bool, timeoutSeconds int32) (string, error) {
 	client, err := c.client()
 	if err != nil {
 		return "", err
 	}
+	var forward *igcore.ForwardInfo
+	if src := strings.TrimSpace(forwardedFromThreadID); src != "" {
+		forward = &igcore.ForwardInfo{
+			SourceThreadID: src,
+			FromOwnMessage: forwardedFromOwn,
+		}
+	}
 	ctx, cancel := timeoutContext(timeoutSeconds)
 	defer cancel()
 
-	result, err := client.SendMediaFile(ctx, threadID, filePath, filename, mimeType, replyTo, otid)
+	result, err := client.SendMediaFileForwarded(ctx, threadID, filePath, filename, mimeType, replyTo, otid, forward)
 	if err != nil {
 		return "", err
 	}
@@ -425,14 +604,25 @@ func (c *Client) SendVoiceJSON(threadID, filename, mimeType string, data []byte,
 }
 
 func (c *Client) SendVoicePathJSON(threadID, filePath, filename, mimeType, waveformJSON, replyTo, otid string, timeoutSeconds int32) (string, error) {
+	return c.SendVoicePathForwardedJSON(threadID, filePath, filename, mimeType, waveformJSON, replyTo, otid, "", false, timeoutSeconds)
+}
+
+func (c *Client) SendVoicePathForwardedJSON(threadID, filePath, filename, mimeType, waveformJSON, replyTo, otid, forwardedFromThreadID string, forwardedFromOwn bool, timeoutSeconds int32) (string, error) {
 	client, err := c.client()
 	if err != nil {
 		return "", err
 	}
+	var forward *igcore.ForwardInfo
+	if src := strings.TrimSpace(forwardedFromThreadID); src != "" {
+		forward = &igcore.ForwardInfo{
+			SourceThreadID: src,
+			FromOwnMessage: forwardedFromOwn,
+		}
+	}
 	ctx, cancel := timeoutContext(timeoutSeconds)
 	defer cancel()
 
-	result, err := client.SendVoiceFile(ctx, threadID, filePath, filename, mimeType, waveformJSON, replyTo, otid)
+	result, err := client.SendVoiceFileForwarded(ctx, threadID, filePath, filename, mimeType, waveformJSON, replyTo, otid, forward)
 	if err != nil {
 		return "", err
 	}
@@ -527,6 +717,36 @@ func (c *Client) LeaveGroupJSON(threadID string, timeoutSeconds int32) (string, 
 	defer cancel()
 
 	result, err := client.LeaveGroup(ctx, threadID)
+	if err != nil {
+		return "", err
+	}
+	return encode(result)
+}
+
+func (c *Client) DeleteThreadJSON(threadID string, markAsSpam bool, timeoutSeconds int32) (string, error) {
+	client, err := c.client()
+	if err != nil {
+		return "", err
+	}
+	ctx, cancel := timeoutContext(timeoutSeconds)
+	defer cancel()
+
+	result, err := client.DeleteThread(ctx, threadID, markAsSpam)
+	if err != nil {
+		return "", err
+	}
+	return encode(result)
+}
+
+func (c *Client) AcceptMessageRequestJSON(threadID string, timeoutSeconds int32) (string, error) {
+	client, err := c.client()
+	if err != nil {
+		return "", err
+	}
+	ctx, cancel := timeoutContext(timeoutSeconds)
+	defer cancel()
+
+	result, err := client.AcceptMessageRequest(ctx, threadID)
 	if err != nil {
 		return "", err
 	}
@@ -673,10 +893,10 @@ func (c *Client) DownloadMediaJSON(threadID, messageID string, part int32, destP
 	return encode(result)
 }
 
-// DownloadSharedMediaJSON downloads a shared reel by its Instagram media ID.
-// It does not need the source thread or message, so it works for reels that
-// are older than the newest thread page.
-func (c *Client) DownloadSharedMediaJSON(mediaID, shortcode, destPath string, timeoutSeconds int32) (string, error) {
+// DownloadSharedMediaJSON downloads a shared reel, post, or story by its
+// Instagram media ID and share URL. It does not need the source thread or
+// message, so it works for shares older than the newest thread page.
+func (c *Client) DownloadSharedMediaJSON(mediaID, shortcode, targetURL, destPath string, timeoutSeconds int32) (string, error) {
 	client, err := c.client()
 	if err != nil {
 		return "", err
@@ -684,7 +904,7 @@ func (c *Client) DownloadSharedMediaJSON(mediaID, shortcode, destPath string, ti
 	ctx, cancel := timeoutContext(timeoutSeconds)
 	defer cancel()
 
-	result, err := client.DownloadSharedMedia(ctx, mediaID, shortcode, destPath)
+	result, err := client.DownloadSharedMedia(ctx, mediaID, shortcode, targetURL, destPath)
 	if err != nil {
 		return "", err
 	}

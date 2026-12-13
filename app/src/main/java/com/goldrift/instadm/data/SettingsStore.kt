@@ -63,6 +63,9 @@ class SettingsStore(
     fun setSendReadReceipts(value: Boolean) =
         update { it.copy(sendReadReceipts = value) }
 
+    fun setShowOnlineStatus(value: Boolean) =
+        update { it.copy(showOnlineStatus = value) }
+
     fun setShowNotificationPreviews(value: Boolean) =
         update { it.copy(showNotificationPreviews = value) }
 
@@ -83,6 +86,12 @@ class SettingsStore(
 
     fun setAutoCheckUpdates(value: Boolean) =
         update { it.copy(autoCheckUpdates = value) }
+
+    fun setNotesEnabled(value: Boolean) =
+        update { it.copy(notesEnabled = value) }
+
+    fun setVoiceTranscriptionConsent(value: Boolean) =
+        update { it.copy(voiceTranscriptionConsent = value) }
 
     fun reset() {
         state = State(AppSettings(), state.revision + 1)
@@ -110,10 +119,13 @@ class SettingsStore(
         private const val KEY_DOUBLE_TAP_EMOJI = "double_tap_emoji"
         private const val KEY_SEND_TYPING = "send_typing"
         private const val KEY_SEND_READ_RECEIPTS = "send_read_receipts"
+        private const val KEY_SHOW_ONLINE_STATUS = "show_online_status"
         private const val KEY_NOTIFICATION_PREVIEWS = "notification_previews"
         private const val KEY_BACKGROUND_SYNC_MODE = "background_sync_mode"
         private const val KEY_VOICE_BACKGROUND = "voice_background_playback"
         private const val KEY_AUTO_CHECK_UPDATES = "auto_check_updates"
+        private const val KEY_NOTES_ENABLED = "notes_enabled"
+        private const val KEY_VOICE_TRANSCRIPTION_CONSENT = "voice_transcription_consent"
 
         fun create(context: Context): SettingsStore {
             val prefs = context.applicationContext
@@ -140,6 +152,10 @@ class SettingsStore(
                     KEY_SEND_READ_RECEIPTS,
                     defaults.sendReadReceipts,
                 ),
+                showOnlineStatus = prefs.booleanOr(
+                    KEY_SHOW_ONLINE_STATUS,
+                    defaults.showOnlineStatus,
+                ),
                 showNotificationPreviews = prefs.booleanOr(
                     KEY_NOTIFICATION_PREVIEWS,
                     defaults.showNotificationPreviews,
@@ -156,6 +172,14 @@ class SettingsStore(
                 autoCheckUpdates = prefs.booleanOr(
                     KEY_AUTO_CHECK_UPDATES,
                     defaults.autoCheckUpdates,
+                ),
+                notesEnabled = prefs.booleanOr(
+                    KEY_NOTES_ENABLED,
+                    defaults.notesEnabled,
+                ),
+                voiceTranscriptionConsent = prefs.booleanOr(
+                    KEY_VOICE_TRANSCRIPTION_CONSENT,
+                    defaults.voiceTranscriptionConsent,
                 ),
             )
         }
@@ -175,10 +199,13 @@ class SettingsStore(
                 putString(KEY_DOUBLE_TAP_EMOJI, settings.doubleTapEmoji)
                 putBoolean(KEY_SEND_TYPING, settings.sendTypingIndicators)
                 putBoolean(KEY_SEND_READ_RECEIPTS, settings.sendReadReceipts)
+                putBoolean(KEY_SHOW_ONLINE_STATUS, settings.showOnlineStatus)
                 putBoolean(KEY_NOTIFICATION_PREVIEWS, settings.showNotificationPreviews)
                 putString(KEY_BACKGROUND_SYNC_MODE, settings.backgroundSyncMode.storedValue)
                 putBoolean(KEY_VOICE_BACKGROUND, settings.voiceBackgroundPlayback)
                 putBoolean(KEY_AUTO_CHECK_UPDATES, settings.autoCheckUpdates)
+                putBoolean(KEY_NOTES_ENABLED, settings.notesEnabled)
+                putBoolean(KEY_VOICE_TRANSCRIPTION_CONSENT, settings.voiceTranscriptionConsent)
             }
         }
     }

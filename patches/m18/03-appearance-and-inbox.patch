@@ -1,0 +1,595 @@
+diff --git a/app/src/main/java/com/goldrift/instadm/ui/chat/TranscriptLayout.kt b/app/src/main/java/com/goldrift/instadm/ui/chat/TranscriptLayout.kt
+index 52618e7019a209e70e5fad7ebbb7a2f3250fe164..e6478d9eed69d624e5da649cc15b380656cca499 100644
+--- a/app/src/main/java/com/goldrift/instadm/ui/chat/TranscriptLayout.kt
++++ b/app/src/main/java/com/goldrift/instadm/ui/chat/TranscriptLayout.kt
+@@ -173,7 +173,7 @@ fun messageContentType(message: ChatMessage): String {
+         message.media.any { it.isVoiceNote } -> "voice"
+         message.media.any { it.isMusic } -> "music"
+         message.media.any { it.isLiveLocation } -> "location"
+-        message.media.any { (it.isLink || it.isSharedMedia) && !it.viewOnce } -> "share"
++        message.media.any { (it.isLink || it.isSharedMedia) && !it.isRestricted } -> "share"
+         message.media.isNotEmpty() || message.localMedia != null -> "media"
+         else -> "text"
+     }
+@@ -301,7 +301,7 @@ data class ReplyThumbnail(
+  */
+ fun ChatMessage.replyThumbnail(): ReplyThumbnail? {
+     for (item in media) {
+-        if (item.viewOnce || item.isAudio) continue
++        if (item.isRestricted || item.isAudio) continue
+         val isVideoMedia = item.isVideo && item.type != "gif"
+         val url = if (item.isSticker) item.stickerUrl else item.thumbnailUrl
+         if (!item.isVideo && !item.isLink && !item.isSharedMedia && item.localPath.isNotBlank()) {
+diff --git a/app/src/main/java/com/goldrift/instadm/ui/inbox/InboxScreen.kt b/app/src/main/java/com/goldrift/instadm/ui/inbox/InboxScreen.kt
+index e3fa3d65d32650dc04254da87977c3739f0e85ef..02679b0936bdff7143a52f87ec6efcc915c73ab4 100644
+--- a/app/src/main/java/com/goldrift/instadm/ui/inbox/InboxScreen.kt
++++ b/app/src/main/java/com/goldrift/instadm/ui/inbox/InboxScreen.kt
+@@ -18,6 +18,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
+ import androidx.compose.material3.ripple
+ import androidx.compose.foundation.layout.Arrangement
+ import androidx.compose.foundation.layout.Box
++import androidx.compose.foundation.layout.FlowRow
+ import androidx.compose.foundation.layout.Column
+ import androidx.compose.foundation.layout.PaddingValues
+ import androidx.compose.foundation.layout.Row
+@@ -110,6 +111,7 @@ import androidx.compose.runtime.LaunchedEffect
+ import androidx.compose.runtime.SideEffect
+ import androidx.compose.runtime.derivedStateOf
+ import androidx.compose.runtime.getValue
++import androidx.compose.runtime.key
+ import androidx.compose.runtime.mutableStateOf
+ import androidx.compose.runtime.remember
+ import androidx.compose.runtime.rememberCoroutineScope
+@@ -117,6 +119,13 @@ import androidx.compose.runtime.rememberUpdatedState
+ import androidx.compose.runtime.saveable.rememberSaveable
+ import androidx.compose.runtime.setValue
+ import androidx.compose.runtime.snapshotFlow
++import androidx.compose.material3.FilterChip
++import io.github.mikeyphw.instadmx.appearance.visibleInboxRows
++import io.github.mikeyphw.instadmx.appearance.showPreview
++import io.github.mikeyphw.instadmx.appearance.hasTrailingMetadata
++import io.github.mikeyphw.instadmx.appearance.inboxHasOlderAction
++import io.github.mikeyphw.instadmx.appearance.shouldAutoLoadInbox
++import io.github.mikeyphw.instadmx.appearance.LocalChatAppearance
+ import androidx.compose.ui.Alignment
+ import androidx.compose.ui.Modifier
+ import androidx.compose.ui.draw.clip
+@@ -234,7 +243,11 @@ fun InboxScreen(
+     onCreateNote: suspend (String) -> String? = { null },
+     onDeleteNote: suspend (String) -> String? = { null },
+ ) {
+-    val listState = rememberLazyListState()
++    val appearance = LocalChatAppearance.current.inbox
++    var unreadOnly by rememberSaveable(appearance.filterBar) { mutableStateOf(false) }
++    val filtering = appearance.filterBar && unreadOnly
++    val visibleConversations = visibleInboxRows(conversations, appearance.filterBar, unreadOnly) { it.hasUnread }
++    val listState = key(filtering, selectedFolder) { rememberLazyListState() }
+     var optionsTargetId by remember { mutableStateOf<String?>(null) }
+     var showNoteComposer by remember { mutableStateOf(false) }
+     var detailNote by remember { mutableStateOf<InboxNote?>(null) }
+@@ -472,7 +485,7 @@ fun InboxScreen(
+                             )
+                         }
+ 
+-                        conversations.isEmpty() -> {
++                        conversations.isEmpty() && !inboxHasOlderAction(hasMoreConversations, isLoadingMore, moreError) && !(notesEnabled && selectedFolder == InboxFolder.Inbox) -> {
+                             val (emptyIcon, emptyTitle, emptyBody) = when (selectedFolder) {
+                                 InboxFolder.Inbox -> Triple(
+                                     Icons.Rounded.Forum,
+@@ -546,6 +559,9 @@ fun InboxScreen(
+                                 modifier = Modifier.testTag("notes_tray"),
+                             )
+                         }
++                        if (appearance.filterBar) {
++                            InboxFilterBar(unreadOnly = unreadOnly, onChange = { unreadOnly = it })
++                        }
+                         val navBarBottom = WindowInsets.navigationBars
+                             .asPaddingValues()
+                             .calculateBottomPadding()
+@@ -556,16 +572,13 @@ fun InboxScreen(
+                             hasMoreConversations,
+                             isLoadingMore,
+                             moreError,
++                            filtering,
++                            status,
+                         ) {
+                             derivedStateOf {
+-                                if (!hasMoreConversations || isLoadingMore || moreError) {
+-                                    false
+-                                } else {
+-                                    val info = listState.layoutInfo
+-                                    val lastVisible = info.visibleItemsInfo.lastOrNull()?.index
+-                                    lastVisible != null &&
+-                                        lastVisible >= info.totalItemsCount - 3
+-                                }
++                                val info = listState.layoutInfo
++                                shouldAutoLoadInbox(filtering, hasMoreConversations, isLoadingMore, moreError,
++                                    status == InboxStatus.Loading, info.visibleItemsInfo.lastOrNull()?.index, info.totalItemsCount)
+                             }
+                         }
+                         LaunchedEffect(loadMoreNow, conversations.size) {
+@@ -580,7 +593,7 @@ fun InboxScreen(
+                             ),
+                         ) {
+                             items(
+-                                items = conversations,
++                                items = visibleConversations,
+                                 key = { it.id },
+                                 contentType = { "conversation" },
+                             ) { conversation ->
+@@ -597,7 +610,12 @@ fun InboxScreen(
+                                     modifier = Modifier.animateItem(),
+                                 )
+                             }
+-                            if (hasMoreConversations) {
++                            if (filtering && visibleConversations.isEmpty()) {
++                                item(key = "filtered-empty") {
++                                    Text(stringResource(R.string.idmx_inbox_no_loaded_unread), modifier = Modifier.padding(16.dp))
++                                }
++                            }
++                            if (inboxHasOlderAction(hasMoreConversations, isLoadingMore, moreError)) {
+                                 item(
+                                     key = "older",
+                                     contentType = "footer",
+@@ -606,6 +624,8 @@ fun InboxScreen(
+                                         isLoading = isLoadingMore,
+                                         hasError = moreError,
+                                         onRetry = onRetryMore,
++                                        onLoadMore = onLoadMore,
++                                        enabled = status != InboxStatus.Loading,
+                                     )
+                                 }
+                             }
+@@ -656,12 +676,22 @@ fun InboxScreen(
+     }
+ }
+ 
++@Composable
++internal fun InboxFilterBar(unreadOnly: Boolean, onChange: (Boolean) -> Unit) {
++    FlowRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
++        FilterChip(selected = !unreadOnly, onClick = { onChange(false) }, label = { Text(stringResource(R.string.idmx_inbox_all)) })
++        FilterChip(selected = unreadOnly, onClick = { onChange(true) }, label = { Text(stringResource(R.string.idmx_inbox_unread)) })
++    }
++}
++
+ @OptIn(ExperimentalMaterial3ExpressiveApi::class)
+ @Composable
+ private fun OlderConversationsFooter(
+     isLoading: Boolean,
+     hasError: Boolean,
+     onRetry: () -> Unit,
++    onLoadMore: (() -> Unit)? = null,
++    enabled: Boolean = true,
+ ) {
+     Box(
+         modifier = Modifier
+@@ -671,7 +701,7 @@ private fun OlderConversationsFooter(
+         contentAlignment = Alignment.Center,
+     ) {
+         when {
+-            hasError -> TextButton(onClick = onRetry) {
++            hasError -> TextButton(onClick = onRetry, enabled = enabled) {
+                 Text(stringResource(R.string.inbox_retry))
+             }
+ 
+@@ -683,6 +713,9 @@ private fun OlderConversationsFooter(
+                         .semantics { contentDescription = description },
+                 )
+             }
++            onLoadMore != null -> TextButton(onClick = onLoadMore, enabled = enabled) {
++                Text(stringResource(R.string.idmx_inbox_load_older))
++            }
+         }
+     }
+ }
+@@ -742,17 +775,19 @@ private fun InboxMessage(
+ 
+ @OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3ExpressiveApi::class)
+ @Composable
+-private fun ConversationRow(
++internal fun ConversationRow(
+     conversation: Conversation,
+     selected: Boolean,
+     typing: Boolean,
+     typingSenders: List<ConversationParticipant>,
+     online: Boolean = false,
+     onClick: () -> Unit,
+-    onLongClick: () -> Unit,
+-    onViewAvatar: (String) -> Unit,
++    onLongClick: () -> Unit = {},
++    interactive: Boolean = true,
++    onViewAvatar: (String) -> Unit = {},
+     modifier: Modifier = Modifier,
+ ) {
++    val appearance = LocalChatAppearance.current.inbox
+     val lastMessage = conversation.messages.lastOrNull()
+     val resources = LocalContext.current.resources
+     val preview = ((lastMessage?.toPreview() ?: conversation.preview)
+@@ -771,7 +806,9 @@ private fun ConversationRow(
+             typingSenders.first().displayName,
+         )
+     }
+-    val timestamp = lastMessage?.timestamp ?: formatInboxTime(conversation.lastActivityMs)
++    val timestamp = if (appearance.timestamps) {
++        lastMessage?.timestamp?.takeIf { it.isNotBlank() } ?: formatInboxTime(conversation.lastActivityMs)
++    } else ""
+     // Unread rows use the same bold-name, accent-time, badge treatment as the
+     // other messengers people already read, so the contrast alone says "new".
+     val unread = conversation.hasUnread
+@@ -796,7 +833,8 @@ private fun ConversationRow(
+                     Modifier
+                 },
+             )
+-            .combinedClickable(
++            .then(if (interactive) Modifier
++                .combinedClickable(
+                 role = Role.Button,
+                 onClick = onClick,
+                 onLongClickLabel = if (conversation.canToggleMute()) optionsLabel else null,
+@@ -808,33 +846,34 @@ private fun ConversationRow(
+                 } else {
+                     null
+                 },
+-            )
++            ) else Modifier)
+             .semantics { this.selected = selected }
+-            .heightIn(min = 76.dp)
+-            .padding(horizontal = 8.dp, vertical = 12.dp),
+-        verticalAlignment = Alignment.Top,
++            .heightIn(min = appearance.density.minHeightDp.dp)
++            .padding(horizontal = 8.dp, vertical = appearance.density.verticalPaddingDp.dp),
++        verticalAlignment = if (appearance.previews || typing) Alignment.Top else Alignment.CenterVertically,
+     ) {
+-        Box(
+-            modifier = Modifier
+-                .size(48.dp)
+-                .clickable(
+-                    interactionSource = remember { MutableInteractionSource() },
+-                    indication = ripple(bounded = false, radius = 24.dp),
+-                    role = Role.Button,
+-                    onClickLabel = stringResource(R.string.profile_view_avatar),
+-                    onClick = viewAvatar,
++        if (appearance.avatars) {
++            Box(
++                modifier = Modifier
++                    .size(appearance.density.avatarDp.dp)
++                    .clip(CircleShape)
++                    .then(if (interactive) Modifier.clickable(
++                        role = Role.Button,
++                        onClickLabel = stringResource(R.string.profile_view_avatar),
++                        onClick = viewAvatar,
++                    ) else Modifier)
++                    .semantics { contentDescription = photoLabel },
++            ) {
++                ConversationAvatar(
++                    contact = conversation.contact,
++                    isGroup = conversation.isGroup,
++                    participants = conversation.participants,
++                    size = appearance.density.avatarDp.dp,
++                    online = online,
+                 )
+-                .semantics { contentDescription = photoLabel },
+-        ) {
+-            ConversationAvatar(
+-                contact = conversation.contact,
+-                isGroup = conversation.isGroup,
+-                participants = conversation.participants,
+-                size = 48.dp,
+-                online = online,
+-            )
++            }
++            Spacer(Modifier.width(appearance.density.gapDp.dp))
+         }
+-        Spacer(Modifier.width(16.dp))
+         Column(Modifier.weight(1f)) {
+             Text(
+                 text = conversation.contact.name,
+@@ -849,81 +888,61 @@ private fun ConversationRow(
+                 maxLines = 1,
+                 overflow = TextOverflow.Ellipsis,
+             )
+-            Spacer(Modifier.height(2.dp))
+-            AnimatedContent(
+-                targetState = (typingText ?: preview) to (typingText != null),
+-                transitionSpec = {
+-                    fadeIn(motion.fastEffectsSpec()) togetherWith fadeOut(motion.fastEffectsSpec())
+-                },
+-                label = "conversation_preview",
+-            ) { (lineText, isTypingLine) ->
+-                Text(
+-                    text = lineText,
+-                    style = MaterialTheme.typography.bodyMedium.copy(
+-                        fontWeight = if (isTypingLine || unread) FontWeight.Medium else null,
++            if (appearance.showPreview(typing)) {
++                Spacer(Modifier.height(2.dp))
++                AnimatedContent(
++                    targetState = (typingText ?: preview) to (typingText != null),
++                    transitionSpec = {
++                        fadeIn(motion.fastEffectsSpec()) togetherWith fadeOut(motion.fastEffectsSpec())
++                    },
++                    label = "conversation_preview",
++                ) { (lineText, isTypingLine) ->
++                    Text(
++                        text = lineText,
++                        style = MaterialTheme.typography.bodyMedium.copy(
++                            fontWeight = if (isTypingLine || unread) FontWeight.Medium else null,
++                        ),
++                        color = when {
++                            selected -> MaterialTheme.colorScheme.onSecondaryContainer
++                            isTypingLine -> MaterialTheme.colorScheme.primary
++                            unread -> MaterialTheme.colorScheme.onSurface
++                            else -> MaterialTheme.colorScheme.onSurfaceVariant
++                        },
++                        maxLines = 1,
++                        overflow = TextOverflow.Ellipsis,
++                    )
++                }
++            }
++        }
++        if (appearance.hasTrailingMetadata(unread, timestamp) || conversation.isPinned || conversation.isMuted) {
++            Spacer(Modifier.width(12.dp))
++            Column(
++                horizontalAlignment = Alignment.End,
++                modifier = Modifier.padding(top = 2.dp),
++            ) {
++                if (appearance.timestamps && timestamp.isNotBlank()) Text(
++                    text = timestamp,
++                    style = MaterialTheme.typography.labelMedium.copy(
++                        fontWeight = if (unread) FontWeight.SemiBold else null,
+                     ),
+                     color = when {
+-                        isTypingLine -> MaterialTheme.colorScheme.primary
+-                        selected -> MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f)
+-                        unread -> MaterialTheme.colorScheme.onSurface
++                        selected -> MaterialTheme.colorScheme.onSecondaryContainer
++                        unread -> MaterialTheme.colorScheme.primary
+                         else -> MaterialTheme.colorScheme.onSurfaceVariant
+                     },
+                     maxLines = 1,
+                     overflow = TextOverflow.Ellipsis,
+                 )
+-            }
+-        }
+-        Spacer(Modifier.width(12.dp))
+-        Column(
+-            horizontalAlignment = Alignment.End,
+-            modifier = Modifier.padding(top = 2.dp),
+-        ) {
+-            Text(
+-                text = timestamp,
+-                style = MaterialTheme.typography.labelMedium.copy(
+-                    fontWeight = if (unread) FontWeight.SemiBold else null,
+-                ),
+-                color = when {
+-                    unread && !conversation.isMuted -> MaterialTheme.colorScheme.primary
+-                    selected -> MaterialTheme.colorScheme.onSecondaryContainer
+-                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+-                },
+-            )
+-            if (conversation.isPinned || conversation.isMuted || unread) {
+-                Spacer(Modifier.height(6.dp))
+-                Row(
+-                    verticalAlignment = Alignment.CenterVertically,
+-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+-                ) {
+-                    if (conversation.isPinned) {
+-                        Icon(
+-                            imageVector = Icons.Rounded.PushPin,
+-                            contentDescription = stringResource(R.string.inbox_pinned_cd),
+-                            tint = if (selected) {
+-                                MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.75f)
+-                            } else {
+-                                MaterialTheme.colorScheme.onSurfaceVariant
+-                            },
+-                            modifier = Modifier.size(16.dp),
+-                        )
+-                    }
+-                    if (conversation.isMuted) {
+-                        Icon(
+-                            imageVector = Icons.Rounded.NotificationsOff,
+-                            contentDescription = stringResource(R.string.inbox_muted_cd),
+-                            tint = if (selected) {
+-                                MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.75f)
+-                            } else {
+-                                MaterialTheme.colorScheme.onSurfaceVariant
+-                            },
+-                            modifier = Modifier.size(16.dp),
+-                        )
+-                    }
+-                    if (unread) {
+-                        if (conversation.unreadCount > 0) {
+-                            UnreadBadge(conversation.unreadCount, muted = conversation.isMuted)
+-                        } else {
+-                            UnreadDot(muted = conversation.isMuted)
++                if (conversation.isPinned || conversation.isMuted || unread) {
++                    if (appearance.timestamps && timestamp.isNotBlank()) Spacer(Modifier.height(6.dp))
++                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
++                        if (conversation.isPinned) Icon(Icons.Rounded.PushPin,
++                            contentDescription = stringResource(R.string.inbox_pinned_cd), modifier = Modifier.size(16.dp))
++                        if (conversation.isMuted) Icon(Icons.Rounded.NotificationsOff,
++                            contentDescription = stringResource(R.string.inbox_muted_cd), modifier = Modifier.size(16.dp))
++                        if (unread) {
++                            if (conversation.unreadCount > 0) UnreadBadge(conversation.unreadCount, muted = conversation.isMuted)
++                            else UnreadDot(muted = conversation.isMuted)
+                         }
+                     }
+                 }
+diff --git a/app/src/main/java/com/goldrift/instadm/ui/theme/Theme.kt b/app/src/main/java/com/goldrift/instadm/ui/theme/Theme.kt
+index afb2000bb53932e3872038a3bf7f5cb68c0aad35..c722879ef8c78727b0ecf3c237983d42d95f4c46 100644
+--- a/app/src/main/java/com/goldrift/instadm/ui/theme/Theme.kt
++++ b/app/src/main/java/com/goldrift/instadm/ui/theme/Theme.kt
+@@ -1,14 +1,37 @@
+ package com.goldrift.instadm.ui.theme
+ 
++import io.github.mikeyphw.instadmx.appearance.LocalChatAppearance
++import io.github.mikeyphw.instadmx.appearance.applyAppearance
++import io.github.mikeyphw.instadmx.appearance.applyBubbleAppearance
+ import android.os.Build
++import io.github.mikeyphw.instadmx.appearance.ChatAppearance
+ import androidx.compose.foundation.isSystemInDarkTheme
++import androidx.compose.foundation.shape.RoundedCornerShape
+ import androidx.compose.material3.MaterialExpressiveTheme
+ import androidx.compose.material3.MotionScheme
++import androidx.compose.material3.Shapes
+ import androidx.compose.material3.dynamicDarkColorScheme
+ import androidx.compose.material3.dynamicLightColorScheme
+ import androidx.compose.runtime.Composable
+ import androidx.compose.runtime.CompositionLocalProvider
++import androidx.compose.runtime.remember
+ import androidx.compose.ui.platform.LocalContext
++import androidx.compose.ui.unit.dp
++
++/**
++ * Expressive shapes lean into larger, softer corners than the baseline M3 scale.
++ * Bubbles and the composer override these with their own asymmetric shapes.
++ */
++val InstaDMShapes = Shapes(
++    extraSmall = RoundedCornerShape(10.dp),
++    small = RoundedCornerShape(14.dp),
++    medium = RoundedCornerShape(18.dp),
++    large = RoundedCornerShape(24.dp),
++    extraLarge = RoundedCornerShape(32.dp),
++    largeIncreased = RoundedCornerShape(28.dp),
++    extraLargeIncreased = RoundedCornerShape(36.dp),
++    extraExtraLarge = RoundedCornerShape(44.dp),
++)
+ 
+ /**
+  * Dynamic color is on by default: on Android 12+ the OS generates the scheme
+@@ -20,9 +43,10 @@ import androidx.compose.ui.platform.LocalContext
+ fun InstaDMTheme(
+     darkTheme: Boolean = isSystemInDarkTheme(),
+     dynamicColor: Boolean = true,
++    chatAppearance: ChatAppearance = ChatAppearance(),
+     content: @Composable () -> Unit,
+ ) {
+-    val colorScheme = when {
++    val baseScheme = when {
+         dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
+             val context = LocalContext.current
+             if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+@@ -32,12 +56,22 @@ fun InstaDMTheme(
+         else -> LightColorScheme
+     }
+ 
++    val colorScheme = remember(baseScheme, darkTheme, chatAppearance.amoled, chatAppearance.accentRgb) {
++        applyAppearance(baseScheme, darkTheme, chatAppearance)
++    }
++    val bubbles = remember(colorScheme, darkTheme, chatAppearance.incomingRgb, chatAppearance.outgoingRgb) {
++        applyBubbleAppearance(messageBubbleColors(colorScheme, darkTheme), chatAppearance)
++    }
++
+     MaterialExpressiveTheme(
+         colorScheme = colorScheme,
+         motionScheme = MotionScheme.expressive(),
++        shapes = InstaDMShapes,
++        typography = Typography,
+     ) {
+         CompositionLocalProvider(
+-            LocalMessageBubbleColors provides messageBubbleColors(colorScheme, darkTheme),
++            LocalChatAppearance provides chatAppearance,
++            LocalMessageBubbleColors provides bubbles,
+             content = content,
+         )
+     }
+diff --git a/app/src/test/java/com/goldrift/instadm/ThemeColorsTest.kt b/app/src/test/java/com/goldrift/instadm/ThemeColorsTest.kt
+index 087df6579ca9c4893d8f77f7e41ea7a4ca72be92..88243659a1c6033530ca76e2eec139b1a022db50 100644
+--- a/app/src/test/java/com/goldrift/instadm/ThemeColorsTest.kt
++++ b/app/src/test/java/com/goldrift/instadm/ThemeColorsTest.kt
+@@ -3,8 +3,13 @@ package com.goldrift.instadm
+ import androidx.compose.material3.ColorScheme
+ import androidx.compose.ui.graphics.Color
+ import androidx.compose.ui.graphics.luminance
++import androidx.compose.ui.text.font.FontWeight
++import io.github.mikeyphw.instadmx.appearance.ChatAppearance
++import io.github.mikeyphw.instadmx.appearance.applyAppearance
++import io.github.mikeyphw.instadmx.appearance.applyBubbleAppearance
+ import com.goldrift.instadm.ui.theme.DarkColorScheme
+ import com.goldrift.instadm.ui.theme.LightColorScheme
++import com.goldrift.instadm.ui.theme.Typography
+ import com.goldrift.instadm.ui.theme.messageBubbleColors
+ import org.junit.Assert.assertEquals
+ import org.junit.Assert.assertTrue
+@@ -117,4 +122,82 @@ class ThemeColorsTest {
+         }
+     }
+ 
++    @Test
++    fun emphasizedTitleIsHeavierThanStandardAndHeadlineMediumIsBold() {
++        val standardWeight = checkNotNull(Typography.titleLarge.fontWeight)
++        val emphasizedWeight = checkNotNull(Typography.titleLargeEmphasized.fontWeight)
++        assertTrue(emphasizedWeight > standardWeight)
++        assertEquals(FontWeight.Bold, Typography.headlineMedium.fontWeight)
++    }
++    @Test fun customColorsKeepContrastAndDefaultPaletteUnchanged() {
++        for ((scheme, dark) in listOf(LightColorScheme to false, DarkColorScheme to true)) {
++            assertEquals(scheme, applyAppearance(scheme, dark, ChatAppearance()))
++            val original = messageBubbleColors(scheme, dark)
++            assertEquals(original, applyBubbleAppearance(original, ChatAppearance()))
++            for (rgb in listOf(0, 0xffffff, 0x777777, 0xff0066, 0x123456)) {
++                val appearance = ChatAppearance(amoled = true, accentRgb = rgb, incomingRgb = rgb, outgoingRgb = rgb)
++                val customized = applyAppearance(scheme, dark, appearance)
++                val bubbles = applyBubbleAppearance(messageBubbleColors(customized, dark), appearance)
++                assertPairContrast(customized.primary, customized.onPrimary, "custom accent")
++                assertPairContrast(customized.primaryContainer, customized.onPrimaryContainer, "custom accent container")
++                assertPairContrast(customized.primary, customized.surface, "accent on surface")
++                assertPairContrast(bubbles.incoming, bubbles.onIncoming, "custom incoming")
++                assertPairContrast(bubbles.outgoing, bubbles.onOutgoing, "custom outgoing")
++                assertEquals(if (dark) Color.Black else scheme.surface, customized.surface)
++                assertEquals(scheme.error, customized.error)
++            }
++        }
++    }
++    @Test
++    fun customizedAccentMeetsContrastAcrossNeutralAndInverseRoles() {
++        for ((scheme, dark) in listOf(LightColorScheme to false, DarkColorScheme to true)) {
++            for (amoled in listOf(false, true)) {
++                for (rgb in listOf(0, 0xffffff, 0x919191, 0x606060, 0xff0066, 0x123456, 0x0056d2)) {
++                    val result = applyAppearance(scheme, dark, ChatAppearance(amoled = amoled, accentRgb = rgb))
++                    val surfaces = listOf(result.background, result.surface, result.surfaceDim,
++                        result.surfaceBright, result.surfaceVariant, result.surfaceContainerLowest,
++                        result.surfaceContainerLow, result.surfaceContainer, result.surfaceContainerHigh,
++                        result.surfaceContainerHighest)
++                    surfaces.forEach { assertPairContrast(it, result.primary, "primary on neutral surface") }
++                    assertPairContrast(result.inverseSurface, result.inversePrimary, "inverse accent")
++                    assertPairContrast(result.primary, result.onPrimary, "primary fill")
++                    assertEquals(Color(0xff000000L or rgb.toLong()), result.primaryContainer)
++                    assertPairContrast(result.primaryContainer, result.onPrimaryContainer, "exact accent fill")
++                    assertEquals(scheme.error, result.error)
++                    assertEquals(scheme.onError, result.onError)
++                    assertEquals(scheme.secondary, result.secondary)
++                    assertEquals(scheme.tertiary, result.tertiary)
++                }
++            }
++        }
++    }
++
++    @Test
++    fun amoledSurfacesAreNeutralIncludingBrightAndVariant() {
++        val base = DarkColorScheme.copy(surfaceBright = Color(0xff884466),
++            surfaceVariant = Color(0xff315567), onSurface = Color(0xff333333),
++            onSurfaceVariant = Color(0xff555555), primary = Color(0xff171717))
++        val result = applyAppearance(base, true, ChatAppearance(amoled = true))
++        assertEquals(Color.Black, result.surface)
++        assertEquals(Color.Black, result.background)
++        assertEquals(Color.Black, result.surfaceDim)
++        assertEquals(Color.Black, result.surfaceTint)
++        assertEquals(Color.Black, result.surfaceContainerLowest)
++        assertEquals(Color(0xff303030), result.surfaceBright)
++        assertEquals(Color(0xff262626), result.surfaceVariant)
++        assertOrdered(result, listOf(result.surfaceContainerLowest, result.surfaceContainerLow,
++            result.surfaceContainer, result.surfaceContainerHigh, result.surfaceContainerHighest,
++            result.surfaceBright), ascending = true)
++        for (surface in listOf(result.surface, result.surfaceVariant, result.surfaceBright, result.surfaceContainerHighest)) {
++            assertPairContrast(surface, result.onSurface, "AMOLED foreground")
++            assertPairContrast(surface, result.onSurfaceVariant, "AMOLED supporting foreground")
++            assertPairContrast(surface, result.primary, "AMOLED primary")
++        }
++        assertPairContrast(result.primary, result.onPrimary, "AMOLED primary fill")
++        assertEquals(base.inverseSurface, result.inverseSurface)
++        assertEquals(base.inversePrimary, result.inversePrimary)
++        assertEquals(base, applyAppearance(base, false, ChatAppearance(amoled = true)))
++        org.junit.Assert.assertSame(base, applyAppearance(base, true, ChatAppearance()))
++    }
++
+ }

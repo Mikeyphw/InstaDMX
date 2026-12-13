@@ -1,6 +1,7 @@
 package com.goldrift.instadm.ui.chat
 
 import com.goldrift.instadm.data.MessageEditEntry
+import com.goldrift.instadm.data.MessageMedia
 import com.goldrift.instadm.data.REACTION_LOG_KIND
 import com.goldrift.instadm.data.previousEditRevisions
 
@@ -19,6 +20,26 @@ data class ReactionGroup(
     val emoji: String,
     val count: Int,
     val fromViewer: Boolean,
+)
+
+/** Clumped summary of all reactions on a message, shown as a bubble corner overlay. */
+data class ReactionBadgeSummary(
+    val emojis: List<String>,
+    val totalCount: Int,
+    val fromViewer: Boolean,
+) {
+    /** True when duplicate reactions or 5+ distinct emojis need an explicit total count. */
+    val showCount: Boolean get() = totalCount > emojis.size
+}
+
+/** One reaction paired with its reactor's display identity for the reactions menu. */
+data class ResolvedReaction(
+    val emoji: String,
+    val name: String,
+    val initials: String,
+    val avatarUrl: String,
+    val colorSeed: String,
+    val isFromViewer: Boolean,
 )
 
 /** Instagram allows editing one of the viewer's messages for 15 minutes. */
@@ -58,6 +79,47 @@ fun ChatMessage.canReply(): Boolean =
 
 fun ChatMessage.canPin(): Boolean =
     isServerMessage() && !isAdminNotice() && !isReactionLog()
+
+/**
+ * True when the viewer can forward this message to another conversation.
+ * Admin notices, reaction logs, unsent/local rows, and view-once media are
+ * excluded; the message must carry text, downloadable media, or a share URL.
+ */
+fun ChatMessage.canForward(): Boolean {
+    if (!isServerMessage() || isAdminNotice() || isReactionLog()) return false
+    if (media.any { it.isRestricted }) return false
+    return forwardText(this).isNotBlank() || forwardableMedia(this).isNotEmpty()
+}
+
+/** Direct media attachments that can be downloaded and re-uploaded when forwarding. */
+fun forwardableMedia(message: ChatMessage): List<MessageMedia> =
+    message.media.filter { item ->
+        !item.isRestricted &&
+            !item.isLink &&
+            !item.isMusic &&
+            !item.isSharedMedia &&
+            (item.localPath.isNotBlank() || item.fullUrl.isNotBlank())
+    }
+
+/**
+ * Text payload to send when forwarding [message]: prefers the message's own
+ * text, falling back to an HTTP(S) share URL on a reel/post/link card when
+ * there is no direct attachment to re-upload.
+ */
+fun forwardText(message: ChatMessage): String {
+    if (message.media.any { it.isRestricted }) return ""
+    val trimmed = message.text.trim()
+    if (trimmed.isNotEmpty()) return trimmed
+    if (forwardableMedia(message).isNotEmpty()) return ""
+    val shareUrl = message.media
+        .asSequence()
+        .map { it.targetUrl.ifBlank { if (it.isLink) it.url else "" }.trim() }
+        .firstOrNull {
+            it.startsWith("https://", ignoreCase = true) ||
+                it.startsWith("http://", ignoreCase = true)
+        }
+    return shareUrl.orEmpty()
+}
 
 /**
  * Likes and reactions arrive as a reaction on the target message plus an
@@ -165,6 +227,90 @@ fun ChatMessage.reactionGroups(): List<ReactionGroup> =
             )
         }
 
+fun ChatMessage.reactionBadgeSummary(maxEmojis: Int = 4): ReactionBadgeSummary? {
+    val valid = reactions.filter { it.emoji.isNotBlank() }
+    if (valid.isEmpty()) return null
+    val emojis = valid.map { it.emoji }.distinct().take(maxEmojis.coerceAtLeast(1))
+    return ReactionBadgeSummary(
+        emojis = emojis,
+        totalCount = valid.size,
+        fromViewer = valid.any { it.isFromViewer },
+    )
+}
+
+/**
+ * Resolves each reaction to its reactor's display identity, placing the
+ * viewer's own reaction first so it is easy to find and remove.
+ */
+fun resolveMessageReactions(
+    reactions: List<MessageReaction>,
+    isGroup: Boolean,
+    contact: Contact,
+    participantsByFbid: Map<Long, ConversationParticipant>,
+    viewerName: String,
+    viewerAvatarUrl: String,
+    viewerLabel: String = "You",
+    unknownLabel: String = "Someone",
+): List<ResolvedReaction> {
+    val valid = reactions.filter { it.emoji.isNotBlank() }
+    if (valid.isEmpty()) return emptyList()
+    val viewerInitials = initialsOf(viewerName.ifBlank { viewerLabel })
+    val viewerSeed = viewerName.ifBlank { viewerLabel }
+    val (mine, others) = valid.partition { it.isFromViewer }
+    return (mine + others).map { reaction ->
+        if (reaction.isFromViewer) {
+            ResolvedReaction(
+                emoji = reaction.emoji,
+                name = viewerLabel,
+                initials = viewerInitials,
+                avatarUrl = viewerAvatarUrl,
+                colorSeed = viewerSeed,
+                isFromViewer = true,
+            )
+        } else {
+            val participant = if (reaction.senderFbid != 0L) {
+                participantsByFbid[reaction.senderFbid]
+            } else {
+                null
+            }
+            when {
+                participant != null -> {
+                    val displayName = participant.displayName.ifBlank { unknownLabel }
+                    ResolvedReaction(
+                        emoji = reaction.emoji,
+                        name = displayName,
+                        initials = participant.initials.ifBlank { initialsOf(displayName) },
+                        avatarUrl = participant.avatarUrl,
+                        colorSeed = reaction.senderFbid.toString(),
+                        isFromViewer = false,
+                    )
+                }
+
+                !isGroup -> {
+                    val displayName = contact.name.ifBlank { unknownLabel }
+                    ResolvedReaction(
+                        emoji = reaction.emoji,
+                        name = displayName,
+                        initials = contact.initials.ifBlank { initialsOf(displayName) },
+                        avatarUrl = contact.avatarUrl,
+                        colorSeed = contact.id.ifBlank { displayName },
+                        isFromViewer = false,
+                    )
+                }
+
+                else -> ResolvedReaction(
+                    emoji = reaction.emoji,
+                    name = unknownLabel,
+                    initials = initialsOf(unknownLabel),
+                    avatarUrl = "",
+                    colorSeed = reaction.senderFbid.toString(),
+                    isFromViewer = false,
+                )
+            }
+        }
+    }
+}
+
 /**
  * Applies one reaction event to a message list. Returns the same list instance
  * when nothing changed so Compose can skip recomposition.
@@ -191,6 +337,38 @@ fun applyReactionToMessages(
 }
 
 /**
+ * Enforces Instagram's one-reaction-per-sender invariant, keeping the last
+ * entry for the viewer and for each non-zero sender FBID.
+ */
+fun deduplicateReactions(reactions: List<MessageReaction>): List<MessageReaction> {
+    if (reactions.size <= 1) return reactions
+    var lastViewerIndex = -1
+    val lastSenderIndex = HashMap<Long, Int>(reactions.size)
+    reactions.forEachIndexed { index, reaction ->
+        if (reaction.isFromViewer) {
+            lastViewerIndex = index
+        } else if (reaction.senderFbid != 0L) {
+            lastSenderIndex[reaction.senderFbid] = index
+        }
+    }
+    var changed = false
+    val result = ArrayList<MessageReaction>(reactions.size)
+    reactions.forEachIndexed { index, reaction ->
+        val keep = when {
+            reaction.isFromViewer -> index == lastViewerIndex
+            reaction.senderFbid != 0L -> index == lastSenderIndex[reaction.senderFbid]
+            else -> true
+        }
+        if (keep) {
+            result += reaction
+        } else {
+            changed = true
+        }
+    }
+    return if (changed) result else reactions
+}
+
+/**
  * Adds or removes one sender's reaction. An add replaces that sender's prior
  * emoji; a remove drops whatever that sender currently has.
  */
@@ -213,15 +391,19 @@ fun applyReactionDelta(
         return reactions.filterNot(::belongs)
     }
 
+    val matchCount = reactions.count(::belongs)
     val existing = reactions.indexOfFirst(::belongs)
-    if (existing >= 0 && reactions[existing].emoji == emoji) return reactions
+    if (matchCount == 1 && reactions[existing].emoji == emoji) return reactions
 
-    val updated = reactions.toMutableList()
     val reaction = MessageReaction(emoji, senderFbid, fromViewer)
-    if (existing >= 0) {
-        updated[existing] = reaction
-    } else {
-        updated += reaction
+    if (existing < 0) return reactions + reaction
+
+    val updated = ArrayList<MessageReaction>(reactions.size - matchCount + 1)
+    reactions.forEachIndexed { index, current ->
+        when {
+            index == existing -> updated += reaction
+            !belongs(current) -> updated += current
+        }
     }
     return updated
 }

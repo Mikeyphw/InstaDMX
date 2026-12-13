@@ -566,6 +566,110 @@ class DatabaseMigrationTest {
         }
     }
 
+    @Test
+    fun v16AddsTheParticipantNicknameColumn() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        context.deleteDatabase(TEST_DB)
+        val helper = FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(context)
+                .name(TEST_DB)
+                .callback(object : SupportSQLiteOpenHelper.Callback(15) {
+                    override fun onCreate(db: SupportSQLiteDatabase) {
+                        db.execSQL(V15_PARTICIPANTS)
+                        db.execSQL(
+                            "INSERT INTO `participants` VALUES " +
+                                "('t1', 'ig-maya', 200, 'maya.chen', 'Maya Chen', '', 0)",
+                        )
+                    }
+
+                    override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+                })
+                .build(),
+        )
+        try {
+            val db = helper.writableDatabase
+            InstaDmDatabase.MIGRATION_15_16.migrate(db)
+            db.query("SELECT nickname, name FROM participants WHERE ig_user_id = 'ig-maya'")
+                .use { cursor ->
+                    assertTrue(cursor.moveToFirst())
+                    assertEquals("", cursor.getString(0))
+                    assertEquals("Maya Chen", cursor.getString(1))
+                }
+        } finally {
+            helper.close()
+            context.deleteDatabase(TEST_DB)
+        }
+    }
+
+    @Test
+    fun addsIsForwardedColumnToMessagesOnV16ToV17() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        context.deleteDatabase(TEST_DB)
+        val helper = FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(context)
+                .name(TEST_DB)
+                .callback(object : SupportSQLiteOpenHelper.Callback(16) {
+                    override fun onCreate(db: SupportSQLiteDatabase) {
+                        db.execSQL(V13_MESSAGES)
+                    }
+
+                    override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+                })
+                .build(),
+        )
+        try {
+            val db = helper.writableDatabase
+            db.execSQL(
+                "INSERT INTO messages (" +
+                    "id, thread_id, sender_fbid, sender_name, timestamp_ms, kind, text, " +
+                    "mentions_json, reply_to_id, reply_to_text, reply_to_sender, " +
+                    "reply_to_is_from_viewer, reply_to_kind, reply_to_media_count, " +
+                    "otid, is_from_viewer, status, seen, media_count, edited_at, " +
+                    "edit_history_json, deleted_at" +
+                    ") VALUES (" +
+                    "'m1', 't1', 0, '', 0, 'text', 'hi', '', '', '', '', 0, '', 0, " +
+                    "'', 0, 'sent', 0, 0, 0, '', 0" +
+                    ")",
+            )
+            InstaDmDatabase.MIGRATION_16_17.migrate(db)
+            db.query("SELECT is_forwarded FROM messages WHERE id = 'm1'").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals(0, cursor.getInt(0))
+            }
+        } finally {
+            helper.close()
+            context.deleteDatabase(TEST_DB)
+        }
+    }
+
+    @Test
+    fun addsTranscriptColumnToAttachmentsOnV17ToV18() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        context.deleteDatabase(TEST_DB)
+        val helper = FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(context)
+                .name(TEST_DB)
+                .callback(object : SupportSQLiteOpenHelper.Callback(17) {
+                    override fun onCreate(db: SupportSQLiteDatabase) {
+                        db.execSQL(V8_ATTACHMENTS)
+                    }
+
+                    override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+                })
+                .build(),
+        )
+        try {
+            val db = helper.writableDatabase
+            InstaDmDatabase.MIGRATION_17_18.migrate(db)
+            db.query("SELECT transcript FROM attachments LIMIT 0").use { cursor ->
+                assertEquals("transcript column is missing", 1, cursor.columnCount)
+            }
+        } finally {
+            helper.close()
+            context.deleteDatabase(TEST_DB)
+        }
+    }
+
     private companion object {
         const val TEST_DB = "instadm-migration-test"
         const val V13_MESSAGES =
@@ -583,6 +687,13 @@ class DatabaseMigrationTest {
                 "`deleted_at` INTEGER NOT NULL, PRIMARY KEY(`id`), " +
                 "FOREIGN KEY(`thread_id`) REFERENCES `threads`(`id`) " +
                 "ON UPDATE NO ACTION ON DELETE CASCADE )"
+
+        const val V15_PARTICIPANTS =
+            "CREATE TABLE IF NOT EXISTS `participants` (" +
+                "`thread_id` TEXT NOT NULL, `ig_user_id` TEXT NOT NULL, " +
+                "`fbid` INTEGER NOT NULL, `username` TEXT NOT NULL, `name` TEXT NOT NULL, " +
+                "`avatar_url` TEXT NOT NULL, `is_viewer` INTEGER NOT NULL, " +
+                "PRIMARY KEY(`thread_id`, `ig_user_id`))"
 
         const val V6_THREADS =
             "CREATE TABLE IF NOT EXISTS `threads` (" +

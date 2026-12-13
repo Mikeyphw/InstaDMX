@@ -27,13 +27,15 @@ class SettingsStoreTest {
         store.setThemeMode(ThemeMode.Dark)
         store.setDoubleTapEmoji("  😂 ")
         store.setSendTypingIndicators(false)
+        store.setShowOnlineStatus(false)
         store.setBackgroundSyncMode(BackgroundSyncMode.Periodic)
 
         assertEquals(ThemeMode.Dark, store.current.themeMode)
         assertEquals("😂", store.current.doubleTapEmoji)
         assertFalse(store.current.sendTypingIndicators)
+        assertFalse(store.current.showOnlineStatus)
         assertEquals(BackgroundSyncMode.Periodic, store.current.backgroundSyncMode)
-        assertEquals(4, writes.size)
+        assertEquals(5, writes.size)
         assertEquals(store.current, writes.last())
     }
 
@@ -73,6 +75,19 @@ class SettingsStoreTest {
         assertFalse(store.current.sendReadReceipts)
         assertEquals(listOf(store.current), writes)
         assertEquals(MediaCacheLimit.Standard, MediaCacheLimit.fromStored(-1))
+    }
+
+    @Test
+    fun voiceTranscriptionConsentDefaultsOffAndPersists() {
+        val writes = mutableListOf<AppSettings>()
+        val store = SettingsStore(persist = { writes += it })
+
+        assertFalse(store.current.voiceTranscriptionConsent)
+
+        store.setVoiceTranscriptionConsent(true)
+
+        assertTrue(store.current.voiceTranscriptionConsent)
+        assertEquals(listOf(store.current), writes)
     }
 
     @Test
