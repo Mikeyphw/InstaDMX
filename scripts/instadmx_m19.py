@@ -49,7 +49,9 @@ def reconstruct(root, *, expected_commit=None, output=None, reconcile=None):
     lock = load_lock(root)
     head = text(root, "rev-parse", "HEAD")
     require(expected_commit is None or expected_commit == head, "checkout SHA differs")
-    history = equivalence.verify_history(root, head, {"historical_fork": BASE, "upstream": UPSTREAM})
+    history = equivalence.verify_history(root, head, {"historical_fork": BASE, "upstream": m18.UPSTREAM})
+    require(text(root, "rev-parse", UPSTREAM["commit"] + "^{tree}") == UPSTREAM["tree"], "new upstream tree differs")
+    git(root, "merge-base", "--is-ancestor", UPSTREAM["commit"], head)
     committed = drift.entries(root, head)
     migration = {ENGINE, LOCK_PATH} | {STACK + row["file"] for row in lock["patches"]}
     require(migration <= committed.keys(), "missing M19 migration files")
