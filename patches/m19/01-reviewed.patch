@@ -375,10 +375,10 @@ index f7d5143662dc4d441210d5edf4f4765de402a3de..a2ea98f21faca04c558faabef7677cf5
          self.assertIn("github.ref == 'refs/heads/main'", regular)
          self.assertIn("github.ref == 'refs/heads/main'", rehearsal)
 diff --git a/tests/test_instadmx.py b/tests/test_instadmx.py
-index ffb3be25d68bad619ff6cd9eb8a5401713b6e3dd..a978b2fdfa43436e40710bb7368b2c80deb1ac1a 100644
+index ffb3be25d68bad619ff6cd9eb8a5401713b6e3dd..bffc5f67815fcd18527cbca8446c4fdbba5b9ac0 100644
 --- a/tests/test_instadmx.py
 +++ b/tests/test_instadmx.py
-@@ -201,12 +201,12 @@ class AppearanceWiringTests(unittest.TestCase):
+@@ -201,14 +201,14 @@ class AppearanceWiringTests(unittest.TestCase):
              self.assertIn(route, editor)
          self.assertIn('ClusterPosition.First', editor)
          self.assertIn('ClusterPosition.Last', editor)
@@ -391,8 +391,11 @@ index ffb3be25d68bad619ff6cd9eb8a5401713b6e3dd..a978b2fdfa43436e40710bb7368b2c80
 -        self.assertIn('radius = appearance.bubbleRadius', renderer)
 +        self.assertIn('radius = radius', renderer)
          self.assertIn('val roomy = appearanceAttachmentCorner(radius).dp', renderer)
-         self.assertIn('transparentBubble -> MaterialTheme.colorScheme.onSurface', renderer)
+-        self.assertIn('transparentBubble -> MaterialTheme.colorScheme.onSurface', renderer)
++        self.assertIn('transparentBubble -> if (palette.isThemed) palette.canvasSecondaryText else MaterialTheme.colorScheme.onSurface', renderer)
  
+     def test_m05_gesture_state_is_owned_by_pointer_and_eligibility(self):
+         renderer = (ROOT / 'app/src/main/java/com/goldrift/instadm/ui/chat/ChatScreen.kt').read_text()
 diff --git a/tests/test_m18_projection.py b/tests/test_m18_projection.py
 index 8b8865612f8cab91a4c9d6140ffae33b1b848d4c..48191fc649a1680bb39c7f31827eb70536d9c134 100644
 --- a/tests/test_m18_projection.py

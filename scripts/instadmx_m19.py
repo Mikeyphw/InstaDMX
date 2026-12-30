@@ -20,7 +20,7 @@ UPSTREAM = {"commit": "ec1ac86e0d92866b609f7798f10ab40dfb1b0661",
 STACK = "patches/m19/"
 LOCK_PATH = STACK + "upstream.lock.json"
 ENGINE = "scripts/instadmx_m19.py"
-LOCK_SHA256 = "c2e171045f208b645b0b66e944a7efc74f0f6fd11cea1277194c3bc09d712143"
+LOCK_SHA256 = "c5b35cef61d324261e4549021a65bec4ed8a397d02f42760792404492dd1b028"
 
 
 def load_lock(root):

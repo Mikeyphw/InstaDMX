@@ -208,7 +208,7 @@ class AppearanceWiringTests(unittest.TestCase):
         self.assertIn('shape = quoteShape', renderer)
         self.assertIn('radius = radius', renderer)
         self.assertIn('val roomy = appearanceAttachmentCorner(radius).dp', renderer)
-        self.assertIn('transparentBubble -> MaterialTheme.colorScheme.onSurface', renderer)
+        self.assertIn('transparentBubble -> if (palette.isThemed) palette.canvasSecondaryText else MaterialTheme.colorScheme.onSurface', renderer)
 
     def test_m05_gesture_state_is_owned_by_pointer_and_eligibility(self):
         renderer = (ROOT / 'app/src/main/java/com/goldrift/instadm/ui/chat/ChatScreen.kt').read_text()

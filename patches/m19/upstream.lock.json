@@ -5,7 +5,7 @@
   },
   "patches": [
     {
-      "bytes": 36307,
+      "bytes": 36634,
       "file": "01-reviewed.patch",
       "paths": [
         ".github/ISSUE_TEMPLATE/bug_report.yml",
@@ -21,9 +21,9 @@
         "tests/test_instadmx.py",
         "tests/test_m18_projection.py"
       ],
-      "post_tree": "8e8f5cdc8fbebaf726210a27421fa16fc81d1062",
+      "post_tree": "5affd6d6c42be9f438fc085d40808abc7d883c27",
       "pre_tree": "8d7d8ae1a60ba2ce3e2c60858f10f147b880ee0a",
-      "sha256": "fcc1da320464710adba45c4fd38a4cb090c804e880154aa0523ecbf7ddf5081f"
+      "sha256": "542294c277f50257386131fa9791fa937464b27dddb8d72c660817b05aedce18"
     },
     {
       "bytes": 6613,
@@ -32,8 +32,8 @@
         "tests/test_m19_projection.py",
         "tests/test_sync_ownership.py"
       ],
-      "post_tree": "70b15035b71da0a317965dd97dd74f9b3e7e9cb0",
-      "pre_tree": "8e8f5cdc8fbebaf726210a27421fa16fc81d1062",
+      "post_tree": "fdb68116f4591b248f4172578ea66d99b6322e70",
+      "pre_tree": "5affd6d6c42be9f438fc085d40808abc7d883c27",
       "sha256": "266e0dcaabd6abac9b446a69488125c9b2f0a1fc6e69f9cf001b145d2a1a1b57"
     },
     {
@@ -53,8 +53,8 @@
         "app/src/test/java/com/goldrift/instadm/ChatThemeTest.kt",
         "app/src/test/java/com/goldrift/instadm/MediaModelsTest.kt"
       ],
-      "post_tree": "7925c410498207caaab277e2ba0db8128c891015",
-      "pre_tree": "70b15035b71da0a317965dd97dd74f9b3e7e9cb0",
+      "post_tree": "517f415c7519a152cc78833bc801093e1add9ca0",
+      "pre_tree": "fdb68116f4591b248f4172578ea66d99b6322e70",
       "sha256": "d9107b2f9e71c21dc908908d4fdbddce489f35b7b461a50077d4959df619f7a2"
     },
     {
@@ -64,8 +64,8 @@
         "app/src/test/java/com/goldrift/instadm/ProtocolRepositoryConcurrencyTest.kt",
         "app/src/test/java/com/goldrift/instadm/VoiceLifecycleTest.kt"
       ],
-      "post_tree": "4f5863d41c383e5bf39f8aa5d5cd1c9cf3ed999c",
-      "pre_tree": "7925c410498207caaab277e2ba0db8128c891015",
+      "post_tree": "b2781f2dacf50712f61c8ebb3bbe3d5ec6107760",
+      "pre_tree": "517f415c7519a152cc78833bc801093e1add9ca0",
       "sha256": "d21c9b783fbc481a043af57c5b2736aeb8d4dc9b7945761de979b16940efaaba"
     },
     {
@@ -85,8 +85,8 @@
         "app/src/main/java/com/goldrift/instadm/data/db/ThreadDao.kt",
         "app/src/main/java/com/goldrift/instadm/data/db/ThreadEntity.kt"
       ],
-      "post_tree": "1eff7b2cffcb828dda665106410bc728c3f96887",
-      "pre_tree": "4f5863d41c383e5bf39f8aa5d5cd1c9cf3ed999c",
+      "post_tree": "03d8af7c5f8366cc9b3c47eebc6e4a4b2d3ccbee",
+      "pre_tree": "b2781f2dacf50712f61c8ebb3bbe3d5ec6107760",
       "sha256": "70873e4aa576ef8db4854286dcf9247abbe54f7463bf01f8a5653280d7cf9d8b"
     },
     {
@@ -106,8 +106,8 @@
         "app/src/main/java/com/goldrift/instadm/ui/chat/ProtocolMapper.kt",
         "app/src/main/java/com/goldrift/instadm/ui/chat/VoiceNote.kt"
       ],
-      "post_tree": "158f8b8fe0157579cce2617fc33ec9dd43bebecf",
-      "pre_tree": "1eff7b2cffcb828dda665106410bc728c3f96887",
+      "post_tree": "ff6fce6962730386e17f4e312a124eb9dec4b62f",
+      "pre_tree": "03d8af7c5f8366cc9b3c47eebc6e4a4b2d3ccbee",
       "sha256": "7db274071c9d44727a09eb099bd1c6ec075ccbe4d98ad0eb83bf5eee627f6795"
     },
     {
@@ -121,8 +121,8 @@
         "app/src/main/java/com/goldrift/instadm/ui/share/SharePickerScreen.kt",
         "app/src/main/java/com/goldrift/instadm/ui/theme/Theme.kt"
       ],
-      "post_tree": "6ad9598839331087f5845f0f06cd03344720c0c3",
-      "pre_tree": "158f8b8fe0157579cce2617fc33ec9dd43bebecf",
+      "post_tree": "92cdebfcb13de23dcbd596d04dc02f35c9547902",
+      "pre_tree": "ff6fce6962730386e17f4e312a124eb9dec4b62f",
       "sha256": "1f4bfacf79dbda47731d66f64045a145f31b9febbfb5d1315b6a21dba17ec8a4"
     },
     {
@@ -131,8 +131,8 @@
       "paths": [
         "app/src/main/java/com/goldrift/instadm/ui/chat/ChatScreen.kt"
       ],
-      "post_tree": "4c8234ba435528c5486c7638396cb15e635cf172",
-      "pre_tree": "6ad9598839331087f5845f0f06cd03344720c0c3",
+      "post_tree": "67739108ce28af938752c91548a9aef041a140af",
+      "pre_tree": "92cdebfcb13de23dcbd596d04dc02f35c9547902",
       "sha256": "b11711f152d05c8ed309ebd03fbae5792df074ca3a54f3ebf0945afeee67c6fa"
     },
     {
@@ -152,8 +152,8 @@
         "go-core/igcore/themes.go",
         "go-core/igcore/themes_test.go"
       ],
-      "post_tree": "b358be2c624ffa2ea9d9d8bc418107ca3c02e4c7",
-      "pre_tree": "4c8234ba435528c5486c7638396cb15e635cf172",
+      "post_tree": "106ec1a523fad55c0f434b2ceb4202fc900e14d7",
+      "pre_tree": "67739108ce28af938752c91548a9aef041a140af",
       "sha256": "330ebdcd412adc901dbd38d62db55f187740013dff437a9a6c0ac357867751bf"
     },
     {
@@ -165,12 +165,12 @@
         "go-core/mobile/mobile.go",
         "go-core/mobile/mobile_test.go"
       ],
-      "post_tree": "c3d388cb325c194044dd97d7f35da73d783d14ee",
-      "pre_tree": "b358be2c624ffa2ea9d9d8bc418107ca3c02e4c7",
+      "post_tree": "327343244d2d039d6de034157627cb2934a26996",
+      "pre_tree": "106ec1a523fad55c0f434b2ceb4202fc900e14d7",
       "sha256": "bfae9a311a418cc970469c5aaffe29d46e9bd0207270aa3f5bbe078fc979211f"
     }
   ],
-  "projection_tree": "c3d388cb325c194044dd97d7f35da73d783d14ee",
+  "projection_tree": "327343244d2d039d6de034157627cb2934a26996",
   "schema": "instadmx.m19.lock.v1",
   "tag": "v1.22.0",
   "upstream": {
