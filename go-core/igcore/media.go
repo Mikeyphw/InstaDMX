@@ -433,6 +433,7 @@ func newMediaData(filename, mimeType string, data []byte) (*mediaFile, error) {
 	if mimeType == "" {
 		mimeType = "application/octet-stream"
 	}
+	mimeType = normalizeMediaMimeType(mimeType)
 	if err := validateMediaType(mimeType); err != nil {
 		return nil, err
 	}
@@ -452,6 +453,16 @@ func newMediaData(filename, mimeType string, data []byte) (*mediaFile, error) {
 		SizeBytes: int64(len(data)),
 		Data:      data,
 	}, nil
+}
+
+// Instagram voice notes use audio/mp4, while mimetype reports M4A files as
+// audio/x-m4a. Normalize the alias before validation so .m4a uploads reach the
+// voice path with the MIME type Instagram expects.
+func normalizeMediaMimeType(mimeType string) string {
+	if strings.EqualFold(mimeType, "audio/x-m4a") || strings.EqualFold(mimeType, "audio/m4a") {
+		return "audio/mp4"
+	}
+	return mimeType
 }
 
 func validateMediaType(mimeType string) error {
@@ -676,6 +687,11 @@ func parseSharedMediaTarget(mediaID, shortcode, targetURL string) sharedMediaTar
 			target.shortcode = match[1]
 		}
 	}
+	if target.mediaID == "" {
+		if decoded, ok := decodeInstagramShortcode(target.shortcode); ok {
+			target.mediaID = decoded
+		}
+	}
 	return target
 }
 
@@ -745,7 +761,7 @@ func selectStoryItem(response *responses.ReelInfoResponse, reelID, mediaID strin
 		if item == nil {
 			continue
 		}
-		if item.Pk == mediaID || item.ID == mediaID || strings.HasPrefix(item.ID, mediaID+"_") {
+		if item.Pk.String() == mediaID || item.ID == mediaID || strings.HasPrefix(item.ID, mediaID+"_") {
 			return item, nil
 		}
 	}
@@ -761,7 +777,7 @@ func resolveMediaItem(item *responses.Items, carouselMediaID string) (*sharedMed
 			if subitem == nil {
 				continue
 			}
-			if subitem.Pk == carouselMediaID || subitem.ID == carouselMediaID || strings.Contains(subitem.ID, carouselMediaID) {
+			if subitem.Pk.String() == carouselMediaID || subitem.ID == carouselMediaID || strings.Contains(subitem.ID, carouselMediaID) {
 				item = subitem
 				break
 			}

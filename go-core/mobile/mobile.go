@@ -275,6 +275,21 @@ func (c *Client) ProfileJSON(igid string, timeoutSeconds int32) (string, error) 
 	return encode(view)
 }
 
+func (c *Client) BlockUserJSON(igid string, blocked bool, timeoutSeconds int32) (string, error) {
+	client, err := c.client()
+	if err != nil {
+		return "", err
+	}
+	ctx, cancel := timeoutContext(timeoutSeconds)
+	defer cancel()
+
+	result, err := client.SetUserBlocked(ctx, igid, blocked)
+	if err != nil {
+		return "", err
+	}
+	return encode(result)
+}
+
 func (c *Client) NotesTrayJSON(timeoutSeconds int32) (string, error) {
 	client, err := c.client()
 	if err != nil {
@@ -329,6 +344,51 @@ func (c *Client) ReplyNoteJSON(trayItemID, otherUserIGID, text string, timeoutSe
 	defer cancel()
 
 	result, err := client.ReplyToNote(ctx, trayItemID, otherUserIGID, text)
+	if err != nil {
+		return "", err
+	}
+	return encode(result)
+}
+
+func (c *Client) ChatThemesJSON(threadFBID string, timeoutSeconds int32) (string, error) {
+	client, err := c.client()
+	if err != nil {
+		return "", err
+	}
+	ctx, cancel := timeoutContext(timeoutSeconds)
+	defer cancel()
+
+	view, err := client.GetChatThemes(ctx, threadFBID)
+	if err != nil {
+		return "", err
+	}
+	return encode(view)
+}
+
+func (c *Client) SetChatThemeJSON(threadIGID, themeID string, timeoutSeconds int32) (string, error) {
+	client, err := c.client()
+	if err != nil {
+		return "", err
+	}
+	ctx, cancel := timeoutContext(timeoutSeconds)
+	defer cancel()
+
+	result, err := client.SetChatTheme(ctx, threadIGID, themeID)
+	if err != nil {
+		return "", err
+	}
+	return encode(result)
+}
+
+func (c *Client) ClearChatThemeJSON(threadIGID string, timeoutSeconds int32) (string, error) {
+	client, err := c.client()
+	if err != nil {
+		return "", err
+	}
+	ctx, cancel := timeoutContext(timeoutSeconds)
+	defer cancel()
+
+	result, err := client.ClearChatTheme(ctx, threadIGID)
 	if err != nil {
 		return "", err
 	}

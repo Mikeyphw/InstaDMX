@@ -1,0 +1,2656 @@
+diff --git a/app/src/main/java/com/goldrift/instadm/ui/InstaDmApp.kt b/app/src/main/java/com/goldrift/instadm/ui/InstaDmApp.kt
+index 84fa8e9e0cb8ee3e3c49eedde067078850785f27..9f716e5c2a60574cf965f310ae8a2fbd3486961a 100644
+--- a/app/src/main/java/com/goldrift/instadm/ui/InstaDmApp.kt
++++ b/app/src/main/java/com/goldrift/instadm/ui/InstaDmApp.kt
+@@ -2,7 +2,6 @@ package com.goldrift.instadm.ui
+ 
+ import android.net.Uri
+ import android.widget.Toast
+-import androidx.activity.compose.BackHandler
+ import androidx.compose.animation.AnimatedVisibility
+ import androidx.compose.animation.core.Animatable
+ import androidx.compose.animation.core.animateDpAsState
+@@ -91,6 +90,7 @@ import com.goldrift.instadm.ui.chat.CameraCaptureOverlay
+ import com.goldrift.instadm.ui.chat.CameraCaptureRequest
+ import com.goldrift.instadm.ui.chat.ChatBanner
+ import com.goldrift.instadm.ui.chat.ChatScreen
++import com.goldrift.instadm.ui.chat.ChatThemeSheet
+ import com.goldrift.instadm.ui.chat.Contact
+ import com.goldrift.instadm.ui.chat.Conversation
+ import com.goldrift.instadm.ui.chat.InboxFolder
+@@ -219,6 +219,7 @@ fun InstaDmApp(
+     var profileTarget by rememberSaveable(stateSaver = ProfileTargetSaver) {
+         mutableStateOf<ProfileTarget?>(null)
+     }
++    var themeSheetThreadId by rememberSaveable { mutableStateOf<String?>(null) }
+     var avatarViewerRequest by rememberSaveable(stateSaver = AvatarViewerRequestSaver) {
+         mutableStateOf<AvatarViewerRequest?>(null)
+     }
+@@ -330,6 +331,14 @@ fun InstaDmApp(
+                 fadeOut(motion.fastEffectsSpec<Float>()) +
+                     slideOutHorizontally(motion.fastSpatialSpec<IntOffset>()) { it / 10 }
+             },
++            predictivePopEnterTransition = {
++                fadeIn(motion.fastEffectsSpec<Float>()) +
++                    slideInHorizontally(motion.fastSpatialSpec<IntOffset>()) { -it / 10 }
++            },
++            predictivePopExitTransition = {
++                fadeOut(motion.fastEffectsSpec<Float>()) +
++                    slideOutHorizontally(motion.fastSpatialSpec<IntOffset>()) { it / 10 }
++            },
+         ) {
+             composable(Routes.Login) {
+                 LoginScreen(
+@@ -348,61 +357,77 @@ fun InstaDmApp(
+             }
+ 
+             composable(Routes.Inbox) {
+-                if (pendingShare != null && inboxState.status != InboxStatus.NoSession) {
+-                    key(pendingShare.id) {
+-                        SharePickerScreen(
+-                            pendingShare = pendingShare,
+-                            conversations = inboxState.conversations,
+-                            status = inboxState.status,
+-                            errorMessage = inboxState.errorMessage,
+-                            hasMoreConversations = inboxState.hasMoreConversations,
+-                            isLoadingMore = inboxState.isLoadingMoreConversations,
+-                            moreError = inboxState.moreConversationsError,
+-                            onLoadMore = inboxState::loadMoreConversations,
+-                            onRetryMore = inboxState::retryMoreConversations,
+-                            onRefresh = {
+-                                inboxState.refresh()
+-                                application.backgroundSync.onSessionChanged()
+-                            },
+-                            onPrepareMedia = inboxState::prepareShareMedia,
+-                            onSendShare = inboxState::sendShare,
+-                            onShareSent = { result ->
+-                                onShareHandled()
+-                                if (result.failedMediaCount > 0 &&
+-                                    !result.lastMediaError.isNullOrBlank()
+-                                ) {
+-                                    Toast.makeText(
+-                                        context,
+-                                        result.lastMediaError,
+-                                        Toast.LENGTH_LONG,
+-                                    ).show()
+-                                }
+-                                when (val completion = resolveShareCompletion(result.queuedThreadIds)) {
+-                                    is ShareCompletion.OpenChat -> {
+-                                        inboxState.clearError()
+-                                        if (wide) {
+-                                            selectedChatId = completion.threadId
+-                                        } else {
+-                                            navController.navigate(Routes.chat(completion.threadId))
+-                                        }
+-                                    }
+-
+-                                    is ShareCompletion.ReturnToInbox -> {
++                val shareState: Any =
++                    if (pendingShare != null && inboxState.status != InboxStatus.NoSession) {
++                        pendingShare
++                    } else {
++                        "inbox"
++                    }
++                var shareSending by remember(pendingShare?.id) { mutableStateOf(false) }
++                PredictiveBackAnimatedContent(
++                    state = shareState,
++                    backState = "inbox",
++                    depth = { if (it is PendingShare) 1 else 0 },
++                    canGoBack = shareState is PendingShare && !shareSending,
++                    onBack = onShareHandled,
++                    modifier = Modifier.fillMaxSize(),
++                ) { target ->
++                    if (target is PendingShare) {
++                        key(target.id) {
++                            SharePickerScreen(
++                                pendingShare = target,
++                                conversations = inboxState.conversations,
++                                status = inboxState.status,
++                                errorMessage = inboxState.errorMessage,
++                                hasMoreConversations = inboxState.hasMoreConversations,
++                                isLoadingMore = inboxState.isLoadingMoreConversations,
++                                moreError = inboxState.moreConversationsError,
++                                onLoadMore = inboxState::loadMoreConversations,
++                                onRetryMore = inboxState::retryMoreConversations,
++                                onRefresh = {
++                                    inboxState.refresh()
++                                    application.backgroundSync.onSessionChanged()
++                                },
++                                onPrepareMedia = inboxState::prepareShareMedia,
++                                onSendShare = inboxState::sendShare,
++                                onShareSent = { result ->
++                                    onShareHandled()
++                                    if (result.failedMediaCount > 0 &&
++                                        !result.lastMediaError.isNullOrBlank()
++                                    ) {
+                                         Toast.makeText(
+                                             context,
+-                                            context.resources.getQuantityString(
+-                                                R.plurals.share_sending_to,
+-                                                completion.count,
+-                                                completion.count,
+-                                            ),
+-                                            Toast.LENGTH_SHORT,
++                                            result.lastMediaError,
++                                            Toast.LENGTH_LONG,
+                                         ).show()
+                                     }
++                                    when (val completion = resolveShareCompletion(result.queuedThreadIds)) {
++                                        is ShareCompletion.OpenChat -> {
++                                            inboxState.clearError()
++                                            if (wide) {
++                                                selectedChatId = completion.threadId
++                                            } else {
++                                                navController.navigate(Routes.chat(completion.threadId))
++                                            }
++                                        }
++
++                                        is ShareCompletion.ReturnToInbox -> {
++                                            Toast.makeText(
++                                                context,
++                                                context.resources.getQuantityString(
++                                                    R.plurals.share_sending_to,
++                                                    completion.count,
++                                                    completion.count,
++                                                ),
++                                                Toast.LENGTH_SHORT,
++                                            ).show()
++                                        }
+ 
+-                                    ShareCompletion.None -> Unit
+-                                }
+-                            },
+-                            onDismiss = onShareHandled,
++                                        ShareCompletion.None -> Unit
++                                    }
++                                },
++                                onDismiss = onShareHandled,
++                                onSendingChanged = { shareSending = it },
+                         )
+                     }
+                 } else {
+@@ -461,6 +486,7 @@ fun InstaDmApp(
+                             application.backgroundSync.onSignedOut()
+                         },
+                     )
++                    }
+                 }
+             }
+ 
+@@ -723,7 +749,29 @@ fun InstaDmApp(
+             loadProfile = { igid -> application.repository.profile(igid).toProfile() },
+             onDismiss = { profileTarget = null },
+             onViewAvatar = { avatarViewerRequest = AvatarViewerRequest(it) },
++            onChangeChatTheme = profileTarget?.chatThreadId
++                ?.takeIf { it.isNotBlank() }
++                ?.let { tid ->
++                    {
++                        profileTarget = null
++                        themeSheetThreadId = tid
++                    }
++                },
+         )
++        themeSheetThreadId?.let { tid ->
++            val themedConversation = inboxState.conversation(tid)
++            if (themedConversation != null) {
++                ChatThemeSheet(
++                    threadId = tid,
++                    activeThemeId = themedConversation.chatThemeId,
++                    loadThemes = { inboxState.loadChatThemes(tid) },
++                    onApply = { themeId -> inboxState.setChatTheme(tid, themeId) },
++                    onDismiss = { themeSheetThreadId = null },
++                )
++            } else {
++                themeSheetThreadId = null
++            }
++        }
+         AvatarViewerOverlay(
+             request = avatarViewerRequest,
+             onDismiss = { avatarViewerRequest = null },
+@@ -743,6 +791,7 @@ fun InstaDmApp(
+             cameraCaptureRequest = null
+             mediaPickerRequest = null
+             profileTarget = null
++            themeSheetThreadId = null
+             avatarViewerRequest = null
+         }
+         if (action.popToInbox && !navController.popBackStack(Routes.Inbox, inclusive = false)) {
+@@ -865,13 +914,16 @@ private fun MainPane(
+         onClearNoteReplyTarget()
+         resolveNoteConversation(note)?.let { openNoteConversation(it) }
+     }
+-    if (!wide) {
+-        BackHandler(enabled = inboxState.selectedFolder != InboxFolder.Inbox) {
+-            inboxState.selectFolder(InboxFolder.Inbox)
+-        }
++    val inboxContent: @Composable (
++        InboxFolder,
++        Modifier,
++        String?,
++        (String) -> Unit,
++        suspend (String, Boolean) -> String?,
++    ) -> Unit = { folder, modifier, selectedConversationId, onConversationClick, onDeleteThread ->
+         InboxScreen(
+-            conversations = inboxState.visibleConversations,
+-            status = inboxState.activeFolderStatus,
++            conversations = inboxState.conversationsFor(folder),
++            status = inboxState.statusFor(folder),
+             errorMessage = inboxState.errorMessage,
+             pendingUpdate = pendingUpdate,
+             showUpdateBadge = showUpdateBadge,
+@@ -880,12 +932,14 @@ private fun MainPane(
+             onInstallUpdate = onInstallUpdate,
+             onRefresh = onRefresh,
+             onLogin = onLogin,
+-            onConversationClick = onOpenChat,
++            onConversationClick = onConversationClick,
++            modifier = modifier,
++            selectedConversationId = selectedConversationId,
+             viewerName = inboxState.viewerName,
+             viewerAvatarUrl = inboxState.viewerAvatarUrl,
+-            hasMoreConversations = inboxState.activeHasMoreConversations,
+-            isLoadingMore = inboxState.activeIsLoadingMore,
+-            moreError = inboxState.activeMoreError,
++            hasMoreConversations = inboxState.hasMoreConversationsFor(folder),
++            isLoadingMore = inboxState.isLoadingMoreConversationsFor(folder),
++            moreError = inboxState.moreConversationsErrorFor(folder),
+             onLoadMore = inboxState::loadMoreActiveFolder,
+             onRetryMore = inboxState::retryMoreActiveFolder,
+             onSearch = onSearch,
+@@ -899,11 +953,14 @@ private fun MainPane(
+             onViewAvatar = onViewAvatar,
+             onSetMuted = inboxState::setMuted,
+             onSetPinned = inboxState::setPinned,
+-            onDeleteThread = inboxState::deleteThread,
++            onDeleteThread = onDeleteThread,
++            onBlockUser = inboxState::blockUser,
++            onUnblockUser = inboxState::unblockUser,
+             onAcceptRequest = inboxState::acceptMessageRequest,
+-            selectedFolder = inboxState.selectedFolder,
++            selectedFolder = folder,
+             pendingRequestCount = inboxState.pendingRequestCount,
+             spamRequestCount = inboxState.spamRequestCount,
++            blockedUsers = inboxState.blockedUsers,
+             onSelectFolder = inboxState::selectFolder,
+             notes = notes,
+             notesEnabled = notesEnabled,
+@@ -923,87 +980,63 @@ private fun MainPane(
+             onDeleteNote = inboxState::deleteNote,
+             listBottomInset = listBottomInset,
+         )
+-        return
+     }
+-
+-    // Back closes the detail pane before switching back from Requests/Spam to Inbox.
+-    BackHandler(enabled = inboxState.selectedFolder != InboxFolder.Inbox) {
+-        inboxState.selectFolder(InboxFolder.Inbox)
++    if (!wide) {
++        PredictiveBackAnimatedContent(
++            state = inboxState.selectedFolder,
++            backState = InboxFolder.Inbox,
++            depth = { if (it == InboxFolder.Inbox) 0 else 1 },
++            canGoBack = inboxState.selectedFolder != InboxFolder.Inbox,
++            onBack = { inboxState.selectFolder(InboxFolder.Inbox) },
++            modifier = Modifier.fillMaxSize(),
++            preserveState = true,
++        ) { folder ->
++            inboxContent(folder, Modifier.fillMaxSize(), null, onOpenChat, inboxState::deleteThread)
++        }
++        return
+     }
+-    BackHandler(enabled = selectedChatId != null) { onSelectChat(null) }
+-    val selected = selectedChatId?.let { inboxState.conversation(it) }
+ 
+     Row(Modifier.fillMaxSize()) {
+-            InboxScreen(
+-                conversations = inboxState.visibleConversations,
+-                status = inboxState.activeFolderStatus,
+-                errorMessage = inboxState.errorMessage,
+-                onRefresh = onRefresh,
+-                onLogin = onLogin,
+-                selectedConversationId = selectedChatId,
+-                pendingUpdate = pendingUpdate,
+-                showUpdateBadge = showUpdateBadge,
+-                updateState = updateState,
+-                onUpdateSeen = onUpdateSeen,
+-                onInstallUpdate = onInstallUpdate,
+-                onConversationClick = { threadId ->
++        PredictiveBackAnimatedContent(
++            state = inboxState.selectedFolder,
++            backState = InboxFolder.Inbox,
++            depth = { if (it == InboxFolder.Inbox) 0 else 1 },
++            canGoBack = inboxState.selectedFolder != InboxFolder.Inbox,
++            onBack = { inboxState.selectFolder(InboxFolder.Inbox) },
++            modifier = Modifier.width(InboxPaneWidth).fillMaxSize(),
++            preserveState = true,
++        ) { folder ->
++            inboxContent(
++                folder,
++                Modifier.fillMaxSize(),
++                selectedChatId,
++                { threadId ->
+                     inboxState.clearError()
+                     onSelectChat(threadId)
+                 },
+-                modifier = Modifier.width(InboxPaneWidth),
+-                viewerName = inboxState.viewerName,
+-                viewerAvatarUrl = inboxState.viewerAvatarUrl,
+-                hasMoreConversations = inboxState.activeHasMoreConversations,
+-                isLoadingMore = inboxState.activeIsLoadingMore,
+-                moreError = inboxState.activeMoreError,
+-                onLoadMore = inboxState::loadMoreActiveFolder,
+-                onRetryMore = inboxState::retryMoreActiveFolder,
+-                onSearch = onSearch,
+-                onNewChat = onNewChat,
+-                onSettings = onSettings,
+-                onLogout = onLogout,
+-                isTyping = inboxState::isTyping,
+-                typingParticipants = inboxState::typingParticipants,
+-                presenceFor = inboxState::presenceFor,
+-                onDismissError = inboxState::clearError,
+-                onViewAvatar = onViewAvatar,
+-                onSetMuted = inboxState::setMuted,
+-                onSetPinned = inboxState::setPinned,
+-                onDeleteThread = { threadId, markAsSpam ->
++                { threadId, markAsSpam ->
+                     inboxState.deleteThread(threadId, markAsSpam).also { error ->
+                         if (error == null && selectedChatId == threadId) {
+                             onSelectChat(null)
+                         }
+                     }
+                 },
+-                onAcceptRequest = inboxState::acceptMessageRequest,
+-                selectedFolder = inboxState.selectedFolder,
+-                pendingRequestCount = inboxState.pendingRequestCount,
+-                spamRequestCount = inboxState.spamRequestCount,
+-                onSelectFolder = inboxState::selectFolder,
+-                notes = notes,
+-                notesEnabled = notesEnabled,
+-                onNoteClick = openNoteAuthor,
+-            onOpenNoteThread = openNoteAuthorThread,
+-            highlightedNoteId = noteHighlightId,
+-            onConsumeHighlightedNote = onConsumeNoteHighlight,
+-            onReplyNote = { note, text, onDone, onError ->
+-                inboxState.replyToNote(
+-                    note,
+-                    text,
+-                    onThreadReady = { onDone() },
+-                    onError = onError,
+-                )
+-            },
+-                onCreateNote = inboxState::createNote,
+-                onDeleteNote = inboxState::deleteNote,
+-                listBottomInset = listBottomInset,
+             )
+-            VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+-            if (selected == null) {
++        }
++        VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
++        val detailKey = selectedChatId ?: ""
++        PredictiveBackAnimatedContent(
++            state = detailKey,
++            backState = "",
++            depth = { if (it.isEmpty()) 0 else 1 },
++            canGoBack = selectedChatId != null,
++            onBack = { onSelectChat(null) },
++            modifier = Modifier.weight(1f).fillMaxSize(),
++        ) { key ->
++            val conversation = inboxState.conversation(key)
++            if (conversation == null) {
+                 Column(
+                     modifier = Modifier
+-                        .weight(1f)
+                         .fillMaxSize()
+                         .padding(32.dp),
+                     horizontalAlignment = Alignment.CenterHorizontally,
+@@ -1025,7 +1058,7 @@ private fun MainPane(
+                 }
+             } else {
+                 ChatDestination(
+-                    conversation = selected,
++                    conversation = conversation,
+                     inboxState = inboxState,
+                     likeEmoji = likeEmoji,
+                     readReceiptsEnabled = readReceiptsEnabled,
+@@ -1033,11 +1066,11 @@ private fun MainPane(
+                     voiceBackgroundPlayback = voiceBackgroundPlayback,
+                     voiceTranscriptionConsent = voiceTranscriptionConsent,
+                     onVoiceTranscriptionConsent = onVoiceTranscriptionConsent,
+-                    noteReply = noteReplyTarget?.takeIf { it.first == selected.id }?.second,
++                    noteReply = noteReplyTarget?.takeIf { it.first == conversation.id }?.second,
+                     onClearNoteReply = onClearNoteReplyTarget,
+                     onNoteQuoteClick = onNoteQuoteClick,
+                     onStarted = { startedThreadId -> onSelectChat(startedThreadId) },
+-                    focusMessageId = focusMessage?.takeIf { it.first == selected.id }?.second,
++                    focusMessageId = focusMessage?.takeIf { it.first == conversation.id }?.second,
+                     onFocusHandled = onFocusHandled,
+                     onComposerHeight = onComposerHeight,
+                     onBack = { onSelectChat(null) },
+@@ -1045,8 +1078,9 @@ private fun MainPane(
+                     onOpenMedia = onOpenMedia,
+                     onOpenCamera = onOpenCamera,
+                     onOpenMediaPicker = onOpenMediaPicker,
+-                modifier = Modifier.weight(1f),
+-            )
++                    modifier = Modifier.fillMaxSize(),
++                )
++            }
+         }
+     }
+ }
+@@ -1340,6 +1374,8 @@ private fun ChatDestination(
+         onSetGroupAdmin = { participant, admin ->
+             inboxState.setGroupAdmin(threadId, participant, admin)
+         },
++        onLoadChatThemes = { inboxState.loadChatThemes(threadId) },
++        onSetChatTheme = { themeId -> inboxState.setChatTheme(threadId, themeId) },
+         onOpenProfile = onOpenProfile,
+         attachmentsEnabled = !isDraft,
+         viewerName = inboxState.viewerName,
+diff --git a/app/src/main/java/com/goldrift/instadm/ui/PredictiveBackAnimatedContent.kt b/app/src/main/java/com/goldrift/instadm/ui/PredictiveBackAnimatedContent.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..f9711674eb881a35fb87f7bb19459f05673ca089
+--- /dev/null
++++ b/app/src/main/java/com/goldrift/instadm/ui/PredictiveBackAnimatedContent.kt
+@@ -0,0 +1,119 @@
++package com.goldrift.instadm.ui
++
++import androidx.compose.animation.AnimatedContent
++import androidx.compose.animation.ContentTransform
++import androidx.compose.animation.core.SeekableTransitionState
++import androidx.compose.animation.core.animate
++import androidx.compose.animation.core.rememberTransition
++import androidx.compose.animation.core.tween
++import androidx.compose.animation.fadeIn
++import androidx.compose.animation.fadeOut
++import androidx.compose.animation.slideInHorizontally
++import androidx.compose.animation.slideOutHorizontally
++import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
++import androidx.compose.material3.MaterialTheme
++import androidx.compose.runtime.Composable
++import androidx.compose.runtime.LaunchedEffect
++import androidx.compose.runtime.remember
++import androidx.compose.runtime.saveable.rememberSaveableStateHolder
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.unit.IntOffset
++import androidx.navigationevent.NavigationEventInfo
++import androidx.navigationevent.NavigationEventTransitionState
++import androidx.navigationevent.compose.NavigationBackHandler
++import androidx.navigationevent.compose.rememberNavigationEventState
++import kotlinx.coroutines.launch
++
++/**
++ * State-driven screen transition with predictive back. Mirrors NavHost's
++ * gesture seeking so non-NavHost screens animate like routes.
++ */
++@OptIn(ExperimentalMaterial3ExpressiveApi::class)
++@Composable
++internal fun <T : Any> PredictiveBackAnimatedContent(
++    state: T,
++    backState: T,
++    depth: (T) -> Int,
++    canGoBack: Boolean,
++    onBack: () -> Unit,
++    modifier: Modifier = Modifier,
++    preserveState: Boolean = false,
++    content: @Composable (T) -> Unit,
++) {
++    val motion = MaterialTheme.motionScheme
++    val navigationState = rememberNavigationEventState(currentInfo = NavigationEventInfo.None)
++    NavigationBackHandler(
++        state = navigationState,
++        isBackEnabled = canGoBack,
++        onBackCompleted = onBack,
++    )
++    val inPredictiveBack =
++        navigationState.transitionState is NavigationEventTransitionState.InProgress
++    val progress = (navigationState.transitionState as? NavigationEventTransitionState.InProgress)
++        ?.latestEvent?.progress ?: 0f
++
++    val transitionState = remember { SeekableTransitionState(state) }
++    val transition = rememberTransition(transitionState, label = "predictiveBackAnimatedContent")
++    if (inPredictiveBack) {
++        LaunchedEffect(progress, backState) {
++            if (canGoBack) transitionState.seekTo(progress.coerceIn(0f, 1f), backState)
++        }
++    } else {
++        LaunchedEffect(state) {
++            if (transitionState.currentState != state) {
++                transitionState.animateTo(state)
++            } else if (transitionState.fraction != 0f) {
++                val totalDuration = transition.totalDurationNanos / 1_000_000
++                val startFraction = transitionState.fraction
++                animate(
++                    initialValue = startFraction,
++                    targetValue = 0f,
++                    animationSpec = tween(
++                        (startFraction * totalDuration).toInt().coerceAtLeast(1),
++                    ),
++                ) { value, _ ->
++                    launch {
++                        if (value > 0f) {
++                            transitionState.seekTo(value, backState)
++                        } else {
++                            transitionState.snapTo(state)
++                        }
++                    }
++                }
++            }
++        }
++    }
++
++    val saveableStateHolder = rememberSaveableStateHolder()
++    transition.AnimatedContent(
++        modifier = modifier,
++        transitionSpec = {
++            val backward = inPredictiveBack || depth(targetState) < depth(initialState)
++            if (backward) {
++                ContentTransform(
++                    targetContentEnter = fadeIn(motion.fastEffectsSpec<Float>()) +
++                        slideInHorizontally(motion.fastSpatialSpec<IntOffset>()) { -it / 10 },
++                    initialContentExit = fadeOut(motion.fastEffectsSpec<Float>()) +
++                        slideOutHorizontally(motion.fastSpatialSpec<IntOffset>()) { it / 10 },
++                    targetContentZIndex = -1f,
++                )
++            } else {
++                ContentTransform(
++                    targetContentEnter = fadeIn(motion.defaultEffectsSpec<Float>()) +
++                        slideInHorizontally(motion.defaultSpatialSpec<IntOffset>()) { it / 10 },
++                    initialContentExit = fadeOut(motion.fastEffectsSpec<Float>()) +
++                        slideOutHorizontally(motion.fastSpatialSpec<IntOffset>()) { -it / 10 },
++                    targetContentZIndex = 1f,
++                )
++            }
++        },
++    ) { target ->
++        if (preserveState) {
++            saveableStateHolder.SaveableStateProvider(target.toString()) {
++                content(target)
++            }
++        } else {
++            content(target)
++        }
++    }
++}
+diff --git a/app/src/main/java/com/goldrift/instadm/ui/chat/ChatModels.kt b/app/src/main/java/com/goldrift/instadm/ui/chat/ChatModels.kt
+index 7739e309f0ba1b0731ff86a6801454ff99fcf439..bdf84abebf468a36e8de0fc95688de0983c249e3 100644
+--- a/app/src/main/java/com/goldrift/instadm/ui/chat/ChatModels.kt
++++ b/app/src/main/java/com/goldrift/instadm/ui/chat/ChatModels.kt
+@@ -149,6 +149,10 @@ data class Conversation(
+     val draftRecipientFbid: String = "",
+     /** Messages pinned in this conversation, in display order. */
+     val pinnedMessages: List<PinnedMessage> = emptyList(),
++    /** Instagram's active chat theme ID; empty when no theme is set. */
++    val chatThemeId: String = "",
++    /** Cached resolved theme colors and background for this chat. */
++    val chatTheme: ChatTheme? = null,
+ ) {
+     /** Whether the inbox row should stand out as having unseen messages. */
+     val hasUnread: Boolean get() = unreadCount > 0 || markedUnread
+@@ -164,6 +168,45 @@ data class Conversation(
+ fun Conversation.canManageMembership(): Boolean =
+     isGroup && draftRecipientFbid.isBlank()
+ 
++/** True when this conversation has a real thread whose theme can be changed. */
++fun Conversation.canCustomizeTheme(): Boolean =
++    draftRecipientFbid.isBlank() && threadFbid.isNotBlank() && longThreadId.isNotBlank()
++
++/** The account a direct conversation row can block. */
++data class BlockTarget(
++    val igId: String,
++    val fbid: Long,
++    val name: String,
++    val username: String,
++    val avatarUrl: String,
++)
++
++/** An account listed under the account menu's blocked users. */
++data class BlockedUser(
++    val igId: String,
++    val fbid: Long,
++    val name: String,
++    val username: String,
++    val avatarUrl: String,
++    val blockedAt: Long,
++)
++
++/**
++ * Resolves the other account in a direct conversation. Groups and draft chats
++ * opened from search cannot be blocked from the inbox row.
++ */
++fun Conversation.blockTarget(): BlockTarget? {
++    if (isGroup || draftRecipientFbid.isNotBlank()) return null
++    val participant = participants.firstOrNull { it.igId.isNotBlank() } ?: return null
++    return BlockTarget(
++        igId = participant.igId,
++        fbid = participant.fbid,
++        name = participant.name.ifBlank { participant.username },
++        username = participant.username,
++        avatarUrl = participant.avatarUrl,
++    )
++}
++
+ /** True when mute/unmute applies to this conversation (drafts have no server thread yet). */
+ fun Conversation.canToggleMute(): Boolean =
+     draftRecipientFbid.isBlank()
+diff --git a/app/src/main/java/com/goldrift/instadm/ui/chat/ChatTheme.kt b/app/src/main/java/com/goldrift/instadm/ui/chat/ChatTheme.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..2e3e61f988e993c9de0defea76d2938947487152
+--- /dev/null
++++ b/app/src/main/java/com/goldrift/instadm/ui/chat/ChatTheme.kt
+@@ -0,0 +1,655 @@
++package com.goldrift.instadm.ui.chat
++
++import androidx.compose.material3.ColorScheme
++import androidx.compose.runtime.Immutable
++import androidx.compose.runtime.staticCompositionLocalOf
++import androidx.compose.ui.graphics.Color
++import androidx.compose.ui.graphics.compositeOver
++import androidx.compose.ui.graphics.luminance
++import androidx.compose.ui.unit.Dp
++import androidx.compose.ui.unit.dp
++import com.goldrift.instadm.ui.theme.LightColorScheme
++import com.goldrift.instadm.ui.theme.MessageBubbleColors
++import com.goldrift.instadm.ui.theme.messageBubbleColors
++import org.json.JSONArray
++import org.json.JSONObject
++import org.json.JSONTokener
++
++const val DefaultChatThemeID = "3259963564026002"
++
++/** Background image URLs for a theme, as signed CDN links. */
++data class ChatThemeAsset(
++    val url1024: String = "",
++    val url480: String = "",
++) {
++    val preferredUrl: String get() = url1024.ifBlank { url480 }
++}
++
++/** A compact alternate variant attached to a catalog entry. */
++data class ChatThemeAlternative(
++    val gradientColors: List<String> = emptyList(),
++    val iconUrl: String = "",
++    val backgroundAsset: ChatThemeAsset? = null,
++)
++
++/** One selectable theme from Instagram's chat theme catalog. */
++data class ChatThemeOption(
++    val id: String,
++    val name: String,
++    val subtitle: String = "",
++    val isDeprecated: Boolean = false,
++    val gradientColors: List<String> = emptyList(),
++    val iconUrl: String = "",
++    val backgroundAsset: ChatThemeAsset? = null,
++    val alternativeThemes: List<ChatThemeAlternative> = emptyList(),
++) {
++    /** Picks the dark preview variant when available; root holds the light preview. */
++    fun forColorMode(darkTheme: Boolean): ChatThemeOption {
++        if (!darkTheme || alternativeThemes.isEmpty()) return this
++        val alt = alternativeThemes.first()
++        return copy(
++            gradientColors = alt.gradientColors.ifEmpty { gradientColors },
++            iconUrl = alt.iconUrl.ifBlank { iconUrl },
++            backgroundAsset = alt.backgroundAsset ?: backgroundAsset,
++        )
++    }
++}
++
++/** Filters catalog entries down to unique, active non-default options for the picker. */
++fun selectableThemeOptions(options: List<ChatThemeOption>): List<ChatThemeOption> {
++    val seen = HashSet<String>(options.size)
++    return options.filter { option ->
++        option.id.isNotBlank() &&
++            !option.isDeprecated &&
++            option.id != DefaultChatThemeID &&
++            seen.add(option.id)
++    }
++}
++
++/** Resolved colors and background for a conversation's active theme. */
++data class ChatTheme(
++    val themeId: String,
++    val appColorMode: String = "",
++    val fallbackColor: String = "",
++    val gradientColors: List<String> = emptyList(),
++    val bottomGradientColor: String = "",
++    val threadBackgroundColor: String = "",
++    val threadBackgroundAsset: ChatThemeAsset? = null,
++    val incomingMessageBubbleColor: String = "",
++    val inboundMessageTextColor: String = "",
++    val outboundMessageTextColor: String = "",
++    val secondaryTextColor: String = "",
++    val navigationBarColor: String = "",
++    val navigationBarIconColor: String = "",
++    val navigationBarTitleColor: String = "",
++    val navigationBarSubtitleColor: String = "",
++    val composerInputBackgroundColor: String = "",
++    val composerPlaceholderTextColor: String = "",
++    val composerSecondaryButtonColor: String = "",
++    val composerSendButtonColors: List<String> = emptyList(),
++    val solidComposerBackgroundColor: String = "",
++    val solidComposerBorderColor: String = "",
++    val emphasisColors: List<String> = emptyList(),
++    val emphasizedActionColor: String = "",
++    val reactionPillColor: String = "",
++    val quotedIncomingMessageBubbleColor: String = "",
++    val shouldShowIncomingMessageBubbleBorder: Boolean = false,
++    val solidSeparatorColor: String = "",
++    val cornerRadius: Int = 0,
++    val alternativeThemes: List<ChatTheme> = emptyList(),
++) {
++    /** Picks the variant matching [darkTheme]; Instagram tags light mode as NORMAL or LIGHT. */
++    fun forColorMode(darkTheme: Boolean): ChatTheme {
++        if (matchesColorMode(appColorMode, darkTheme)) return this
++        return alternativeThemes.firstOrNull { matchesColorMode(it.appColorMode, darkTheme) }
++            ?: this
++    }
++}
++
++private fun matchesColorMode(mode: String, darkTheme: Boolean): Boolean = if (darkTheme) {
++    mode.equals("dark", ignoreCase = true)
++} else {
++    mode.equals("normal", ignoreCase = true) || mode.equals("light", ignoreCase = true)
++}
++
++/** Complete resolved color roles for rendering every surface inside a chat screen. */
++@Immutable
++data class ChatThemePalette(
++    val isThemed: Boolean,
++    val topBarContainer: Color,
++    val topBarTitle: Color,
++    val topBarSubtitle: Color,
++    val topBarTypingSubtitle: Color,
++    val topBarIcon: Color,
++    val topBarChipContainer: Color,
++    val topBarChipContent: Color,
++    val canvasBackground: Color,
++    val canvasImageUrl: String?,
++    val canvasSecondaryText: Color,
++    val canvasTextShadow: Color?,
++    val dayPillContainer: Color,
++    val dayPillContent: Color,
++    val accentOnDayPill: Color,
++    val accentOnCanvas: Color,
++    val bubbles: MessageBubbleColors,
++    val outgoingGradient: List<Color>,
++    val incomingBorder: Color?,
++    val bubbleCornerRadius: Dp,
++    val accentOnIncoming: Color,
++    val nestedCardContainer: Color,
++    val nestedCardContent: Color,
++    val nestedCardSecondary: Color,
++    val reactionPill: Color,
++    val onReactionPill: Color,
++    val reactionPillSelected: Color,
++    val onReactionPillSelected: Color,
++    val reactionPillBorder: Color?,
++    val floatingSurface: Color,
++    val onFloatingSurface: Color,
++    val accent: Color,
++    val onAccent: Color,
++    val separator: Color,
++    val composerContainer: Color,
++    val composerInputContainer: Color,
++    val composerInputBorder: Color?,
++    val composerInputText: Color,
++    val composerPlaceholder: Color,
++    val composerSecondaryButton: Color,
++    val composerCursor: Color,
++    val accentOnComposerInput: Color,
++    val composerSendColors: List<Color>,
++    val onComposerSend: Color,
++)
++
++val LocalChatThemePalette = staticCompositionLocalOf {
++    resolveChatThemePalette(
++        theme = null,
++        scheme = LightColorScheme,
++        baseBubbles = messageBubbleColors(LightColorScheme, darkTheme = false),
++    )
++}
++
++/**
++ * Maps an optional [ChatTheme] onto every chat surface, falling back to the
++ * Material scheme and verifying contrast whenever Instagram omits a color role.
++ */
++fun resolveChatThemePalette(
++    theme: ChatTheme?,
++    scheme: ColorScheme,
++    baseBubbles: MessageBubbleColors,
++): ChatThemePalette {
++    if (theme == null) {
++        return ChatThemePalette(
++            isThemed = false,
++            topBarContainer = scheme.surfaceContainer,
++            topBarTitle = scheme.onSurface,
++            topBarSubtitle = scheme.onSurfaceVariant,
++            topBarTypingSubtitle = scheme.primary,
++            topBarIcon = scheme.onSurfaceVariant,
++            topBarChipContainer = scheme.secondaryContainer,
++            topBarChipContent = scheme.onSecondaryContainer,
++            canvasBackground = scheme.surface,
++            canvasImageUrl = null,
++            canvasSecondaryText = scheme.onSurfaceVariant,
++            canvasTextShadow = null,
++            dayPillContainer = scheme.surfaceContainerHigh,
++            dayPillContent = scheme.onSurfaceVariant,
++            accentOnDayPill = scheme.primary,
++            accentOnCanvas = scheme.primary,
++            bubbles = baseBubbles,
++            outgoingGradient = emptyList(),
++            incomingBorder = null,
++            bubbleCornerRadius = BubbleCornerRadius,
++            accentOnIncoming = scheme.primary,
++            nestedCardContainer = scheme.surfaceContainerHighest,
++            nestedCardContent = scheme.onSurface,
++            nestedCardSecondary = scheme.onSurfaceVariant,
++            reactionPill = scheme.surfaceContainerHigh,
++            onReactionPill = scheme.onSurface,
++            reactionPillSelected = scheme.primaryContainer,
++            onReactionPillSelected = scheme.onPrimaryContainer,
++            reactionPillBorder = null,
++            floatingSurface = scheme.surfaceContainerHigh,
++            onFloatingSurface = scheme.onSurfaceVariant,
++            accent = baseBubbles.accent,
++            onAccent = scheme.onPrimary,
++            separator = scheme.outlineVariant,
++            composerContainer = scheme.surface,
++            composerInputContainer = scheme.surfaceContainerHigh,
++            composerInputBorder = null,
++            composerInputText = scheme.onSurface,
++            composerPlaceholder = scheme.onSurfaceVariant,
++            composerSecondaryButton = scheme.onSurfaceVariant,
++            composerCursor = scheme.primary,
++            accentOnComposerInput = scheme.primary,
++            composerSendColors = listOf(baseBubbles.composerAccent),
++            onComposerSend = baseBubbles.onComposerAccent,
++        )
++    }
++
++    val fallbackColor = chatThemeColor(theme.fallbackColor)
++    val bottomGradient = chatThemeColor(theme.bottomGradientColor)
++    val canvasBackground = chatThemeColor(theme.threadBackgroundColor)
++        ?: chatThemeColor(theme.solidComposerBackgroundColor)
++        ?: chatThemeColor(theme.navigationBarColor)
++        ?: scheme.surface
++    val canvasImageUrl = theme.threadBackgroundAsset?.preferredUrl?.takeIf { it.isNotBlank() }
++
++    val rawGradient = theme.gradientColors.mapNotNull(::chatThemeColor)
++    val outgoingStops = when {
++        rawGradient.size >= 2 -> rawGradient
++        rawGradient.size == 1 && bottomGradient != null && bottomGradient != rawGradient[0] ->
++            listOf(rawGradient[0], bottomGradient)
++        rawGradient.size == 1 -> rawGradient
++        else -> listOf(
++            bottomGradient
++                ?: fallbackColor
++                ?: chatThemeColor(theme.emphasizedActionColor)
++                ?: baseBubbles.outgoing,
++        )
++    }
++    val outgoingSolid = outgoingStops.first()
++    val outgoingGradient = if (outgoingStops.size >= 2) outgoingStops else emptyList()
++    val onOutgoing = readableColor(
++        background = outgoingSolid,
++        preferred = chatThemeColor(theme.outboundMessageTextColor),
++    )
++
++    val incoming = chatThemeColor(theme.incomingMessageBubbleColor) ?: baseBubbles.incoming
++    val onIncoming = readableColor(
++        background = incoming,
++        preferred = chatThemeColor(theme.inboundMessageTextColor),
++    )
++    val separator = chatThemeColor(theme.solidSeparatorColor)
++        ?: bestContentColor(canvasBackground).copy(alpha = 0.18f)
++    val incomingBorder = if (theme.shouldShowIncomingMessageBubbleBorder) {
++        chatThemeColor(theme.solidSeparatorColor) ?: onIncoming.copy(alpha = 0.22f)
++    } else {
++        null
++    }
++
++    val accent = chatThemeColor(theme.emphasizedActionColor)
++        ?: theme.emphasisColors.firstNotNullOfOrNull(::chatThemeColor)
++        ?: outgoingSolid
++    val onAccent = bestContentColor(accent)
++
++    val quoteFromThem = chatThemeColor(theme.quotedIncomingMessageBubbleColor)
++        ?: shiftSurface(incoming, amount = 0.12f)
++    val onQuoteFromThem = readableColor(
++        background = quoteFromThem,
++        preferred = chatThemeColor(theme.inboundMessageTextColor),
++    )
++    val quoteFromViewer = onOutgoing.copy(alpha = 0.18f).compositeOver(outgoingSolid)
++    val onQuoteFromViewer = readableColor(
++        background = quoteFromViewer,
++        preferred = onOutgoing,
++    )
++
++    val composerSendColors = theme.composerSendButtonColors
++        .mapNotNull(::chatThemeColor)
++        .takeIf { it.isNotEmpty() }
++        ?: chatThemeColor(theme.emphasizedActionColor)?.let(::listOf)
++        ?: bottomGradient?.let(::listOf)
++        ?: outgoingStops
++    val onComposerSend = readableColor(
++        background = composerSendColors.first(),
++        preferred = chatThemeColor(theme.outboundMessageTextColor),
++    )
++
++    val bubbles = MessageBubbleColors(
++        outgoing = outgoingSolid,
++        onOutgoing = onOutgoing,
++        incoming = incoming,
++        onIncoming = onIncoming,
++        quoteFromViewer = quoteFromViewer,
++        onQuoteFromViewer = onQuoteFromViewer,
++        quoteFromThem = quoteFromThem,
++        onQuoteFromThem = onQuoteFromThem,
++        accent = accent,
++        composerAccent = composerSendColors.first(),
++        onComposerAccent = onComposerSend,
++    )
++
++    val topBarContainer = chatThemeColor(theme.navigationBarColor) ?: canvasBackground
++    val topBarTitle = readableColor(
++        background = topBarContainer,
++        preferred = chatThemeColor(theme.navigationBarTitleColor),
++    )
++    val topBarSubtitle = readableColor(
++        background = topBarContainer,
++        preferred = chatThemeColor(theme.navigationBarSubtitleColor),
++        minContrast = 2.6f,
++        fallback = topBarTitle.copy(alpha = 0.72f),
++    )
++    val topBarTypingSubtitle = readableColor(
++        background = topBarContainer,
++        preferred = accent,
++        minContrast = 3.0f,
++        fallback = topBarTitle,
++    )
++    val topBarIcon = readableColor(
++        background = topBarContainer,
++        preferred = chatThemeColor(theme.navigationBarIconColor),
++        fallback = topBarTitle,
++    )
++
++    val canvasSecondaryText = readableColor(
++        background = canvasBackground,
++        preferred = chatThemeColor(theme.secondaryTextColor),
++        fallback = bestContentColor(canvasBackground).copy(alpha = 0.78f),
++    )
++    val canvasTextShadow = if (canvasImageUrl != null) {
++        if (canvasSecondaryText.luminance() > 0.5f) {
++            Color.Black.copy(alpha = 0.55f)
++        } else {
++            Color.White.copy(alpha = 0.65f)
++        }
++    } else {
++        null
++    }
++
++    val reactionPill = chatThemeColor(theme.reactionPillColor) ?: incoming
++    val onReactionPill = readableColor(
++        background = reactionPill,
++        preferred = chatThemeColor(theme.inboundMessageTextColor),
++    )
++    val dayPillContainer = if (canvasImageUrl != null) {
++        reactionPill.copy(alpha = 0.88f)
++    } else {
++        reactionPill
++    }
++    val dayPillContent = readableColor(
++        background = reactionPill,
++        preferred = chatThemeColor(theme.secondaryTextColor),
++        fallback = onReactionPill,
++    )
++
++    val composerContainer = chatThemeColor(theme.solidComposerBackgroundColor) ?: canvasBackground
++    val composerInputContainer = chatThemeColor(theme.composerInputBackgroundColor)
++        ?: shiftSurface(composerContainer, amount = 0.10f)
++    val composerInputText = readableColor(
++        background = composerInputContainer,
++        preferred = chatThemeColor(theme.inboundMessageTextColor)
++            ?: chatThemeColor(theme.navigationBarTitleColor),
++    )
++    val composerPlaceholder = readableColor(
++        background = composerInputContainer,
++        preferred = chatThemeColor(theme.composerPlaceholderTextColor),
++        minContrast = 2.6f,
++        fallback = composerInputText.copy(alpha = 0.65f),
++    )
++    val composerSecondaryButton = readableColor(
++        background = composerInputContainer,
++        preferred = chatThemeColor(theme.composerSecondaryButtonColor),
++        fallback = composerInputText.copy(alpha = 0.85f),
++    )
++    val accentOnComposerInput = readableColor(
++        background = composerInputContainer,
++        preferred = accent,
++        minContrast = 3.0f,
++        fallback = composerInputText,
++    )
++
++    val bubbleRadius = if (theme.cornerRadius > 0) {
++        theme.cornerRadius.coerceIn(6, 28).dp
++    } else {
++        BubbleCornerRadius
++    }
++
++    return ChatThemePalette(
++        isThemed = true,
++        topBarContainer = topBarContainer,
++        topBarTitle = topBarTitle,
++        topBarSubtitle = topBarSubtitle,
++        topBarTypingSubtitle = topBarTypingSubtitle,
++        topBarIcon = topBarIcon,
++        topBarChipContainer = topBarIcon.copy(alpha = 0.14f).compositeOver(topBarContainer),
++        topBarChipContent = topBarTitle,
++        canvasBackground = canvasBackground,
++        canvasImageUrl = canvasImageUrl,
++        canvasSecondaryText = canvasSecondaryText,
++        canvasTextShadow = canvasTextShadow,
++        dayPillContainer = dayPillContainer,
++        dayPillContent = dayPillContent,
++        accentOnDayPill = readableColor(
++            background = reactionPill,
++            preferred = accent,
++            minContrast = 3.0f,
++            fallback = dayPillContent,
++        ),
++        accentOnCanvas = readableColor(
++            background = canvasBackground,
++            preferred = accent,
++            minContrast = 3.0f,
++            fallback = bestContentColor(canvasBackground),
++        ),
++        bubbles = bubbles,
++        outgoingGradient = outgoingGradient,
++        incomingBorder = incomingBorder,
++        bubbleCornerRadius = bubbleRadius,
++        accentOnIncoming = readableColor(
++            background = incoming,
++            preferred = accent,
++            minContrast = 3.0f,
++            fallback = onIncoming,
++        ),
++        nestedCardContainer = quoteFromThem,
++        nestedCardContent = onQuoteFromThem,
++        nestedCardSecondary = onQuoteFromThem.copy(alpha = 0.72f),
++        reactionPill = reactionPill,
++        onReactionPill = onReactionPill,
++        reactionPillSelected = accent,
++        onReactionPillSelected = onAccent,
++        reactionPillBorder = chatThemeColor(theme.solidSeparatorColor)
++            ?: canvasBackground.copy(alpha = 0.65f),
++        floatingSurface = reactionPill,
++        onFloatingSurface = onReactionPill,
++        accent = accent,
++        onAccent = onAccent,
++        separator = separator,
++        composerContainer = composerContainer,
++        composerInputContainer = composerInputContainer,
++        composerInputBorder = chatThemeColor(theme.solidComposerBorderColor),
++        composerInputText = composerInputText,
++        composerPlaceholder = composerPlaceholder,
++        composerSecondaryButton = composerSecondaryButton,
++        composerCursor = accentOnComposerInput,
++        accentOnComposerInput = accentOnComposerInput,
++        composerSendColors = composerSendColors,
++        onComposerSend = onComposerSend,
++    )
++}
++
++private val DarkInk = Color(0xFF141418)
++
++private fun contrastRatio(foreground: Color, background: Color): Float {
++    val opaqueBg = if (background.alpha < 1f) background.copy(alpha = 1f) else background
++    val resolvedFg = if (foreground.alpha < 1f) foreground.compositeOver(opaqueBg) else foreground
++    val l1 = maxOf(resolvedFg.luminance(), opaqueBg.luminance())
++    val l2 = minOf(resolvedFg.luminance(), opaqueBg.luminance())
++    return (l1 + 0.05f) / (l2 + 0.05f)
++}
++
++private fun bestContentColor(background: Color): Color {
++    val opaque = if (background.alpha < 1f) background.copy(alpha = 1f) else background
++    return if (contrastRatio(Color.White, opaque) >= contrastRatio(DarkInk, opaque)) {
++        Color.White
++    } else {
++        DarkInk
++    }
++}
++
++private fun readableColor(
++    background: Color,
++    preferred: Color?,
++    minContrast: Float = 2.6f,
++    fallback: Color = bestContentColor(background),
++): Color {
++    if (preferred != null && contrastRatio(preferred, background) >= minContrast) {
++        return preferred
++    }
++    return fallback
++}
++
++private fun shiftSurface(base: Color, amount: Float): Color {
++    val opaque = if (base.alpha < 1f) base.copy(alpha = 1f) else base
++    val tint = if (opaque.luminance() > 0.35f) Color.Black else Color.White
++    return tint.copy(alpha = amount).compositeOver(opaque)
++}
++
++/** One chat-theme query response: the global catalog plus this chat's theme. */
++data class ChatThemeCatalog(
++    val threadFbid: String = "",
++    val options: List<ChatThemeOption> = emptyList(),
++    val activeTheme: ChatTheme? = null,
++)
++
++/** Parses a `ChatThemesJSON` response. */
++fun parseChatThemeCatalog(json: JSONObject): ChatThemeCatalog {
++    val options = json.optJSONArray("themes").mapObjects(::parseThemeOption)
++    return ChatThemeCatalog(
++        threadFbid = json.optString("thread_fbid").trim(),
++        options = options,
++        activeTheme = json.optJSONObject("theme_data")?.let(::parseChatTheme),
++    )
++}
++
++/** Parses a `SetChatThemeJSON`/`ClearChatThemeJSON` response's theme data. */
++fun parseChatThemeResponse(json: JSONObject): ChatTheme? =
++    json.optJSONObject("theme_data")?.let(::parseChatTheme)
++
++/** Parses the raw theme_data JSON persisted on a thread, or null when unset. */
++fun parseStoredChatTheme(raw: String): ChatTheme? {
++    val trimmed = raw.trim()
++    if (trimmed.isEmpty() || trimmed == "null") return null
++    return runCatching {
++        val value = JSONTokener(trimmed).nextValue()
++        if (value is JSONObject) parseChatTheme(value) else null
++    }.getOrNull()
++}
++
++/** Serializes the theme_data object stored on a thread; empty clears it. */
++internal fun storedChatThemeJson(theme: ChatTheme?): String =
++    if (theme == null) "" else theme.toJson().toString()
++
++private fun parseThemeOption(json: JSONObject): ChatThemeOption = ChatThemeOption(
++    id = json.optString("id").trim(),
++    name = json.optString("name").trim(),
++    subtitle = json.optString("subtitle").trim(),
++    isDeprecated = json.optBoolean("is_deprecated", false),
++    gradientColors = json.optJSONArray("gradient_colors").stringList(),
++    iconUrl = json.optString("icon_url").trim(),
++    backgroundAsset = json.optJSONObject("background_asset")?.let(::parseThemeAsset),
++    alternativeThemes = json.optJSONArray("alternative_themes").mapObjects { alt ->
++        ChatThemeAlternative(
++            gradientColors = alt.optJSONArray("gradient_colors").stringList(),
++            iconUrl = alt.optString("icon_url").trim(),
++            backgroundAsset = alt.optJSONObject("background_asset")?.let(::parseThemeAsset),
++        )
++    },
++)
++
++private fun parseThemeAsset(json: JSONObject): ChatThemeAsset = ChatThemeAsset(
++    url1024 = json.optString("url_1024").trim(),
++    url480 = json.optString("url_480").trim(),
++)
++
++private fun parseChatTheme(json: JSONObject): ChatTheme = ChatTheme(
++    themeId = json.optString("theme_id").trim(),
++    appColorMode = json.optString("app_color_mode").trim(),
++    fallbackColor = json.optString("fallback_color").trim(),
++    gradientColors = json.optJSONArray("gradient_colors").stringList(),
++    bottomGradientColor = json.optString("bottom_gradient_color").trim(),
++    threadBackgroundColor = json.optString("thread_background_color").trim(),
++    threadBackgroundAsset = json.optJSONObject("thread_background_asset")?.let(::parseThemeAsset),
++    incomingMessageBubbleColor = json.optString("incoming_message_bubble_color").trim(),
++    inboundMessageTextColor = json.optString("inbound_message_text_color").trim(),
++    outboundMessageTextColor = json.optString("outbound_message_text_color").trim(),
++    secondaryTextColor = json.optString("secondary_text_color").trim(),
++    navigationBarColor = json.optString("navigation_bar_color").trim(),
++    navigationBarIconColor = json.optString("navigation_bar_icon_color").trim(),
++    navigationBarTitleColor = json.optString("navigation_bar_title_color").trim(),
++    navigationBarSubtitleColor = json.optString("navigation_bar_subtitle_color").trim(),
++    composerInputBackgroundColor = json.optString("composer_input_background_color").trim(),
++    composerPlaceholderTextColor = json.optString("composer_placeholder_text_color").trim(),
++    composerSecondaryButtonColor = json.optString("composer_secondary_button_color").trim(),
++    composerSendButtonColors = json.optJSONArray("composer_send_button_colors").stringList(),
++    solidComposerBackgroundColor = json.optString("solid_composer_background_color").trim(),
++    solidComposerBorderColor = json.optString("solid_composer_border_color").trim(),
++    emphasisColors = json.optJSONArray("emphasis_colors").stringList(),
++    emphasizedActionColor = json.optString("emphasized_action_color").trim(),
++    reactionPillColor = json.optString("reaction_pill_color").trim(),
++    quotedIncomingMessageBubbleColor = json.optString("quoted_incoming_message_bubble_color").trim(),
++    shouldShowIncomingMessageBubbleBorder = json.optBoolean(
++        "should_show_incoming_message_bubble_border",
++        false,
++    ),
++    solidSeparatorColor = json.optString("solid_separator_color").trim(),
++    cornerRadius = json.optInt("corner_radius", 0),
++    alternativeThemes = json.optJSONArray("alternative_themes").mapObjects(::parseChatTheme),
++)
++
++private fun ChatTheme.toJson(): JSONObject = JSONObject().apply {
++    put("theme_id", themeId)
++    put("app_color_mode", appColorMode)
++    put("fallback_color", fallbackColor)
++    put("gradient_colors", JSONArray(gradientColors))
++    put("bottom_gradient_color", bottomGradientColor)
++    put("thread_background_color", threadBackgroundColor)
++    threadBackgroundAsset?.let { asset ->
++        put(
++            "thread_background_asset",
++            JSONObject().put("url_1024", asset.url1024).put("url_480", asset.url480),
++        )
++    }
++    put("incoming_message_bubble_color", incomingMessageBubbleColor)
++    put("inbound_message_text_color", inboundMessageTextColor)
++    put("outbound_message_text_color", outboundMessageTextColor)
++    put("secondary_text_color", secondaryTextColor)
++    put("navigation_bar_color", navigationBarColor)
++    put("navigation_bar_icon_color", navigationBarIconColor)
++    put("navigation_bar_title_color", navigationBarTitleColor)
++    put("navigation_bar_subtitle_color", navigationBarSubtitleColor)
++    put("composer_input_background_color", composerInputBackgroundColor)
++    put("composer_placeholder_text_color", composerPlaceholderTextColor)
++    put("composer_secondary_button_color", composerSecondaryButtonColor)
++    put("composer_send_button_colors", JSONArray(composerSendButtonColors))
++    put("solid_composer_background_color", solidComposerBackgroundColor)
++    put("solid_composer_border_color", solidComposerBorderColor)
++    put("emphasis_colors", JSONArray(emphasisColors))
++    put("emphasized_action_color", emphasizedActionColor)
++    put("reaction_pill_color", reactionPillColor)
++    put("quoted_incoming_message_bubble_color", quotedIncomingMessageBubbleColor)
++    put(
++        "should_show_incoming_message_bubble_border",
++        shouldShowIncomingMessageBubbleBorder,
++    )
++    put("solid_separator_color", solidSeparatorColor)
++    put("corner_radius", cornerRadius)
++    put("alternative_themes", JSONArray(alternativeThemes.map { it.toJson() }))
++}
++
++/** Parses Instagram's `AARRGGBB` or `RRGGBB` theme colors. */
++fun chatThemeColor(raw: String): Color? {
++    val cleaned = raw.trim().removePrefix("#")
++    if (cleaned.isEmpty()) return null
++    val value = cleaned.toLongOrNull(16) ?: return null
++    return when (cleaned.length) {
++        6 -> Color(0xFF000000L or value)
++        8 -> Color(value and 0xFFFFFFFFL)
++        else -> null
++    }
++}
++
++private fun JSONArray?.stringList(): List<String> {
++    if (this == null) return emptyList()
++    return (0 until length()).mapNotNull { index ->
++        if (isNull(index)) return@mapNotNull null
++        optString(index).trim().takeIf { it.isNotEmpty() }
++    }
++}
++
++private fun <T> JSONArray?.mapObjects(transform: (JSONObject) -> T): List<T> {
++    if (this == null) return emptyList()
++    return (0 until length()).mapNotNull { index -> optJSONObject(index)?.let(transform) }
++}
+diff --git a/app/src/main/java/com/goldrift/instadm/ui/chat/ChatThemeSheet.kt b/app/src/main/java/com/goldrift/instadm/ui/chat/ChatThemeSheet.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..98ef70e479fd118b16cf4626e6e3c365d3e1ba62
+--- /dev/null
++++ b/app/src/main/java/com/goldrift/instadm/ui/chat/ChatThemeSheet.kt
+@@ -0,0 +1,394 @@
++package com.goldrift.instadm.ui.chat
++
++import androidx.compose.animation.animateColorAsState
++import androidx.compose.foundation.BorderStroke
++import androidx.compose.foundation.background
++import androidx.compose.foundation.clickable
++import androidx.compose.foundation.layout.Arrangement
++import androidx.compose.foundation.layout.Box
++import androidx.compose.foundation.layout.Column
++import androidx.compose.foundation.layout.PaddingValues
++import androidx.compose.foundation.layout.Row
++import androidx.compose.foundation.layout.Spacer
++import androidx.compose.foundation.layout.aspectRatio
++import androidx.compose.foundation.layout.fillMaxWidth
++import androidx.compose.foundation.layout.height
++import androidx.compose.foundation.layout.heightIn
++import androidx.compose.foundation.layout.padding
++import androidx.compose.foundation.layout.size
++import androidx.compose.foundation.layout.width
++import androidx.compose.foundation.lazy.grid.GridCells
++import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
++import androidx.compose.foundation.lazy.grid.items
++import androidx.compose.foundation.shape.CircleShape
++import androidx.compose.foundation.shape.RoundedCornerShape
++import androidx.compose.material.icons.Icons
++import androidx.compose.material.icons.rounded.Check
++import androidx.compose.material.icons.rounded.Palette
++import androidx.compose.material3.CircularProgressIndicator
++import androidx.compose.material3.ExperimentalMaterial3Api
++import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
++import androidx.compose.material3.Icon
++import androidx.compose.material3.MaterialTheme
++import androidx.compose.material3.ModalBottomSheet
++import androidx.compose.material3.Surface
++import androidx.compose.material3.Text
++import androidx.compose.material3.TextButton
++import androidx.compose.material3.rememberBottomSheetState
++import androidx.compose.material3.SheetValue
++import androidx.compose.runtime.Composable
++import androidx.compose.runtime.LaunchedEffect
++import androidx.compose.runtime.getValue
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.runtime.remember
++import androidx.compose.runtime.rememberCoroutineScope
++import androidx.compose.runtime.setValue
++import androidx.compose.ui.Alignment
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.draw.clip
++import androidx.compose.ui.graphics.Brush
++import androidx.compose.ui.graphics.Color
++import androidx.compose.ui.layout.ContentScale
++import androidx.compose.ui.res.stringResource
++import androidx.compose.ui.text.font.FontWeight
++import androidx.compose.ui.text.style.TextOverflow
++import androidx.compose.ui.unit.dp
++import coil.compose.AsyncImage
++import com.goldrift.instadm.R
++import com.goldrift.instadm.ui.theme.LocalDarkTheme
++import com.goldrift.instadm.ui.theme.LocalMessageBubbleColors
++import kotlinx.coroutines.launch
++
++/** Draws a chat theme's solid thread background and optional wallpaper image. */
++@OptIn(ExperimentalMaterial3ExpressiveApi::class)
++@Composable
++fun ChatThemeBackdrop(palette: ChatThemePalette, modifier: Modifier = Modifier) {
++    val background by animateColorAsState(
++        targetValue = palette.canvasBackground,
++        animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
++        label = "chatThemeBackdropColor",
++    )
++    Box(modifier = modifier.background(background)) {
++        val url = palette.canvasImageUrl
++        if (!url.isNullOrBlank()) {
++            AsyncImage(
++                model = url,
++                contentDescription = null,
++                contentScale = ContentScale.Crop,
++                modifier = Modifier.matchParentSize(),
++            )
++        }
++    }
++}
++
++@OptIn(ExperimentalMaterial3Api::class)
++@Composable
++fun ChatThemeSheet(
++    threadId: String,
++    activeThemeId: String,
++    loadThemes: suspend () -> ChatThemeCatalog?,
++    onApply: suspend (String) -> String?,
++    onDismiss: () -> Unit,
++) {
++    val sheetState = rememberBottomSheetState(
++        initialValue = SheetValue.Hidden,
++        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
++    )
++    val scope = rememberCoroutineScope()
++    var catalog by remember(threadId) { mutableStateOf<ChatThemeCatalog?>(null) }
++    var loading by remember(threadId) { mutableStateOf(true) }
++    var applyingId by remember(threadId) { mutableStateOf<String?>(null) }
++    var error by remember(threadId) { mutableStateOf<String?>(null) }
++
++    LaunchedEffect(threadId) {
++        loading = true
++        catalog = loadThemes()
++        loading = false
++        if (catalog == null) {
++            error = null
++        }
++    }
++
++    ModalBottomSheet(
++        onDismissRequest = onDismiss,
++        sheetState = sheetState,
++        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
++    ) {
++        Column(
++            modifier = Modifier
++                .fillMaxWidth()
++                .padding(bottom = 20.dp),
++        ) {
++            Row(
++                modifier = Modifier
++                    .fillMaxWidth()
++                    .padding(horizontal = 20.dp, vertical = 8.dp),
++                verticalAlignment = Alignment.CenterVertically,
++                horizontalArrangement = Arrangement.spacedBy(10.dp),
++            ) {
++                Icon(
++                    imageVector = Icons.Rounded.Palette,
++                    contentDescription = null,
++                    tint = MaterialTheme.colorScheme.primary,
++                    modifier = Modifier.size(20.dp),
++                )
++                Text(
++                    text = stringResource(R.string.chat_theme_title),
++                    style = MaterialTheme.typography.titleLarge,
++                    fontWeight = FontWeight.SemiBold,
++                )
++            }
++            if (error != null) {
++                Text(
++                    text = error!!,
++                    style = MaterialTheme.typography.bodyMedium,
++                    color = MaterialTheme.colorScheme.error,
++                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
++                )
++            }
++            when {
++                loading -> Box(
++                    modifier = Modifier
++                        .fillMaxWidth()
++                        .height(180.dp),
++                    contentAlignment = Alignment.Center,
++                ) {
++                    CircularProgressIndicator()
++                }
++                catalog == null -> Column(
++                    modifier = Modifier
++                        .fillMaxWidth()
++                        .padding(20.dp),
++                    horizontalAlignment = Alignment.CenterHorizontally,
++                ) {
++                    Text(
++                        text = stringResource(R.string.chat_theme_load_failed),
++                        style = MaterialTheme.typography.bodyMedium,
++                        color = MaterialTheme.colorScheme.onSurfaceVariant,
++                    )
++                    TextButton(onClick = {
++                        scope.launch {
++                            loading = true
++                            catalog = loadThemes()
++                            loading = false
++                        }
++                    }) {
++                        Text(stringResource(R.string.chat_theme_retry))
++                    }
++                }
++                else -> {
++                    val darkTheme = LocalDarkTheme.current
++                    val defaultBubbles = LocalMessageBubbleColors.current
++                    val options = remember(catalog) {
++                        selectableThemeOptions(catalog!!.options)
++                    }
++                    LazyVerticalGrid(
++                        columns = GridCells.Adaptive(minSize = 132.dp),
++                        modifier = Modifier
++                            .fillMaxWidth()
++                            .heightIn(max = 520.dp),
++                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
++                        horizontalArrangement = Arrangement.spacedBy(10.dp),
++                        verticalArrangement = Arrangement.spacedBy(10.dp),
++                    ) {
++                        item(key = DefaultChatThemeID) {
++                            ThemeTile(
++                                name = stringResource(R.string.chat_theme_default),
++                                bubbleColors = listOf(defaultBubbles.outgoing),
++                                backgroundUrl = null,
++                                iconUrl = null,
++                                isDefaultTile = true,
++                                selected = activeThemeId.isBlank() ||
++                                    activeThemeId == DefaultChatThemeID,
++                                applying = applyingId == DefaultChatThemeID,
++                                onClick = {
++                                    if (applyingId != null) return@ThemeTile
++                                    applyingId = DefaultChatThemeID
++                                    scope.launch {
++                                        val failure = onApply(DefaultChatThemeID)
++                                        applyingId = null
++                                        if (failure == null) {
++                                            error = null
++                                            onDismiss()
++                                        } else {
++                                            error = failure
++                                        }
++                                    }
++                                },
++                            )
++                        }
++                        items(
++                            items = options,
++                            key = { it.id },
++                        ) { rawOption ->
++                            val option = rawOption.forColorMode(darkTheme)
++                            val selected = option.id == activeThemeId
++                            ThemeTile(
++                                name = option.name.ifBlank { option.subtitle },
++                                bubbleColors = option.gradientColors.mapNotNull(::chatThemeColor),
++                                backgroundUrl = option.backgroundAsset?.preferredUrl,
++                                iconUrl = option.iconUrl,
++                                isDefaultTile = false,
++                                selected = selected,
++                                applying = applyingId == option.id,
++                                onClick = {
++                                    if (applyingId != null || selected) return@ThemeTile
++                                    applyingId = option.id
++                                    scope.launch {
++                                        val failure = onApply(option.id)
++                                        applyingId = null
++                                        if (failure == null) {
++                                            error = null
++                                            onDismiss()
++                                        } else {
++                                            error = failure
++                                        }
++                                    }
++                                },
++                            )
++                        }
++                    }
++                    val subtitle = options.firstOrNull { it.id == activeThemeId }?.subtitle
++                    if (!subtitle.isNullOrBlank()) {
++                        Text(
++                            text = subtitle,
++                            style = MaterialTheme.typography.labelMedium,
++                            color = MaterialTheme.colorScheme.onSurfaceVariant,
++                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
++                        )
++                    }
++                }
++            }
++        }
++    }
++}
++
++@Composable
++private fun ThemeTile(
++    name: String,
++    bubbleColors: List<Color>,
++    backgroundUrl: String?,
++    iconUrl: String?,
++    isDefaultTile: Boolean,
++    selected: Boolean,
++    applying: Boolean,
++    onClick: () -> Unit,
++) {
++    val fallback = MaterialTheme.colorScheme.surfaceContainer
++    val bubbleBrush = when {
++        bubbleColors.size >= 2 -> Brush.linearGradient(bubbleColors)
++        bubbleColors.size == 1 -> Brush.linearGradient(listOf(bubbleColors[0], bubbleColors[0]))
++        else -> Brush.linearGradient(
++            listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.primary),
++        )
++    }
++    val hasBackground = !backgroundUrl.isNullOrBlank()
++    Surface(
++        shape = RoundedCornerShape(16.dp),
++        border = if (selected) {
++            BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
++        } else {
++            BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
++        },
++        tonalElevation = 1.dp,
++    ) {
++        Column(
++            modifier = Modifier
++                .fillMaxWidth()
++                .clickable(onClick = onClick),
++        ) {
++            Box(
++                modifier = Modifier
++                    .fillMaxWidth()
++                    .aspectRatio(1.35f)
++                    .background(
++                        if (isDefaultTile || hasBackground) {
++                            Brush.linearGradient(listOf(fallback, fallback))
++                        } else {
++                            bubbleBrush
++                        },
++                    ),
++                contentAlignment = Alignment.Center,
++            ) {
++                if (hasBackground) {
++                    AsyncImage(
++                        model = backgroundUrl,
++                        contentDescription = null,
++                        contentScale = ContentScale.Crop,
++                        modifier = Modifier.matchParentSize(),
++                    )
++                }
++                if (isDefaultTile || hasBackground) {
++                    Column(
++                        modifier = Modifier
++                            .matchParentSize()
++                            .padding(10.dp),
++                        verticalArrangement = Arrangement.Bottom,
++                    ) {
++                        Box(
++                            modifier = Modifier
++                                .align(Alignment.Start)
++                                .width(44.dp)
++                                .height(12.dp)
++                                .clip(CircleShape)
++                                .background(
++                                    MaterialTheme.colorScheme.surfaceContainerHigh.copy(
++                                        alpha = 0.9f,
++                                    ),
++                                ),
++                        )
++                        Spacer(Modifier.height(5.dp))
++                        Box(
++                            modifier = Modifier
++                                .align(Alignment.End)
++                                .width(54.dp)
++                                .height(12.dp)
++                                .clip(CircleShape)
++                                .background(bubbleBrush),
++                        )
++                    }
++                }
++                if (!iconUrl.isNullOrBlank()) {
++                    AsyncImage(
++                        model = iconUrl,
++                        contentDescription = null,
++                        contentScale = ContentScale.Fit,
++                        modifier = Modifier.size(38.dp),
++                    )
++                }
++                if (applying) {
++                    CircularProgressIndicator(
++                        modifier = Modifier.size(26.dp),
++                        strokeWidth = 2.dp,
++                        color = Color.White,
++                    )
++                } else if (selected) {
++                    Surface(
++                        shape = CircleShape,
++                        color = MaterialTheme.colorScheme.primary,
++                        modifier = Modifier
++                            .align(Alignment.TopEnd)
++                            .padding(8.dp)
++                            .size(22.dp),
++                    ) {
++                        Box(contentAlignment = Alignment.Center) {
++                            Icon(
++                                imageVector = Icons.Rounded.Check,
++                                contentDescription = null,
++                                tint = MaterialTheme.colorScheme.onPrimary,
++                                modifier = Modifier.size(14.dp),
++                            )
++                        }
++                    }
++                }
++            }
++            Text(
++                text = name,
++                style = MaterialTheme.typography.labelLarge,
++                maxLines = 1,
++                overflow = TextOverflow.Ellipsis,
++                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
++            )
++        }
++    }
++}
+diff --git a/app/src/main/java/com/goldrift/instadm/ui/chat/GroupMembersSheet.kt b/app/src/main/java/com/goldrift/instadm/ui/chat/GroupMembersSheet.kt
+index c97bd9d4663a351de7f64f5b2578ac59c2d779c0..7e891e5f5049b72a75a40350381b2ca623c75955 100644
+--- a/app/src/main/java/com/goldrift/instadm/ui/chat/GroupMembersSheet.kt
++++ b/app/src/main/java/com/goldrift/instadm/ui/chat/GroupMembersSheet.kt
+@@ -40,6 +40,7 @@ import androidx.compose.material.icons.rounded.Close
+ import androidx.compose.material.icons.rounded.Edit
+ import androidx.compose.material.icons.rounded.ErrorOutline
+ import androidx.compose.material.icons.rounded.MoreVert
++import androidx.compose.material.icons.rounded.Palette
+ import androidx.compose.material.icons.rounded.PersonAdd
+ import androidx.compose.material.icons.rounded.PersonRemove
+ import androidx.compose.material.icons.rounded.Search
+@@ -133,6 +134,7 @@ internal fun GroupMembersSheet(
+     onChangeGroupAvatar: suspend (Uri) -> String? = { null },
+     onRemoveGroupAvatar: suspend () -> String? = { null },
+     onSetAdmin: suspend (ConversationParticipant, Boolean) -> String? = { _, _ -> null },
++    onChangeChatTheme: (() -> Unit)? = null,
+ ) {
+     val sheetState = rememberBottomSheetState(
+         initialValue = SheetValue.Hidden,
+@@ -219,6 +221,7 @@ internal fun GroupMembersSheet(
+                             }
+                         }
+                     },
++                    onChangeChatTheme = onChangeChatTheme,
+                 )
+ 
+                 GroupSheetMode.AddMembers -> AddMembersContent(
+@@ -375,6 +378,7 @@ private fun GroupMembersContent(
+     onChangePhotoClick: () -> Unit = {},
+     onRemovePhotoClick: () -> Unit = {},
+     onRequestAdminChange: (ConversationParticipant, Boolean) -> Unit = { _, _ -> },
++    onChangeChatTheme: (() -> Unit)? = null,
+ ) {
+     val canEditInfo = conversation.viewerIsAdmin
+     var photoMenuOpen by remember(conversation.id) { mutableStateOf(false) }
+@@ -498,21 +502,50 @@ private fun GroupMembersContent(
+             }
+         }
+ 
+-        FilledTonalButton(
+-            onClick = onAddMembersClick,
+-            enabled = !busy,
+-            shapes = ButtonDefaults.shapes(),
++        Row(
+             modifier = Modifier
+                 .fillMaxWidth()
+                 .padding(horizontal = 16.dp, vertical = 8.dp),
++            horizontalArrangement = Arrangement.spacedBy(8.dp),
+         ) {
+-            Icon(
+-                imageVector = Icons.Rounded.PersonAdd,
+-                contentDescription = null,
+-                modifier = Modifier.size(18.dp),
+-            )
+-            Spacer(Modifier.width(8.dp))
+-            Text(stringResource(R.string.group_add_member))
++            FilledTonalButton(
++                onClick = onAddMembersClick,
++                enabled = !busy,
++                shapes = ButtonDefaults.shapes(),
++                modifier = Modifier.weight(1f),
++            ) {
++                Icon(
++                    imageVector = Icons.Rounded.PersonAdd,
++                    contentDescription = null,
++                    modifier = Modifier.size(18.dp),
++                )
++                Spacer(Modifier.width(8.dp))
++                Text(
++                    text = stringResource(R.string.group_add_member),
++                    maxLines = 1,
++                    overflow = TextOverflow.Ellipsis,
++                )
++            }
++            if (onChangeChatTheme != null) {
++                FilledTonalButton(
++                    onClick = onChangeChatTheme,
++                    enabled = !busy,
++                    shapes = ButtonDefaults.shapes(),
++                    modifier = Modifier.weight(1f),
++                ) {
++                    Icon(
++                        imageVector = Icons.Rounded.Palette,
++                        contentDescription = null,
++                        modifier = Modifier.size(18.dp),
++                    )
++                    Spacer(Modifier.width(8.dp))
++                    Text(
++                        text = stringResource(R.string.chat_theme_title),
++                        maxLines = 1,
++                        overflow = TextOverflow.Ellipsis,
++                    )
++                }
++            }
+         }
+ 
+         Text(
+diff --git a/app/src/main/java/com/goldrift/instadm/ui/chat/InboxState.kt b/app/src/main/java/com/goldrift/instadm/ui/chat/InboxState.kt
+index f73857f75f97cb628de0b4092e13e299705794db..c3f188e09e3c5ab06905cc64b6f7a2240d39d072 100644
+--- a/app/src/main/java/com/goldrift/instadm/ui/chat/InboxState.kt
++++ b/app/src/main/java/com/goldrift/instadm/ui/chat/InboxState.kt
+@@ -27,6 +27,7 @@ import com.goldrift.instadm.data.RecordedVoice
+ import com.goldrift.instadm.data.ReplySnapshot
+ import com.goldrift.instadm.data.SettingsStore
+ import com.goldrift.instadm.data.ShareEnqueueResult
++import com.goldrift.instadm.data.db.BlockedUserEntity
+ import com.goldrift.instadm.data.db.ParticipantEntity
+ import io.github.mikeyphw.instadmx.media.currentSentCacheFile
+ import io.github.mikeyphw.instadmx.media.usableCacheFile
+@@ -247,6 +248,8 @@ class InboxState(
+         private set
+     var selectedFolder by mutableStateOf(InboxFolder.Inbox)
+         private set
++    var blockedUsers by mutableStateOf<List<BlockedUser>>(emptyList())
++        private set
+     var requestsPaging by mutableStateOf(FolderPagingState())
+         private set
+     var spamPaging by mutableStateOf(FolderPagingState())
+@@ -293,42 +296,52 @@ class InboxState(
+ 
+     /** Conversations for the currently selected folder. */
+     val visibleConversations: List<Conversation>
+-        get() = when (selectedFolder) {
+-            InboxFolder.Inbox -> conversations
+-            InboxFolder.Requests -> requestConversations
+-            InboxFolder.Spam -> spamConversations
+-        }
++        get() = conversationsFor(selectedFolder)
++
++    fun conversationsFor(folder: InboxFolder): List<Conversation> = when (folder) {
++        InboxFolder.Inbox -> conversations
++        InboxFolder.Requests -> requestConversations
++        InboxFolder.Spam -> spamConversations
++    }
+ 
+     val pendingRequestCount: Int get() = requestConversations.size
+     val spamRequestCount: Int get() = spamConversations.size
+ 
+     val activeFolderStatus: InboxStatus
+-        get() = when (selectedFolder) {
+-            InboxFolder.Inbox -> status
+-            InboxFolder.Requests -> folderStatus(requestsPaging, requestConversations)
+-            InboxFolder.Spam -> folderStatus(spamPaging, spamConversations)
+-        }
++        get() = statusFor(selectedFolder)
++
++    fun statusFor(folder: InboxFolder): InboxStatus = when (folder) {
++        InboxFolder.Inbox -> status
++        InboxFolder.Requests -> folderStatus(requestsPaging, requestConversations)
++        InboxFolder.Spam -> folderStatus(spamPaging, spamConversations)
++    }
+ 
+     val activeHasMoreConversations: Boolean
+-        get() = when (selectedFolder) {
+-            InboxFolder.Inbox -> hasMoreConversations
+-            InboxFolder.Requests -> requestsPaging.hasMore
+-            InboxFolder.Spam -> spamPaging.hasMore
+-        }
++        get() = hasMoreConversationsFor(selectedFolder)
++
++    fun hasMoreConversationsFor(folder: InboxFolder): Boolean = when (folder) {
++        InboxFolder.Inbox -> hasMoreConversations
++        InboxFolder.Requests -> requestsPaging.hasMore
++        InboxFolder.Spam -> spamPaging.hasMore
++    }
+ 
+     val activeIsLoadingMore: Boolean
+-        get() = when (selectedFolder) {
+-            InboxFolder.Inbox -> isLoadingMoreConversations
+-            InboxFolder.Requests -> requestsPaging.isLoadingMore
+-            InboxFolder.Spam -> spamPaging.isLoadingMore
+-        }
++        get() = isLoadingMoreConversationsFor(selectedFolder)
++
++    fun isLoadingMoreConversationsFor(folder: InboxFolder): Boolean = when (folder) {
++        InboxFolder.Inbox -> isLoadingMoreConversations
++        InboxFolder.Requests -> requestsPaging.isLoadingMore
++        InboxFolder.Spam -> spamPaging.isLoadingMore
++    }
+ 
+     val activeMoreError: Boolean
+-        get() = when (selectedFolder) {
+-            InboxFolder.Inbox -> moreConversationsError
+-            InboxFolder.Requests -> requestsPaging.moreError
+-            InboxFolder.Spam -> spamPaging.moreError
+-        }
++        get() = moreConversationsErrorFor(selectedFolder)
++
++    fun moreConversationsErrorFor(folder: InboxFolder): Boolean = when (folder) {
++        InboxFolder.Inbox -> moreConversationsError
++        InboxFolder.Requests -> requestsPaging.moreError
++        InboxFolder.Spam -> spamPaging.moreError
++    }
+ 
+     private fun folderStatus(
+         paging: FolderPagingState,
+@@ -342,6 +355,23 @@ class InboxState(
+ 
+     init {
+         scope.launch { loadViewer() }
++        scope.launch {
++            chatStore.observeBlockedUsers()
++                .map { rows ->
++                    rows.map { row ->
++                        BlockedUser(
++                            igId = row.igId,
++                            fbid = row.fbid,
++                            name = row.name,
++                            username = row.username,
++                            avatarUrl = row.avatarUrl,
++                            blockedAt = row.blockedAt,
++                        )
++                    }
++                }
++                .flowOn(Dispatchers.Default)
++                .collect { blockedUsers = it }
++        }
+         scope.launch {
+             RealtimeBus.events.collect { event ->
+                 if (event.type == "typing") applyTyping(event)
+@@ -899,9 +929,12 @@ class InboxState(
+         )
+     }
+ 
++    private val themeSyncedAt = mutableMapOf<String, Long>()
++
+     fun loadThread(threadId: String) {
+         val conversation = conversation(threadId) ?: return
+         openThread(threadId)
++        syncChatTheme(threadId)
+         if (isLoading(threadId)) return
+ 
+         val now = System.currentTimeMillis()
+@@ -1844,6 +1877,85 @@ class InboxState(
+         }
+     }
+ 
++    /**
++     * Fetches the thread's live chat theme from Instagram when stale so theme
++     * changes made on other clients or by other participants appear in InstaDM.
++     */
++    private fun syncChatTheme(threadId: String) {
++        val conversation = conversation(threadId) ?: return
++        if (!conversation.canCustomizeTheme() || conversation.isMessageRequest) return
++        val now = System.currentTimeMillis()
++        val lastSynced = themeSyncedAt[threadId] ?: 0L
++        if (lastSynced > 0L && now - lastSynced < THREAD_STALE_MS) return
++        themeSyncedAt[threadId] = now
++        scope.launch {
++            runCatching {
++                val catalog = parseChatThemeCatalog(
++                    repository.loadChatThemes(conversation.threadFbid),
++                )
++                persistChatTheme(threadId, catalog.activeTheme)
++            }.onFailure { error ->
++                if (error is CancellationException) throw error
++                // Allow retry on next open when offline or transient failure.
++                themeSyncedAt.remove(threadId)
++            }
++        }
++    }
++
++    private suspend fun persistChatTheme(threadId: String, rawTheme: ChatTheme?) {
++        val theme = rawTheme?.takeUnless { it.themeId == DefaultChatThemeID }
++        val storedId = theme?.themeId.orEmpty()
++        chatStore.updateChatTheme(threadId, storedId, storedChatThemeJson(theme))
++        updateConversationSummary(threadId) {
++            if (it.chatThemeId == storedId && it.chatTheme == theme) {
++                it
++            } else {
++                it.copy(chatThemeId = storedId, chatTheme = theme)
++            }
++        }
++    }
++
++    /**
++     * Loads the global chat theme catalog plus this conversation's active
++     * theme. Returns null when the request fails or the thread is a draft.
++     */
++    suspend fun loadChatThemes(threadId: String): ChatThemeCatalog? {
++        val conversation = conversation(threadId) ?: return null
++        if (!conversation.canCustomizeTheme()) return null
++        return runCatching {
++            val catalog = parseChatThemeCatalog(repository.loadChatThemes(conversation.threadFbid))
++            themeSyncedAt[threadId] = System.currentTimeMillis()
++            persistChatTheme(threadId, catalog.activeTheme)
++            catalog
++        }.getOrNull()
++    }
++
++    /**
++     * Applies a chat theme to a conversation and caches the resolved colors.
++     * Passing [DefaultChatThemeID] removes the theme. Returns null on success
++     * or an error message on failure.
++     */
++    suspend fun setChatTheme(threadId: String, themeId: String): String? {
++        val conversation = conversation(threadId)
++            ?: return appContext.getString(R.string.chat_theme_failed)
++        if (!conversation.canCustomizeTheme()) {
++            return appContext.getString(R.string.chat_theme_failed)
++        }
++        return runCatching {
++            val response = if (themeId == DefaultChatThemeID) {
++                repository.clearChatTheme(conversation.longThreadId)
++            } else {
++                repository.setChatTheme(conversation.longThreadId, themeId)
++            }
++            themeSyncedAt[threadId] = System.currentTimeMillis()
++            persistChatTheme(threadId, parseChatThemeResponse(response))
++            null
++        }.getOrElse { error ->
++            if (error is CancellationException) throw error
++            describeError(error)
++        }
++    }
++
+     /**
+      * Leaves a group thread and removes it from local storage. Returns null on
+      * success or an error message on failure.
+@@ -1861,6 +1973,57 @@ class InboxState(
+         }
+     }
+ 
++    /**
++     * Blocks the other account in a direct conversation and removes its DM
++     * from local storage. Returns null on success or an error message.
++     */
++    suspend fun blockUser(threadId: String): String? {
++        return runCatching {
++            val target = resolveBlockTarget(threadId)
++                ?: error("No account to block in this chat")
++            repository.setUserBlocked(target.igId, true)
++            chatStore.saveBlockedUser(
++                BlockedUserEntity(
++                    igId = target.igId,
++                    fbid = target.fbid,
++                    name = target.name,
++                    username = target.username,
++                    avatarUrl = target.avatarUrl,
++                ),
++            )
++            clearThreadLocalState(threadId)
++            chatStore.deleteThread(threadId)
++            removeConversationSummary(threadId)
++            null
++        }.getOrElse { error ->
++            if (error is CancellationException) throw error
++            describeError(error)
++        }
++    }
++
++    /** Unblocks an account from the account menu list. Returns null on success or an error message. */
++    suspend fun unblockUser(igId: String): String? {
++        return runCatching {
++            repository.setUserBlocked(igId, false)
++            chatStore.removeBlockedUser(igId)
++            scope.launch { runCatching { mailboxSync.fetchAndStore() } }
++            null
++        }.getOrElse { error ->
++            if (error is CancellationException) throw error
++            describeError(error)
++        }
++    }
++
++    private suspend fun resolveBlockTarget(threadId: String): BlockTarget? {
++        val current = conversation(threadId) ?: return null
++        if (current.isGroup || current.draftRecipientFbid.isNotBlank()) return null
++        current.blockTarget()?.let { return it }
++        chatStore.ingestThread(repository.loadThread(threadId))
++        return chatStore.threadWithParticipants(threadId)
++            ?.toConversation(previous = current)
++            ?.blockTarget()
++    }
++
+     /**
+      * Deletes a thread from the viewer's inbox on Instagram and removes it from
+      * local storage. When [markAsSpam] is true, future requests from the sender
+diff --git a/app/src/main/java/com/goldrift/instadm/ui/chat/LinkPreview.kt b/app/src/main/java/com/goldrift/instadm/ui/chat/LinkPreview.kt
+index 64338431e96d8642924c56a43e71e237eab82f21..44dd23db48ceed173d52bdbddd42d9e9232184f6 100644
+--- a/app/src/main/java/com/goldrift/instadm/ui/chat/LinkPreview.kt
++++ b/app/src/main/java/com/goldrift/instadm/ui/chat/LinkPreview.kt
+@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.width
+ import androidx.compose.foundation.layout.widthIn
+ import androidx.compose.foundation.shape.RoundedCornerShape
+ import androidx.compose.material.icons.Icons
++import androidx.compose.material.icons.rounded.ChatBubbleOutline
+ import androidx.compose.material.icons.rounded.Link
+ import androidx.compose.material.icons.rounded.Place
+ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+@@ -46,6 +47,7 @@ import androidx.compose.ui.platform.LocalContext
+ import androidx.compose.ui.platform.LocalUriHandler
+ import androidx.compose.ui.res.stringResource
+ import androidx.compose.ui.text.style.TextDecoration
++import androidx.compose.ui.text.style.TextOverflow
+ import androidx.compose.ui.unit.Dp
+ import androidx.compose.ui.unit.dp
+ import coil.compose.AsyncImage
+@@ -53,6 +55,7 @@ import coil.compose.AsyncImagePainter
+ import com.goldrift.instadm.R
+ import com.goldrift.instadm.data.LiveLocation
+ import com.goldrift.instadm.data.MessageMedia
++import com.goldrift.instadm.data.ShareComment
+ import com.goldrift.instadm.data.parseLiveLocation
+ import io.github.mikeyphw.instadmx.appearance.LocalChatAppearance
+ import io.github.mikeyphw.instadmx.appearance.appearanceAttachmentCorner
+@@ -120,7 +123,7 @@ fun ShareCard(
+     onOpenReel: () -> Unit,
+     onLongClick: (() -> Unit)? = null,
+     fillWidth: Boolean = false,
+-    shape: Shape = RoundedCornerShape(appearanceAttachmentCorner(LocalChatAppearance.current.bubbleRadius).dp),
++    shape: Shape = RoundedCornerShape(appearanceAttachmentCorner(effectiveBubbleRadius(LocalChatThemePalette.current, LocalChatAppearance.current.bubbleRadius)).dp),
+     modifier: Modifier = Modifier,
+ ) {
+     val shareUrl = media.shareUrl
+@@ -181,6 +184,8 @@ fun ShareCard(
+             }
+         }
+ 
++        media.shareComment?.let { ShareCommentBlock(it) }
++
+         if (hasLink) {
+             LinkTargetRow(
+                 url = shareUrl,
+@@ -193,6 +198,48 @@ fun ShareCard(
+     }
+ }
+ 
++/** Author and text of a reel shared from a comment, shown between cover and link. */
++@Composable
++private fun ShareCommentBlock(comment: ShareComment) {
++    val palette = LocalChatThemePalette.current
++    Row(
++        modifier = Modifier
++            .fillMaxWidth()
++            .background(palette.nestedCardContainer)
++            .padding(horizontal = 12.dp, vertical = 10.dp),
++        verticalAlignment = Alignment.Top,
++    ) {
++        Icon(
++            imageVector = Icons.Rounded.ChatBubbleOutline,
++            contentDescription = null,
++            tint = palette.nestedCardSecondary,
++            modifier = Modifier.size(18.dp),
++        )
++        Spacer(Modifier.width(8.dp))
++        Column(Modifier.weight(1f)) {
++            if (comment.author.isNotBlank()) {
++                Text(
++                    text = comment.author,
++                    style = MaterialTheme.typography.labelMedium,
++                    color = palette.nestedCardSecondary,
++                    maxLines = 1,
++                    overflow = TextOverflow.Ellipsis,
++                )
++            }
++            if (comment.text.isNotBlank()) {
++                if (comment.author.isNotBlank()) Spacer(Modifier.height(2.dp))
++                Text(
++                    text = comment.text,
++                    style = MaterialTheme.typography.bodyMedium,
++                    color = palette.nestedCardContent,
++                    maxLines = 6,
++                    overflow = TextOverflow.Ellipsis,
++                )
++            }
++        }
++    }
++}
++
+ /**
+  * Map snapshot and captions for a live-location share. The whole card opens the
+  * pin in the installed maps app; neither Instagram's dead deep link nor the
+@@ -205,7 +252,7 @@ fun LocationCard(
+     fromViewer: Boolean = false,
+     onLongClick: (() -> Unit)? = null,
+     fillWidth: Boolean = false,
+-    shape: Shape = RoundedCornerShape(appearanceAttachmentCorner(LocalChatAppearance.current.bubbleRadius).dp),
++    shape: Shape = RoundedCornerShape(appearanceAttachmentCorner(effectiveBubbleRadius(LocalChatThemePalette.current, LocalChatAppearance.current.bubbleRadius)).dp),
+     modifier: Modifier = Modifier,
+ ) {
+     val location = parseLiveLocation(media.url.ifBlank { media.targetUrl }) ?: return
+@@ -220,6 +267,7 @@ fun LocationCard(
+         }
+     }
+ 
++    val palette = LocalChatThemePalette.current
+     Column(
+         modifier = modifier
+             .then(
+@@ -231,7 +279,7 @@ fun LocationCard(
+             )
+             // Rounding all corners matches a preview without a link strip.
+             .clip(shape)
+-            .background(MaterialTheme.colorScheme.surfaceContainerHighest)
++            .background(palette.nestedCardContainer)
+             .combinedClickable(
+                 onClickLabel = stringResource(R.string.chat_location_open),
+                 onLongClickLabel = stringResource(R.string.chat_message_actions),
+@@ -255,7 +303,7 @@ fun LocationCard(
+             Icon(
+                 imageVector = Icons.Rounded.Place,
+                 contentDescription = null,
+-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
++                tint = palette.nestedCardSecondary,
+                 modifier = Modifier.size(20.dp),
+             )
+             Spacer(Modifier.width(8.dp))
+@@ -263,7 +311,7 @@ fun LocationCard(
+                 Text(
+                     text = stringResource(R.string.chat_live_location),
+                     style = MaterialTheme.typography.bodyMedium,
+-                    color = MaterialTheme.colorScheme.onSurface,
++                    color = palette.nestedCardContent,
+                 )
+                 val subtitle = when {
+                     fromViewer -> stringResource(R.string.chat_location_sharing_you)
+@@ -275,7 +323,7 @@ fun LocationCard(
+                     Text(
+                         text = subtitle,
+                         style = MaterialTheme.typography.labelSmall,
+-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
++                        color = palette.nestedCardSecondary,
+                     )
+                 }
+             }
+@@ -294,9 +342,10 @@ fun LocationEndedCard(
+     fromViewer: Boolean = false,
+     onLongClick: (() -> Unit)? = null,
+     fillWidth: Boolean = false,
+-    shape: Shape = RoundedCornerShape(appearanceAttachmentCorner(LocalChatAppearance.current.bubbleRadius).dp),
++    shape: Shape = RoundedCornerShape(appearanceAttachmentCorner(effectiveBubbleRadius(LocalChatThemePalette.current, LocalChatAppearance.current.bubbleRadius)).dp),
+     modifier: Modifier = Modifier,
+ ) {
++    val palette = LocalChatThemePalette.current
+     Column(
+         modifier = modifier
+             .then(
+@@ -307,7 +356,7 @@ fun LocationEndedCard(
+                 },
+             )
+             .clip(shape)
+-            .background(MaterialTheme.colorScheme.surfaceContainerHighest)
++            .background(palette.nestedCardContainer)
+             .combinedClickable(
+                 onLongClickLabel = stringResource(R.string.chat_message_actions),
+                 onLongClick = onLongClick,
+@@ -321,7 +370,7 @@ fun LocationEndedCard(
+             Icon(
+                 imageVector = Icons.Rounded.Place,
+                 contentDescription = null,
+-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
++                tint = palette.nestedCardSecondary,
+                 modifier = Modifier.size(20.dp),
+             )
+             Spacer(Modifier.width(8.dp))
+@@ -329,7 +378,7 @@ fun LocationEndedCard(
+                 Text(
+                     text = stringResource(R.string.chat_location_expired),
+                     style = MaterialTheme.typography.bodyMedium,
+-                    color = MaterialTheme.colorScheme.onSurface,
++                    color = palette.nestedCardContent,
+                 )
+                 val subtitle = when {
+                     fromViewer -> stringResource(R.string.chat_location_stopped_you)
+@@ -341,7 +390,7 @@ fun LocationEndedCard(
+                     Text(
+                         text = subtitle,
+                         style = MaterialTheme.typography.labelSmall,
+-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
++                        color = palette.nestedCardSecondary,
+                     )
+                 }
+             }
+diff --git a/app/src/main/java/com/goldrift/instadm/ui/chat/MediaViewer.kt b/app/src/main/java/com/goldrift/instadm/ui/chat/MediaViewer.kt
+index 783da5e0e305eb70285d20590946e23d62358c79..e6b482641953f2d1164f0b67c13687a037426ff8 100644
+--- a/app/src/main/java/com/goldrift/instadm/ui/chat/MediaViewer.kt
++++ b/app/src/main/java/com/goldrift/instadm/ui/chat/MediaViewer.kt
+@@ -808,6 +808,7 @@ private fun NoticeCard(
+     onClick: (() -> Unit)? = null,
+ ) {
+     val longClickLabel = stringResource(R.string.chat_message_actions)
++    val palette = LocalChatThemePalette.current
+     Row(
+         modifier = modifier
+             .then(
+@@ -818,7 +819,7 @@ private fun NoticeCard(
+                 },
+             )
+             .clip(shape)
+-            .background(MaterialTheme.colorScheme.surfaceContainerHighest)
++            .background(palette.nestedCardContainer)
+             .combinedClickable(
+                 onLongClickLabel = longClickLabel,
+                 onLongClick = onLongClick,
+@@ -830,14 +831,14 @@ private fun NoticeCard(
+         Icon(
+             imageVector = icon,
+             contentDescription = null,
+-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
++            tint = palette.nestedCardSecondary,
+             modifier = Modifier.size(28.dp),
+         )
+         Spacer(Modifier.width(10.dp))
+         Text(
+             text = text,
+             style = MaterialTheme.typography.bodyMedium,
+-            color = MaterialTheme.colorScheme.onSurface,
++            color = palette.nestedCardContent,
+         )
+     }
+ }
+diff --git a/app/src/main/java/com/goldrift/instadm/ui/chat/MuteSheet.kt b/app/src/main/java/com/goldrift/instadm/ui/chat/MuteSheet.kt
+index c18ad8e923f7ea18c9d76f441006e31037faae8f..2bd5c532a45602fab2e08a95425dcbcd0da7ffcc 100644
+--- a/app/src/main/java/com/goldrift/instadm/ui/chat/MuteSheet.kt
++++ b/app/src/main/java/com/goldrift/instadm/ui/chat/MuteSheet.kt
+@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.width
+ import androidx.compose.material.icons.Icons
+ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+ import androidx.compose.material.icons.rounded.Bedtime
++import androidx.compose.material.icons.rounded.Block
+ import androidx.compose.material.icons.rounded.Check
+ import androidx.compose.material.icons.rounded.DeleteOutline
+ import androidx.compose.material.icons.rounded.ErrorOutline
+@@ -87,6 +88,7 @@ fun ConversationOptionsSheet(
+     onSetPinned: suspend (pinned: Boolean) -> String?,
+     onSetMuted: suspend (muteSeconds: Int) -> String?,
+     onDeleteThread: suspend (markAsSpam: Boolean) -> String?,
++    onBlockUser: suspend () -> String? = { null },
+     onAcceptRequest: suspend () -> String? = { null },
+     onDismiss: () -> Unit,
+ ) {
+@@ -94,6 +96,7 @@ fun ConversationOptionsSheet(
+     var busy by remember(conversation.id) { mutableStateOf(false) }
+     var confirmDelete by remember(conversation.id) { mutableStateOf(false) }
+     var confirmSpam by remember(conversation.id) { mutableStateOf(false) }
++    var confirmBlock by remember(conversation.id) { mutableStateOf(false) }
+     var errorMessage by remember(conversation.id) { mutableStateOf<String?>(null) }
+     val scope = rememberCoroutineScope()
+     val haptic = LocalHapticFeedback.current
+@@ -147,6 +150,10 @@ fun ConversationOptionsSheet(
+                 errorMessage = null
+                 confirmSpam = true
+             },
++            onRequestBlock = {
++                errorMessage = null
++                confirmBlock = true
++            },
+         )
+     }
+ 
+@@ -187,6 +194,18 @@ fun ConversationOptionsSheet(
+             onDismiss = { if (!busy) confirmSpam = false },
+         )
+     }
++
++    if (confirmBlock) {
++        BlockUserDialog(
++            conversationName = conversation.contact.name,
++            busy = busy,
++            onConfirm = {
++                confirmBlock = false
++                runAction(onBlockUser)
++            },
++            onDismiss = { if (!busy) confirmBlock = false },
++        )
++    }
+ }
+ 
+ @OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@@ -204,6 +223,7 @@ private fun ConversationOptionsContent(
+     onSelectMuteSeconds: (Int) -> Unit,
+     onRequestDelete: () -> Unit,
+     onRequestSpam: () -> Unit,
++    onRequestBlock: () -> Unit,
+ ) {
+     val motion = MaterialTheme.motionScheme
+     Column(
+@@ -310,14 +330,16 @@ private fun ConversationOptionsContent(
+                 when (activeMode) {
+                     ConversationSheetMode.Options -> if (conversation.isMessageRequest) {
+                         val showSpamAction = !conversation.isSpamRequest
+-                        val count = if (showSpamAction) 3 else 2
++                        val blockable = conversation.blockTarget() != null
++                        val count = 2 + (if (showSpamAction) 1 else 0) + (if (blockable) 1 else 0)
++                        var actionIndex = 0
+                         SheetActionRow(
+                             icon = Icons.Rounded.Check,
+                             label = stringResource(R.string.request_accept_action),
+                             supporting = stringResource(R.string.request_accept_supporting),
+                             iconContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                             iconContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+-                            shapes = ListItemDefaults.segmentedShapes(index = 0, count = count),
++                            shapes = ListItemDefaults.segmentedShapes(index = actionIndex++, count = count),
+                             enabled = !busy,
+                             onClick = onAcceptRequest,
+                         )
+@@ -328,7 +350,7 @@ private fun ConversationOptionsContent(
+                             iconContainerColor = MaterialTheme.colorScheme.errorContainer,
+                             iconContentColor = MaterialTheme.colorScheme.onErrorContainer,
+                             labelColor = MaterialTheme.colorScheme.error,
+-                            shapes = ListItemDefaults.segmentedShapes(index = 1, count = count),
++                            shapes = ListItemDefaults.segmentedShapes(index = actionIndex++, count = count),
+                             enabled = !busy,
+                             onClick = onRequestDelete,
+                         )
+@@ -340,12 +362,28 @@ private fun ConversationOptionsContent(
+                                 iconContainerColor = MaterialTheme.colorScheme.errorContainer,
+                                 iconContentColor = MaterialTheme.colorScheme.onErrorContainer,
+                                 labelColor = MaterialTheme.colorScheme.error,
+-                                shapes = ListItemDefaults.segmentedShapes(index = 2, count = count),
++                                shapes = ListItemDefaults.segmentedShapes(index = actionIndex++, count = count),
+                                 enabled = !busy,
+                                 onClick = onRequestSpam,
+                             )
+                         }
++                        if (blockable) {
++                            SheetActionRow(
++                                icon = Icons.Rounded.Block,
++                                label = stringResource(R.string.block_user_action),
++                                supporting = stringResource(R.string.block_user_supporting),
++                                iconContainerColor = MaterialTheme.colorScheme.errorContainer,
++                                iconContentColor = MaterialTheme.colorScheme.onErrorContainer,
++                                labelColor = MaterialTheme.colorScheme.error,
++                                shapes = ListItemDefaults.segmentedShapes(index = actionIndex, count = count),
++                                enabled = !busy,
++                                onClick = onRequestBlock,
++                            )
++                        }
+                     } else {
++                        val blockable = conversation.blockTarget() != null
++                        val count = 3 + (if (blockable) 1 else 0)
++                        var actionIndex = 0
+                         SheetActionRow(
+                             icon = Icons.Rounded.PushPin,
+                             label = stringResource(
+@@ -368,7 +406,7 @@ private fun ConversationOptionsContent(
+                             } else {
+                                 MaterialTheme.colorScheme.onSecondaryContainer
+                             },
+-                            shapes = ListItemDefaults.segmentedShapes(index = 0, count = 3),
++                            shapes = ListItemDefaults.segmentedShapes(index = actionIndex++, count = count),
+                             enabled = !busy,
+                             onClick = onTogglePin,
+                         )
+@@ -379,7 +417,7 @@ private fun ConversationOptionsContent(
+                                 supporting = stringResource(R.string.mute_unmute_supporting),
+                                 iconContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                 iconContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+-                                shapes = ListItemDefaults.segmentedShapes(index = 1, count = 3),
++                                shapes = ListItemDefaults.segmentedShapes(index = actionIndex++, count = count),
+                                 enabled = !busy,
+                                 onClick = { onSelectMuteSeconds(UNMUTE_SECONDS) },
+                             )
+@@ -390,11 +428,24 @@ private fun ConversationOptionsContent(
+                                 supporting = stringResource(R.string.mute_action_supporting),
+                                 iconContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                 iconContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+-                                shapes = ListItemDefaults.segmentedShapes(index = 1, count = 3),
++                                shapes = ListItemDefaults.segmentedShapes(index = actionIndex++, count = count),
+                                 enabled = !busy,
+                                 onClick = onOpenMuteDurations,
+                             )
+                         }
++                        if (blockable) {
++                            SheetActionRow(
++                                icon = Icons.Rounded.Block,
++                                label = stringResource(R.string.block_user_action),
++                                supporting = stringResource(R.string.block_user_supporting),
++                                iconContainerColor = MaterialTheme.colorScheme.errorContainer,
++                                iconContentColor = MaterialTheme.colorScheme.onErrorContainer,
++                                labelColor = MaterialTheme.colorScheme.error,
++                                shapes = ListItemDefaults.segmentedShapes(index = actionIndex++, count = count),
++                                enabled = !busy,
++                                onClick = onRequestBlock,
++                            )
++                        }
+                         SheetActionRow(
+                             icon = Icons.Rounded.DeleteOutline,
+                             label = stringResource(R.string.delete_thread_action),
+@@ -402,7 +453,7 @@ private fun ConversationOptionsContent(
+                             iconContainerColor = MaterialTheme.colorScheme.errorContainer,
+                             iconContentColor = MaterialTheme.colorScheme.onErrorContainer,
+                             labelColor = MaterialTheme.colorScheme.error,
+-                            shapes = ListItemDefaults.segmentedShapes(index = 2, count = 3),
++                            shapes = ListItemDefaults.segmentedShapes(index = actionIndex, count = count),
+                             enabled = !busy,
+                             onClick = onRequestDelete,
+                         )
+@@ -542,6 +593,59 @@ private fun DeleteThreadDialog(
+     )
+ }
+ 
++@OptIn(ExperimentalMaterial3ExpressiveApi::class)
++@Composable
++private fun BlockUserDialog(
++    conversationName: String,
++    busy: Boolean,
++    onConfirm: () -> Unit,
++    onDismiss: () -> Unit,
++) {
++    val haptic = LocalHapticFeedback.current
++    val title = if (conversationName.isNotBlank()) {
++        stringResource(R.string.block_user_title, conversationName)
++    } else {
++        stringResource(R.string.block_user_title_fallback)
++    }
++    AlertDialog(
++        onDismissRequest = onDismiss,
++        icon = {
++            Icon(
++                imageVector = Icons.Rounded.Block,
++                contentDescription = null,
++                tint = MaterialTheme.colorScheme.error,
++            )
++        },
++        title = { Text(title) },
++        text = { Text(stringResource(R.string.block_user_body)) },
++        confirmButton = {
++            Button(
++                enabled = !busy,
++                shapes = ButtonDefaults.shapes(),
++                onClick = {
++                    haptic.reject()
++                    onConfirm()
++                },
++                colors = ButtonDefaults.buttonColors(
++                    containerColor = MaterialTheme.colorScheme.error,
++                    contentColor = MaterialTheme.colorScheme.onError,
++                ),
++            ) {
++                Text(stringResource(R.string.block_user_confirm))
++            }
++        },
++        dismissButton = {
++            TextButton(
++                enabled = !busy,
++                shapes = ButtonDefaults.shapes(),
++                onClick = onDismiss,
++            ) {
++                Text(stringResource(R.string.chat_cancel))
++            }
++        },
++    )
++}
++
+ @OptIn(ExperimentalMaterial3ExpressiveApi::class)
+ @Composable
+ internal fun RequestDeclineDialog(
+@@ -652,6 +756,7 @@ private fun ConversationOptionsPreview() {
+                 onSelectMuteSeconds = {},
+                 onRequestDelete = {},
+                 onRequestSpam = {},
++                onRequestBlock = {},
+             )
+         }
+     }
+@@ -675,6 +780,7 @@ private fun ConversationOptionsMuteDurationsPreview() {
+                 onSelectMuteSeconds = {},
+                 onRequestDelete = {},
+                 onRequestSpam = {},
++                onRequestBlock = {},
+             )
+         }
+     }
+diff --git a/app/src/main/java/com/goldrift/instadm/ui/chat/ProtocolMapper.kt b/app/src/main/java/com/goldrift/instadm/ui/chat/ProtocolMapper.kt
+index ab1e16db52f6881dc493d841e66ecdf58db2c82d..3c4942ede2c2e7be417cbb50b6ab3963df68f201 100644
+--- a/app/src/main/java/com/goldrift/instadm/ui/chat/ProtocolMapper.kt
++++ b/app/src/main/java/com/goldrift/instadm/ui/chat/ProtocolMapper.kt
+@@ -88,6 +88,8 @@ fun ThreadWithParticipants.toConversation(
+         isMuted = thread.isMuted,
+         isPinned = thread.isPinned,
+         pinnedMessages = previous?.pinnedMessages.orEmpty(),
++        chatThemeId = thread.chatThemeId,
++        chatTheme = parseStoredChatTheme(thread.chatThemeJson),
+     )
+ }
+ 
+diff --git a/app/src/main/java/com/goldrift/instadm/ui/chat/VoiceNote.kt b/app/src/main/java/com/goldrift/instadm/ui/chat/VoiceNote.kt
+index 8cef65af5b9f5570e3ca8fe04959c8c75ca6908e..3f9a9d7f07fa6ff9e8a85dd677fa7c4fb9c7878a 100644
+--- a/app/src/main/java/com/goldrift/instadm/ui/chat/VoiceNote.kt
++++ b/app/src/main/java/com/goldrift/instadm/ui/chat/VoiceNote.kt
+@@ -241,7 +241,12 @@ class VoicePlayer(context: Context) {
+             positionMs >= durationMs - COMPLETION_TOLERANCE_MS
+ 
+     private val focusListener = AudioManager.OnAudioFocusChangeListener { change ->
+-        if (change <= AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) pause()
++        when {
++            shouldPauseVoiceForFocusChange(change) -> pause()
++            change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK ->
++                setPlayerVolume(DUCK_VOLUME)
++            change == AudioManager.AUDIOFOCUS_GAIN -> setPlayerVolume(1f)
++        }
+     }
+ 
+     /** Starts [file] for [note], or resumes it when it is already active. */
+@@ -419,6 +424,11 @@ class VoicePlayer(context: Context) {
+         }
+     }
+ 
++    private fun setPlayerVolume(volume: Float) {
++        val current = player ?: return
++        runCatching { current.setVolume(volume, volume) }
++    }
++
+     private fun stopInternal() {
+         prepareGate.invalidate()
+         ticker?.cancel()
+@@ -498,9 +508,14 @@ class VoicePlayer(context: Context) {
+     private companion object {
+         const val PROGRESS_INTERVAL_MS = 80L
+         const val COMPLETION_TOLERANCE_MS = 50
++        const val DUCK_VOLUME = 0.2f
+     }
+ }
+ 
++/** Notifications and other brief sounds duck rather than pause a voice note. */
++internal fun shouldPauseVoiceForFocusChange(change: Int): Boolean =
++    change == AudioManager.AUDIOFOCUS_LOSS || change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT
++
+ /** Music previews take music focus; voice notes keep their speech focus. */
+ private fun contentTypeFor(isMusic: Boolean): Int =
+     if (isMusic) AudioAttributes.CONTENT_TYPE_MUSIC else AudioAttributes.CONTENT_TYPE_SPEECH
+@@ -1163,7 +1178,8 @@ fun MusicCard(
+     val controlDescription = stringResource(
+         if (isPlaying) R.string.chat_music_pause else R.string.chat_music_play,
+     )
+-    val controlColor = LocalContentColor.current
++    val palette = LocalChatThemePalette.current
++    val controlColor = palette.nestedCardContent
+     val context = LocalContext.current
+     val uriHandler = LocalUriHandler.current
+     val openable = isOpenableLink(media.targetUrl)
+@@ -1184,7 +1200,7 @@ fun MusicCard(
+                 },
+             )
+             .clip(shape)
+-            .background(MaterialTheme.colorScheme.surfaceContainerHighest)
++            .background(palette.nestedCardContainer)
+             .combinedClickable(
+                 onClickLabel = if (playable) controlDescription else null,
+                 onLongClickLabel = longClickLabel,
+@@ -1214,7 +1230,7 @@ fun MusicCard(
+                         style = MaterialTheme.typography.titleSmall.copy(
+                             fontWeight = FontWeight.Bold,
+                         ),
+-                        color = MaterialTheme.colorScheme.onSurface,
++                        color = palette.nestedCardContent,
+                         maxLines = 1,
+                         overflow = TextOverflow.Ellipsis,
+                     )
+@@ -1223,7 +1239,7 @@ fun MusicCard(
+                     Text(
+                         text = media.subtitle,
+                         style = MaterialTheme.typography.bodyMedium,
+-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
++                        color = palette.nestedCardSecondary,
+                         maxLines = 1,
+                         overflow = TextOverflow.Ellipsis,
+                         textDecoration = if (openable) TextDecoration.Underline else null,

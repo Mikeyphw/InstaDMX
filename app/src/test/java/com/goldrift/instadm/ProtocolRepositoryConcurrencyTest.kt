@@ -23,6 +23,24 @@ class ProtocolRepositoryConcurrencyTest {
     val tempFolder = TemporaryFolder()
 
     @Test
+    fun setUserBlockedDelegatesToProtocolBackend() = runBlocking {
+        val repo = ProtocolRepository(
+            FakeSessionBacking(tempFolder.newFolder("blocked-media"), cookies = """{"sessionid":"s"}"""),
+        ) {
+            FakeProtocolBackend(
+                onBlockUser = { igId, blocked ->
+                    JSONObject().put("ig_id", igId).put("blocked", blocked)
+                },
+            )
+        }
+
+        val result = repo.setUserBlocked("17841400000000001", true)
+
+        assertEquals("17841400000000001", result.getString("ig_id"))
+        assertTrue(result.getBoolean("blocked"))
+    }
+
+    @Test
     fun cachedMediaReturnsWithoutCreatingClientOrBlockingOnRpc() = runBlocking(Dispatchers.Default) {
         val cacheDir = tempFolder.newFolder("media")
         val cached = File(cacheDir, "media_80ba238595e98ee24e5888e0e8d066916b3e8abbbadcfa3f534d2fba6899d4cb.jpg").apply { writeText("cached-image") }
@@ -347,6 +365,8 @@ class ProtocolRepositoryConcurrencyTest {
         private val onRemoveGroupAvatar: (String) -> JSONObject = { JSONObject() },
         private val onAddAdmins: (String, List<String>) -> JSONObject = { _, _ -> JSONObject() },
         private val onRemoveAdmins: (String, List<String>) -> JSONObject = { _, _ -> JSONObject() },
+        private val onBlockUser: (String, Boolean) -> JSONObject =
+            { igId, blocked -> JSONObject().put("ig_id", igId).put("blocked", blocked) },
     ) : ProtocolBackend {
         override fun exportCookiesJson(): String = exportedCookies
         override fun mailbox(limit: Int): JSONObject = JSONObject()
@@ -413,6 +433,7 @@ class ProtocolRepositoryConcurrencyTest {
             JSONObject().put("thread_id", threadId).put("is_muted", muteSeconds != 0)
         override fun pin(threadId: String, pinned: Boolean): JSONObject =
             JSONObject().put("thread_id", threadId).put("pinned", pinned)
+        override fun blockUser(igId: String, blocked: Boolean): JSONObject = onBlockUser(igId, blocked)
         override fun deleteThread(threadId: String, markAsSpam: Boolean): JSONObject =
             JSONObject().put("thread_id", threadId).put("mark_as_spam", markAsSpam)
         override fun acceptMessageRequest(threadId: String): JSONObject =

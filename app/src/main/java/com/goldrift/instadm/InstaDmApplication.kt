@@ -29,8 +29,11 @@ import com.goldrift.instadm.data.SettingsStore
 import com.goldrift.instadm.data.db.InstaDmDatabase
 import com.goldrift.instadm.service.BackgroundSyncController
 import com.goldrift.instadm.service.MessageNotifier
+import com.goldrift.instadm.ui.chat.DefaultChatThemeID
 import com.goldrift.instadm.ui.chat.InboxState
 import com.goldrift.instadm.ui.chat.VoicePlayer
+import com.goldrift.instadm.ui.chat.parseChatThemeCatalog
+import com.goldrift.instadm.ui.chat.storedChatThemeJson
 import com.goldrift.instadm.update.UpdateManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -78,6 +81,19 @@ open class InstaDmApplication : Application(), ImageLoaderFactory {
             onIncomingMessage = { messageNotifier.enqueue(it) },
             syncThread = { threadId ->
                 chatStore.ingestThread(repository.loadThread(threadId))
+            },
+            syncThreadTheme = { threadId ->
+                val threadFbid = chatStore.threadFbid(threadId)
+                if (threadFbid.isNotBlank()) {
+                    val catalog = parseChatThemeCatalog(repository.loadChatThemes(threadFbid))
+                    val active = catalog.activeTheme
+                        ?.takeUnless { it.themeId == DefaultChatThemeID }
+                    chatStore.updateChatTheme(
+                        threadId = threadId,
+                        themeId = active?.themeId.orEmpty(),
+                        themeJson = storedChatThemeJson(active),
+                    )
+                }
             },
         ) { mailboxSync.fetchAndStore() }
     }

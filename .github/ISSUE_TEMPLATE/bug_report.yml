@@ -92,4 +92,4 @@ body:
         - label: I removed cookies, account IDs, and message content from this report.
           required: true
         - label: This is not a request for account recovery or an unban.
-          required: false
+          required: true

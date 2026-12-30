@@ -201,14 +201,14 @@ class AppearanceWiringTests(unittest.TestCase):
             self.assertIn(route, editor)
         self.assertIn('ClusterPosition.First', editor)
         self.assertIn('ClusterPosition.Last', editor)
-        self.assertIn('appearanceAttachmentCorner(LocalChatAppearance.current.bubbleRadius)', (source / 'ui/chat/LinkPreview.kt').read_text())
+        self.assertIn('appearanceAttachmentCorner(effectiveBubbleRadius(LocalChatThemePalette.current, LocalChatAppearance.current.bubbleRadius))', (source / 'ui/chat/LinkPreview.kt').read_text())
         self.assertIn('replyContent(reply),\n                style = MaterialTheme.typography.bodyLarge.withChatFont', renderer)
         self.assertIn('val quoteInset = padding.quoteDp.dp', renderer)
         self.assertIn('val quoteShape = quoteCardShape(', renderer)
         self.assertIn('shape = quoteShape', renderer)
-        self.assertIn('radius = appearance.bubbleRadius', renderer)
+        self.assertIn('radius = radius', renderer)
         self.assertIn('val roomy = appearanceAttachmentCorner(radius).dp', renderer)
-        self.assertIn('transparentBubble -> MaterialTheme.colorScheme.onSurface', renderer)
+        self.assertIn('transparentBubble -> if (palette.isThemed) palette.canvasSecondaryText else MaterialTheme.colorScheme.onSurface', renderer)
 
     def test_m05_gesture_state_is_owned_by_pointer_and_eligibility(self):
         renderer = (ROOT / 'app/src/main/java/com/goldrift/instadm/ui/chat/ChatScreen.kt').read_text()

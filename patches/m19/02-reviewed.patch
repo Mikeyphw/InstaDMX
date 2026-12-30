@@ -1,0 +1,124 @@
+diff --git a/tests/test_m19_projection.py b/tests/test_m19_projection.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..2eadf0cfcce520db41c0d1cad77b726dc7932ffc
+--- /dev/null
++++ b/tests/test_m19_projection.py
+@@ -0,0 +1,43 @@
++"""Active v1.22.0 projection verification and refusal cases."""
++from pathlib import Path
++import sys
++import tempfile
++import unittest
++
++ROOT = Path(__file__).resolve().parents[1]
++sys.path.insert(0, str(ROOT / "scripts"))
++import instadmx_m19 as active
++
++
++class M19ProjectionTests(unittest.TestCase):
++    @classmethod
++    def setUpClass(cls):
++        tmp = tempfile.TemporaryDirectory(prefix="instadmx-m19-test-")
++        cls.addClassCleanup(tmp.cleanup)
++        cls.fixture = Path(tmp.name) / "checkout"
++        cls.head = active.text(ROOT, "rev-parse", "HEAD")
++        active.git(Path(tmp.name), "init", "--template=", str(cls.fixture))
++        objects = active.text(ROOT, "rev-parse", "--path-format=absolute", "--git-path", "objects")
++        (cls.fixture / ".git/objects/info/alternates").write_text(objects + "\n")
++        active.git(cls.fixture, "checkout", "--detach", cls.head)
++
++    def test_reconstructs_exact_reviewed_tree(self):
++        result = active.reconstruct(self.fixture, expected_commit=self.head)
++        self.assertEqual(result["projection_tree"], active.load_lock(self.fixture)["projection_tree"])
++        self.assertEqual(result["upstream"], active.UPSTREAM)
++        self.assertEqual(result["historical_projection"], active.m18.load_lock(self.fixture)["projection_tree"])
++
++    def test_worktree_and_authority_drift_are_refused(self):
++        for name in ("README.md", active.LOCK_PATH):
++            p = self.fixture / name
++            original = p.read_bytes()
++            try:
++                p.write_bytes(original + b"\nunauthorized\n")
++                with self.assertRaises(ValueError):
++                    active.reconstruct(self.fixture, expected_commit=self.head)
++            finally:
++                p.write_bytes(original)
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/tests/test_sync_ownership.py b/tests/test_sync_ownership.py
+index c57a7c54d552f525e7e0ad6bb80ed681cbc04f7d..897bdc9e3ce4ab3749efa1272cb30e7231b45bda 100644
+--- a/tests/test_sync_ownership.py
++++ b/tests/test_sync_ownership.py
+@@ -216,6 +216,70 @@ class OwnershipTests(unittest.TestCase):
+             self.assertEqual(row['stages'][stage]['blob'],self.git('rev-parse',sha+':'+SAFE))
+         self.clean()
+ 
++    def test_fork_owned_add_add_keeps_exact_fork_blob(self):
++        path = F + 'appearance/Fork.kt'
++        incoming = self.incoming({path: 'upstream collision\n'})
++        report = self.plan(incoming)
++        head = sync.prepare_merge(self.repo, self.base, incoming, 'v1.17.0', report=report)
++        sync.candidate_review(self.repo, report, head)
++        self.assertEqual((self.repo / path).read_text(), 'fork implementation\n')
++        self.assertEqual(report['conflicts'], [])
++        self.assertEqual(report['auto_resolutions'][0]['strategy'], 'KEEP_FORK_OWNED')
++        self.assertFalse(report['review_required'])
++
++    def test_additive_kotlin_import_conflict_combines_both_sides(self):
++        path = SHARED
++        prefix = 'package fixture\n\n'
++        body = '\nfun value() = 1\n'
++        self.write(path, prefix + 'import fixture.A\n' + body)
++        self.prior = self.commit('common import base')
++        self.git('branch', '-f', 'incoming', self.prior)
++        self.write(sync.PROVENANCE, json.dumps(self.provenance(self.prior, 'v1.16.0')))
++        self.write(path, prefix + 'import fixture.A\nimport fixture.B\n' + body)
++        self.base = self.commit('fork import')
++        incoming = self.incoming({path: prefix + 'import fixture.A\nimport fixture.C\n' + body})
++        report = self.plan(incoming)
++        head = sync.prepare_merge(self.repo, self.base, incoming, 'v1.17.0', report=report)
++        sync.candidate_review(self.repo, report, head)
++        self.assertEqual((self.repo / path).read_text(),
++                         prefix + 'import fixture.A\nimport fixture.B\nimport fixture.C\n' + body)
++        self.assertEqual(report['auto_resolutions'][0]['strategy'], 'ADDITIVE_KOTLIN_IMPORTS')
++        self.assertFalse(report['review_required'])
++
++    def test_mixed_conflicts_retain_evidence_and_abort(self):
++        fork_path = F + 'appearance/Fork.kt'
++        self.write(SHARED, 'fork behavior\n')
++        self.base = self.commit('fork behavior')
++        incoming = self.incoming({fork_path: 'upstream collision\n', SHARED: 'upstream behavior\n'})
++        report = self.plan(incoming)
++        with self.assertRaisesRegex(sync.SyncError, 'conflict'):
++            sync.prepare_merge(self.repo, self.base, incoming, 'v1.17.0', report=report)
++        self.assertEqual([row['path'] for row in report['auto_resolutions']], [fork_path])
++        self.assertEqual([row['path'] for row in report['conflicts']], [SHARED])
++        self.assertTrue(report['review_required'])
++        self.clean()
++
++    def test_import_collision_and_body_changes_remain_unresolved(self):
++        base = b'package fixture\n\nimport fixture.A\n\nfun value() = 1\n'
++        fork = base.replace(b'import fixture.A\n', b'import fixture.A\nimport fork.B\n')
++        incoming = base.replace(b'import fixture.A\n', b'import fixture.A\nimport upstream.B\n')
++        self.assertIsNone(sync.additive_kotlin_imports(base, fork, incoming))
++        incoming = incoming.replace(b'upstream.B', b'upstream.C').replace(b'value() = 1', b'value() = 2')
++        self.assertIsNone(sync.additive_kotlin_imports(base, fork, incoming))
++        self.assertIsNone(sync.additive_kotlin_imports(base, fork, base.replace(b'fixture.A', b'upstream.C')))
++
++    def test_protected_add_add_is_not_automatically_resolved(self):
++        path = '.github/workflows/ci.yml'
++        self.write(path, 'fork workflow\n')
++        self.base = self.commit('fork workflow')
++        incoming = self.incoming({path: 'upstream workflow\n'})
++        report = self.plan(incoming)
++        with self.assertRaisesRegex(sync.SyncError, 'conflict'):
++            sync.prepare_merge(self.repo, self.base, incoming, 'v1.17.0', report=report)
++        self.assertEqual(report['auto_resolutions'], [])
++        self.assertEqual(report['conflicts'][0]['owner'], 'protected')
++        self.clean()
++
+     def test_delete_modify_conflict_preserves_missing_stage(self):
+         self.write(SAFE,'fork edit\n');self.base=self.commit('fork edit')
+         incoming=self.incoming({SAFE:None});report=self.plan(incoming)

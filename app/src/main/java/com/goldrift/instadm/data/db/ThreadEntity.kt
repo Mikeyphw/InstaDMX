@@ -52,5 +52,9 @@ data class ThreadEntity(
     @ColumnInfo(name = "admin_user_ids") val adminUserIds: String = "",
     /** True when the logged-in account holds admin permissions in this group. */
     @ColumnInfo(name = "viewer_is_admin") val viewerIsAdmin: Boolean = false,
+    /** Instagram's active chat theme ID; empty when no theme is set. */
+    @ColumnInfo(name = "chat_theme_id") val chatThemeId: String = "",
+    /** Raw theme_data JSON cached for rendering the chat theme offline. */
+    @ColumnInfo(name = "chat_theme_json") val chatThemeJson: String = "",
     @ColumnInfo(name = "updated_at") val updatedAt: Long = 0,
 )

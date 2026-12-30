@@ -1,0 +1,454 @@
+diff --git a/go-core/igcore/view.go b/go-core/igcore/view.go
+index 6ce6e6d49b56533104f542ecab1d247c04f7286b..0b53fd59f9be5fd4cd4c83c7debd7abe8aa9b257 100644
+--- a/go-core/igcore/view.go
++++ b/go-core/igcore/view.go
+@@ -18,7 +18,7 @@ import (
+ // ProtocolVersion identifies the pinned upstream implementation used to
+ // produce a response. Record it alongside fixtures so a doc-ID or parser
+ // change is easy to correlate.
+-const ProtocolVersion = "mautrix-meta@0e6bf6c054c0675176a93ee168333355fbd6a372"
++const ProtocolVersion = "mautrix-meta@v0.2612.0"
+ 
+ // UserAgent matches the browser UA sent by pinned mautrix-meta so login
+ // cookies and subsequent protocol requests share one fingerprint.
+@@ -1167,6 +1167,33 @@ func isNumericID(value string) bool {
+ 	return err == nil
+ }
+ 
++// Instagram shortcodes encode the numeric media ID in base64 with a URL-safe
++// alphabet. The DM payload omits target_id for some shares, leaving only the
++// shortcode in the public URL.
++const instagramShortcodeAlphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
++
++func decodeInstagramShortcode(shortcode string) (string, bool) {
++	if shortcode == "" {
++		return "", false
++	}
++	const maxInt64Value = uint64(1<<63 - 1)
++	var value uint64
++	for _, r := range shortcode {
++		index := strings.IndexRune(instagramShortcodeAlphabet, r)
++		if index < 0 {
++			return "", false
++		}
++		if value > (maxInt64Value-uint64(index))/64 {
++			return "", false
++		}
++		value = value*64 + uint64(index)
++	}
++	if value == 0 {
++		return "", false
++	}
++	return strconv.FormatUint(value, 10), true
++}
++
+ // sharedReelTarget recognizes a native reel share. The DM payload carries the
+ // media ID and a public reel URL, but no playable video URL.
+ func sharedReelTarget(xma *slidetypes.XMAContent) (targetID, shortcode string, ok bool) {
+@@ -1174,16 +1201,19 @@ func sharedReelTarget(xma *slidetypes.XMAContent) (targetID, shortcode string, o
+ 		return "", "", false
+ 	}
+ 	targetID = strings.TrimSpace(xma.TargetID)
+-	if !isNumericID(targetID) {
+-		return "", "", false
+-	}
+-
+ 	targetURL := unwrapInstagramRedirect(strings.TrimSpace(xma.TargetURL))
+ 	if parsed, err := url.Parse(targetURL); err == nil {
+ 		if match := sharedReelPathPattern.FindStringSubmatch(parsed.Path); len(match) > 1 {
+ 			shortcode = match[1]
+ 		}
+ 	}
++	if !isNumericID(targetID) {
++		decoded, ok := decodeInstagramShortcode(shortcode)
++		if !ok {
++			return "", "", false
++		}
++		targetID = decoded
++	}
+ 	if shortcode == "" && !strings.Contains(strings.ToLower(xma.Typename), "reel") {
+ 		return "", "", false
+ 	}
+@@ -1196,15 +1226,19 @@ func sharedPostTarget(xma *slidetypes.XMAContent) (targetID, shortcode string, o
+ 		return "", "", false
+ 	}
+ 	targetID = strings.TrimSpace(xma.TargetID)
+-	if !isNumericID(targetID) {
+-		return "", "", false
+-	}
+ 	targetURL := unwrapInstagramRedirect(strings.TrimSpace(xma.TargetURL))
+ 	if parsed, err := url.Parse(targetURL); err == nil {
+ 		if match := sharedPostPathPattern.FindStringSubmatch(parsed.Path); len(match) > 1 {
+ 			shortcode = match[1]
+ 		}
+ 	}
++	if !isNumericID(targetID) {
++		decoded, ok := decodeInstagramShortcode(shortcode)
++		if !ok {
++			return "", "", false
++		}
++		targetID = decoded
++	}
+ 	if shortcode == "" && !strings.Contains(strings.ToLower(xma.Typename), "mediashare") {
+ 		return "", "", false
+ 	}
+@@ -1266,6 +1300,7 @@ func sharedMedia(content *slidetypes.MessageContentXMA) (MediaView, bool) {
+ 			TargetURL: xmaTargetURL(content),
+ 			Shortcode: shortcode,
+ 		}
++		applyXMAShareText(&view, content.XMA)
+ 		applyXMAPreview(&view, content.XMA)
+ 		return view, true
+ 	}
+@@ -1276,6 +1311,7 @@ func sharedMedia(content *slidetypes.MessageContentXMA) (MediaView, bool) {
+ 			TargetURL: xmaTargetURL(content),
+ 			Shortcode: shortcode,
+ 		}
++		applyXMAShareText(&view, content.XMA)
+ 		applyXMAPreview(&view, content.XMA)
+ 		return view, true
+ 	}
+@@ -1285,6 +1321,7 @@ func sharedMedia(content *slidetypes.MessageContentXMA) (MediaView, bool) {
+ 			TargetID:  targetID,
+ 			TargetURL: xmaTargetURL(content),
+ 		}
++		applyXMAShareText(&view, content.XMA)
+ 		applyXMAPreview(&view, content.XMA)
+ 		return view, true
+ 	}
+@@ -1430,6 +1467,20 @@ func hasTerminalPunctuation(text string) bool {
+ 		strings.HasSuffix(text, "?")
+ }
+ 
++// applyXMAShareText carries the XMA headline and caption onto a shared item.
++// Instagram puts a commenter and comment there when a reel is shared from a
++// comment: xmaTitle is the author and subtitle_text is the comment.
++func applyXMAShareText(view *MediaView, xma *slidetypes.XMAContent) {
++	if view == nil || xma == nil {
++		return
++	}
++	view.Title = strings.TrimSpace(xma.TitleText)
++	if view.Title == "" {
++		view.Title = strings.TrimSpace(xma.XMATitle)
++	}
++	view.Subtitle = strings.TrimSpace(xma.SubtitleText)
++}
++
+ func applyXMAPreview(view *MediaView, xma *slidetypes.XMAContent) {
+ 	if view == nil || xma == nil {
+ 		return
+diff --git a/go-core/igcore/view_test.go b/go-core/igcore/view_test.go
+index 34ae0f23c7c11b1fd9ce9855224af23786c7d961..868c376e68478c429a92d43516b8ff8743b15c73 100644
+--- a/go-core/igcore/view_test.go
++++ b/go-core/igcore/view_test.go
+@@ -2,6 +2,8 @@ package igcore
+ 
+ import (
+ 	"encoding/json"
++	"math/rand/v2"
++	"strconv"
+ 	"strings"
+ 	"testing"
+ 	"time"
+@@ -1226,6 +1228,56 @@ func TestNewMessageViewNormalizesSharedReel(t *testing.T) {
+ 	}
+ }
+ 
++func TestNewMessageViewNormalizesReelCommentShare(t *testing.T) {
++	shortcode, expectedID := randomTestShortcodeAndID(t)
++	author := randomTestToken("author")
++	comment := randomTestToken("comment")
++	previewURL := "https://cdn.example.invalid/" + randomTestToken("reel") + ".jpg"
++	width := 1 + rand.IntN(2000)
++	height := 1 + rand.IntN(2000)
++	message := &slidetypes.Message{
++		MessageID:  randomTestToken("mid.reel-comment"),
++		SenderFBID: 222,
++		Content: slidetypes.MessageContentWrapper{
++			TypeName: "SlideMessageXMAContent",
++			Content: &slidetypes.MessageContentXMA{
++				XMA: &slidetypes.XMAContent{
++					Typename:     "SlideMessageLayeredXMA",
++					TargetURL:    "https://www.instagram.com/reel/" + shortcode + "/",
++					XMATitle:     author,
++					SubtitleText: comment,
++					PreviewImage: &slidetypes.XMAPreviewImage{
++						URL:    previewURL,
++						Width:  width,
++						Height: height,
++					},
++				},
++			},
++		},
++	}
++
++	view := newMessageView(message, 111, nil)
++	if view.Kind != "reel" || view.MediaCount != 1 {
++		t.Fatalf("kind/media_count = %q/%d, want reel/1", view.Kind, view.MediaCount)
++	}
++	if len(view.Media) != 1 {
++		t.Fatalf("media = %+v, want one reel", view.Media)
++	}
++	media := view.Media[0]
++	if media.Type != "reel" || media.TargetID != expectedID || media.Shortcode != shortcode {
++		t.Errorf("reel media = %+v, want decoded target ID %s and shortcode %s", media, expectedID, shortcode)
++	}
++	if media.TargetURL != "https://www.instagram.com/reel/"+shortcode+"/" {
++		t.Errorf("target_url = %q, want reel URL for %s", media.TargetURL, shortcode)
++	}
++	if media.PreviewURL != previewURL || media.Width != width || media.Height != height {
++		t.Errorf("preview = %+v, want %s %dx%d", media, previewURL, width, height)
++	}
++	if media.Title != author || media.Subtitle != comment {
++		t.Errorf("comment = %q/%q, want %q/%q", media.Title, media.Subtitle, author, comment)
++	}
++}
++
+ func TestNewMessageViewNormalizesSharedPost(t *testing.T) {
+ 	timestamp := jsontime.UnixMilliString{Time: time.UnixMilli(1_700_000_000_000)}
+ 	message := &slidetypes.Message{
+@@ -1268,16 +1320,17 @@ func TestNewMessageViewNormalizesSharedPost(t *testing.T) {
+ 	}
+ }
+ 
+-func TestXMAPostWithoutTargetIDFallsBackToLink(t *testing.T) {
++func TestXMAPostWithoutTargetIDDerivesMediaIDFromShortcode(t *testing.T) {
++	shortcode, expectedID := randomTestShortcodeAndID(t)
+ 	message := &slidetypes.Message{
+-		MessageID:  "mid.post-no-id",
++		MessageID:  randomTestToken("mid.post-no-id"),
+ 		SenderFBID: 222,
+ 		Content: slidetypes.MessageContentWrapper{
+ 			TypeName: "SlideMessageXMAContent",
+ 			Content: &slidetypes.MessageContentXMA{
+ 				XMA: &slidetypes.XMAContent{
+ 					Typename:  "XDTMediaShare",
+-					TargetURL: "https://www.instagram.com/p/POST123/",
++					TargetURL: "https://www.instagram.com/p/" + shortcode + "/",
+ 				},
+ 			},
+ 		},
+@@ -1287,8 +1340,12 @@ func TestXMAPostWithoutTargetIDFallsBackToLink(t *testing.T) {
+ 	if view.Kind != "post" || view.MediaCount != 1 {
+ 		t.Errorf("kind/media_count = %q/%d, want post/1", view.Kind, view.MediaCount)
+ 	}
+-	if len(view.Media) != 1 || view.Media[0].Type != "link" || view.Media[0].URL != "https://www.instagram.com/p/POST123/" {
+-		t.Fatalf("media = %+v, want a link fallback", view.Media)
++	if len(view.Media) != 1 {
++		t.Fatalf("media = %+v, want one post", view.Media)
++	}
++	media := view.Media[0]
++	if media.Type != "post" || media.TargetID != expectedID || media.Shortcode != shortcode {
++		t.Errorf("media = %+v, want post with derived target ID %s and shortcode %s", media, expectedID, shortcode)
+ 	}
+ }
+ 
+@@ -1578,16 +1635,17 @@ func TestXMAStoryWithoutNumericIDFallsBackToLink(t *testing.T) {
+ 	}
+ }
+ 
+-func TestXMAReelWithoutTargetIDFallsBackToLink(t *testing.T) {
++func TestXMAReelWithoutTargetIDDerivesMediaIDFromShortcode(t *testing.T) {
++	shortcode, expectedID := randomTestShortcodeAndID(t)
+ 	message := &slidetypes.Message{
+-		MessageID:  "mid.reel-no-id",
++		MessageID:  randomTestToken("mid.reel-no-id"),
+ 		SenderFBID: 222,
+ 		Content: slidetypes.MessageContentWrapper{
+ 			TypeName: "SlideMessageXMAContent",
+ 			Content: &slidetypes.MessageContentXMA{
+ 				XMA: &slidetypes.XMAContent{
+ 					Typename:  "XDTReelShare",
+-					TargetURL: "https://www.instagram.com/reel/ABC_123/",
++					TargetURL: "https://www.instagram.com/reel/" + shortcode + "/",
+ 				},
+ 			},
+ 		},
+@@ -1597,8 +1655,12 @@ func TestXMAReelWithoutTargetIDFallsBackToLink(t *testing.T) {
+ 	if view.Kind != "reel" || view.MediaCount != 1 {
+ 		t.Errorf("kind/media_count = %q/%d, want reel/1", view.Kind, view.MediaCount)
+ 	}
+-	if len(view.Media) != 1 || view.Media[0].Type != "link" || view.Media[0].URL == "" {
+-		t.Fatalf("media = %+v, want a link fallback", view.Media)
++	if len(view.Media) != 1 {
++		t.Fatalf("media = %+v, want one reel", view.Media)
++	}
++	media := view.Media[0]
++	if media.Type != "reel" || media.TargetID != expectedID || media.Shortcode != shortcode {
++		t.Errorf("media = %+v, want reel with derived target ID %s and shortcode %s", media, expectedID, shortcode)
+ 	}
+ }
+ 
+@@ -1654,6 +1716,9 @@ func TestXMAWithoutTargetURLUsesSnippet(t *testing.T) {
+ }
+ 
+ func TestSharedReelTarget(t *testing.T) {
++	missingIDShortcode, missingIDExpected := randomTestShortcodeAndID(t)
++	nonNumericShortcode, nonNumericExpected := randomTestShortcodeAndID(t)
++	nonNumericTargetID := randomTestToken("bad")
+ 	cases := []struct {
+ 		name          string
+ 		xma           *slidetypes.XMAContent
+@@ -1700,14 +1765,18 @@ func TestSharedReelTarget(t *testing.T) {
+ 			wantOK: false,
+ 		},
+ 		{
+-			name:   "missing target ID",
+-			xma:    &slidetypes.XMAContent{TargetURL: "https://www.instagram.com/reel/ABC/"},
+-			wantOK: false,
++			name:          "missing target ID",
++			xma:           &slidetypes.XMAContent{TargetURL: "https://www.instagram.com/reel/" + missingIDShortcode + "/"},
++			wantOK:        true,
++			wantTargetID:  missingIDExpected,
++			wantShortcode: missingIDShortcode,
+ 		},
+ 		{
+-			name:   "non-numeric target ID",
+-			xma:    &slidetypes.XMAContent{TargetID: "abc", TargetURL: "https://www.instagram.com/reel/ABC/"},
+-			wantOK: false,
++			name:          "non-numeric target ID",
++			xma:           &slidetypes.XMAContent{TargetID: nonNumericTargetID, TargetURL: "https://www.instagram.com/reel/" + nonNumericShortcode + "/"},
++			wantOK:        true,
++			wantTargetID:  nonNumericExpected,
++			wantShortcode: nonNumericShortcode,
+ 		},
+ 		{
+ 			name:   "nil XMA",
+@@ -1926,6 +1995,26 @@ func TestMessageViewNormalizesEditHistory(t *testing.T) {
+ 	}
+ }
+ 
++func randomTestToken(prefix string) string {
++	return prefix + "-" + strconv.FormatUint(rand.Uint64(), 36)
++}
++
++// randomTestShortcodeAndID generates a random numeric ID and encodes it with
++// Instagram's base64 alphabet, so tests do not depend on any fixed shortcode.
++func randomTestShortcodeAndID(t *testing.T) (shortcode, id string) {
++	t.Helper()
++	idValue := uint64(rand.Int64N(1<<62)) + 1
++	const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
++	var reversed []byte
++	for value := idValue; value > 0; value /= 64 {
++		reversed = append(reversed, alphabet[value%64])
++	}
++	for left, right := 0, len(reversed)-1; left < right; left, right = left+1, right-1 {
++		reversed[left], reversed[right] = reversed[right], reversed[left]
++	}
++	return string(reversed), strconv.FormatUint(idValue, 10)
++}
++
+ func TestMessageViewEmptyEditHistoryOmitted(t *testing.T) {
+ 	message := &slidetypes.Message{
+ 		MessageID: "mid.plain",
+diff --git a/go-core/mobile/mobile.go b/go-core/mobile/mobile.go
+index 349393407c4114085969860d1b6b26a8d887f806..245e908a2b8c5ea1956c680a253ebf9c0d3886e2 100644
+--- a/go-core/mobile/mobile.go
++++ b/go-core/mobile/mobile.go
+@@ -275,6 +275,21 @@ func (c *Client) ProfileJSON(igid string, timeoutSeconds int32) (string, error)
+ 	return encode(view)
+ }
+ 
++func (c *Client) BlockUserJSON(igid string, blocked bool, timeoutSeconds int32) (string, error) {
++	client, err := c.client()
++	if err != nil {
++		return "", err
++	}
++	ctx, cancel := timeoutContext(timeoutSeconds)
++	defer cancel()
++
++	result, err := client.SetUserBlocked(ctx, igid, blocked)
++	if err != nil {
++		return "", err
++	}
++	return encode(result)
++}
++
+ func (c *Client) NotesTrayJSON(timeoutSeconds int32) (string, error) {
+ 	client, err := c.client()
+ 	if err != nil {
+@@ -335,6 +350,51 @@ func (c *Client) ReplyNoteJSON(trayItemID, otherUserIGID, text string, timeoutSe
+ 	return encode(result)
+ }
+ 
++func (c *Client) ChatThemesJSON(threadFBID string, timeoutSeconds int32) (string, error) {
++	client, err := c.client()
++	if err != nil {
++		return "", err
++	}
++	ctx, cancel := timeoutContext(timeoutSeconds)
++	defer cancel()
++
++	view, err := client.GetChatThemes(ctx, threadFBID)
++	if err != nil {
++		return "", err
++	}
++	return encode(view)
++}
++
++func (c *Client) SetChatThemeJSON(threadIGID, themeID string, timeoutSeconds int32) (string, error) {
++	client, err := c.client()
++	if err != nil {
++		return "", err
++	}
++	ctx, cancel := timeoutContext(timeoutSeconds)
++	defer cancel()
++
++	result, err := client.SetChatTheme(ctx, threadIGID, themeID)
++	if err != nil {
++		return "", err
++	}
++	return encode(result)
++}
++
++func (c *Client) ClearChatThemeJSON(threadIGID string, timeoutSeconds int32) (string, error) {
++	client, err := c.client()
++	if err != nil {
++		return "", err
++	}
++	ctx, cancel := timeoutContext(timeoutSeconds)
++	defer cancel()
++
++	result, err := client.ClearChatTheme(ctx, threadIGID)
++	if err != nil {
++		return "", err
++	}
++	return encode(result)
++}
++
+ func (c *Client) TranscribeAudioJSON(attachmentFBID string, timeoutSeconds int32) (string, error) {
+ 	client, err := c.client()
+ 	if err != nil {
+diff --git a/go-core/mobile/mobile_test.go b/go-core/mobile/mobile_test.go
+index 1a5cb373869f8859641942b7c87f68ee4a25c82b..1be00b47d10ee08c841a7c873fcbe88a989197d9 100644
+--- a/go-core/mobile/mobile_test.go
++++ b/go-core/mobile/mobile_test.go
+@@ -108,6 +108,9 @@ func TestValidationBeforeNetwork(t *testing.T) {
+ 	if _, err := client.ProfileJSON("  ", 1); err == nil || !strings.Contains(err.Error(), "profile IG ID is required") {
+ 		t.Errorf("profile error = %v", err)
+ 	}
++	if _, err := client.BlockUserJSON("  ", true, 1); err == nil || !strings.Contains(err.Error(), "target IG ID is required") {
++		t.Errorf("block error = %v", err)
++	}
+ 	if _, err := client.EditJSON("thread-id", "message-id", " ", "", 1); err == nil || !strings.Contains(err.Error(), "text is required") {
+ 		t.Errorf("edit error = %v", err)
+ 	}
+@@ -186,6 +189,18 @@ func TestValidationBeforeNetwork(t *testing.T) {
+ 	if _, err := client.RemoveAdminsJSON("", `["2001"]`, 1); err == nil || !strings.Contains(err.Error(), "thread ID is required") {
+ 		t.Errorf("remove admins thread error = %v", err)
+ 	}
++	if _, err := client.ChatThemesJSON("  ", 1); err == nil || !strings.Contains(err.Error(), "thread ID is required") {
++		t.Errorf("chat themes thread error = %v", err)
++	}
++	if _, err := client.SetChatThemeJSON("", "theme-id", 1); err == nil || !strings.Contains(err.Error(), "thread IGID is required") {
++		t.Errorf("set chat theme thread error = %v", err)
++	}
++	if _, err := client.SetChatThemeJSON("123", "  ", 1); err == nil || !strings.Contains(err.Error(), "theme ID is required") {
++		t.Errorf("set chat theme id error = %v", err)
++	}
++	if _, err := client.ClearChatThemeJSON(" ", 1); err == nil || !strings.Contains(err.Error(), "thread IGID is required") {
++		t.Errorf("clear chat theme thread error = %v", err)
++	}
+ }
+ 
+ func TestNilClient(t *testing.T) {

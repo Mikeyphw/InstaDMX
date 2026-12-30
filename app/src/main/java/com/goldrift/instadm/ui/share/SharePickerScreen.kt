@@ -3,7 +3,6 @@ package com.goldrift.instadm.ui.share
 import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
 import android.net.Uri
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.expandVertically
@@ -175,6 +174,7 @@ fun SharePickerScreen(
     onShareSent: (ShareEnqueueResult) -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
+    onSendingChanged: (Boolean) -> Unit = {},
 ) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
@@ -243,7 +243,7 @@ fun SharePickerScreen(
         isSending = isSending,
     )
 
-    BackHandler(enabled = !isSending) { onDismiss() }
+    LaunchedEffect(isSending) { onSendingChanged(isSending) }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),

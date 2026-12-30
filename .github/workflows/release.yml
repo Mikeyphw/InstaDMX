@@ -50,7 +50,7 @@ jobs:
       - name: Verify locked release patch projection
         id: release_patch_projection
         run: >-
-          python3 -B scripts/instadmx_m18.py --verify-checkout --verify-equivalence --expected-commit "$GITHUB_SHA"
+          python3 -B scripts/instadmx_m19.py --verify-checkout --verify-equivalence --expected-commit "$GITHUB_SHA"
           > "$RUNNER_TEMP/instadmx-release-patch-projection.json"
 
       - name: Fork regressions

@@ -9,6 +9,9 @@ import java.util.concurrent.atomic.AtomicBoolean
 /** Avoid a mailbox refresh per message for a thread outside the first page. */
 private const val UNKNOWN_THREAD_REFRESH_MS = 60_000L
 
+/** Coalesce a theme delta and its paired admin notice into one GraphQL fetch. */
+private const val THEME_SYNC_COALESCE_MS = 1_500L
+
 /**
  * Applies DGW events to Room. It is process-scoped (not tied to the UI), so a
  * message that arrives while the foreground service is running is stored even
@@ -19,9 +22,11 @@ class RealtimeRecorder(
     private val scope: CoroutineScope,
     private val onIncomingMessage: (RealtimeEvent) -> Unit = {},
     private val syncThread: suspend (String) -> Unit = {},
+    private val syncThreadTheme: suspend (String) -> Unit = {},
     private val refreshMailbox: suspend () -> Unit,
 ) {
     private val unknownThreadRefreshAt = mutableMapOf<String, Long>()
+    private val themeSyncAt = mutableMapOf<String, Long>()
     private val reactionSyncLocks = mutableMapOf<String, Mutex>()
     private val started = AtomicBoolean(false)
 
@@ -51,6 +56,22 @@ class RealtimeRecorder(
             "thread.delete" -> threadDelete(event)
             "thread.folder" -> threadFolder(event)
             "resnapshot" -> scope.launch { runCatching { refreshMailbox() } }
+        }
+        if (event.mayChangeChatTheme) {
+            scheduleThemeSync(event.threadId)
+        }
+    }
+
+    private fun scheduleThemeSync(threadId: String) {
+        if (threadId.isBlank()) return
+        scope.launch {
+            reactionLock(threadId).withLock {
+                val now = System.currentTimeMillis()
+                val last = themeSyncAt[threadId] ?: 0L
+                if (now - last < THEME_SYNC_COALESCE_MS) return@withLock
+                themeSyncAt[threadId] = now
+                runCatching { syncThreadTheme(threadId) }
+            }
         }
     }
 

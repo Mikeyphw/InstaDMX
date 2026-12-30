@@ -1,0 +1,3305 @@
+diff --git a/app/schemas/com.goldrift.instadm.data.db.InstaDmDatabase/19.json b/app/schemas/com.goldrift.instadm.data.db.InstaDmDatabase/19.json
+new file mode 100644
+index 0000000000000000000000000000000000000000..dc4f15ed10a5d4c419d902fce3f52e5630ff45e8
+--- /dev/null
++++ b/app/schemas/com.goldrift.instadm.data.db.InstaDmDatabase/19.json
+@@ -0,0 +1,1076 @@
++{
++  "formatVersion": 1,
++  "database": {
++    "version": 19,
++    "identityHash": "f18aace073fd891878a7475ee3ba82d9",
++    "entities": [
++      {
++        "tableName": "app_meta",
++        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`key` TEXT NOT NULL, `value` TEXT NOT NULL, PRIMARY KEY(`key`))",
++        "fields": [
++          {
++            "fieldPath": "key",
++            "columnName": "key",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "value",
++            "columnName": "value",
++            "affinity": "TEXT",
++            "notNull": true
++          }
++        ],
++        "primaryKey": {
++          "autoGenerate": false,
++          "columnNames": [
++            "key"
++          ]
++        }
++      },
++      {
++        "tableName": "threads",
++        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `long_thread_id` TEXT NOT NULL, `thread_fbid` TEXT NOT NULL, `thread_key` INTEGER NOT NULL, `is_group` INTEGER NOT NULL, `subtype` TEXT NOT NULL, `title` TEXT NOT NULL, `avatar_url` TEXT NOT NULL, `folder` TEXT NOT NULL, `system_folder` TEXT NOT NULL, `last_activity_ms` INTEGER NOT NULL, `is_muted` INTEGER NOT NULL, `is_pinned` INTEGER NOT NULL, `marked_unread` INTEGER NOT NULL, `read_watermark_ms` INTEGER NOT NULL, `oldest_cursor` TEXT NOT NULL, `has_more_older` INTEGER NOT NULL, `messages_synced_at` INTEGER NOT NULL, `last_message_id` TEXT NOT NULL, `last_message_ts` INTEGER NOT NULL, `last_message_text` TEXT NOT NULL, `last_message_kind` TEXT NOT NULL, `last_message_from_viewer` INTEGER NOT NULL, `last_message_sender_fbid` INTEGER NOT NULL, `admin_user_ids` TEXT NOT NULL, `viewer_is_admin` INTEGER NOT NULL, `updated_at` INTEGER NOT NULL, PRIMARY KEY(`id`))",
++        "fields": [
++          {
++            "fieldPath": "id",
++            "columnName": "id",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "longThreadId",
++            "columnName": "long_thread_id",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "threadFbid",
++            "columnName": "thread_fbid",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "threadKey",
++            "columnName": "thread_key",
++            "affinity": "INTEGER",
++            "notNull": true
++          },
++          {
++            "fieldPath": "isGroup",
++            "columnName": "is_group",
++            "affinity": "INTEGER",
++            "notNull": true
++          },
++          {
++            "fieldPath": "subtype",
++            "columnName": "subtype",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "title",
++            "columnName": "title",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "avatarUrl",
++            "columnName": "avatar_url",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "folder",
++            "columnName": "folder",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "systemFolder",
++            "columnName": "system_folder",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "lastActivityMs",
++            "columnName": "last_activity_ms",
++            "affinity": "INTEGER",
++            "notNull": true
++          },
++          {
++            "fieldPath": "isMuted",
++            "columnName": "is_muted",
++            "affinity": "INTEGER",
++            "notNull": true
++          },
++          {
++            "fieldPath": "isPinned",
++            "columnName": "is_pinned",
++            "affinity": "INTEGER",
++            "notNull": true
++          },
++          {
++            "fieldPath": "markedUnread",
++            "columnName": "marked_unread",
++            "affinity": "INTEGER",
++            "notNull": true
++          },
++          {
++            "fieldPath": "readWatermarkMs",
++            "columnName": "read_watermark_ms",
++            "affinity": "INTEGER",
++            "notNull": true
++          },
++          {
++            "fieldPath": "oldestCursor",
++            "columnName": "oldest_cursor",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "hasMoreOlder",
++            "columnName": "has_more_older",
++            "affinity": "INTEGER",
++            "notNull": true
++          },
++          {
++            "fieldPath": "messagesSyncedAt",
++            "columnName": "messages_synced_at",
++            "affinity": "INTEGER",
++            "notNull": true
++          },
++          {
++            "fieldPath": "lastMessageId",
++            "columnName": "last_message_id",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "lastMessageTs",
++            "columnName": "last_message_ts",
++            "affinity": "INTEGER",
++            "notNull": true
++          },
++          {
++            "fieldPath": "lastMessageText",
++            "columnName": "last_message_text",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "lastMessageKind",
++            "columnName": "last_message_kind",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "lastMessageFromViewer",
++            "columnName": "last_message_from_viewer",
++            "affinity": "INTEGER",
++            "notNull": true
++          },
++          {
++            "fieldPath": "lastMessageSenderFbid",
++            "columnName": "last_message_sender_fbid",
++            "affinity": "INTEGER",
++            "notNull": true
++          },
++          {
++            "fieldPath": "adminUserIds",
++            "columnName": "admin_user_ids",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "viewerIsAdmin",
++            "columnName": "viewer_is_admin",
++            "affinity": "INTEGER",
++            "notNull": true
++          },
++          {
++            "fieldPath": "updatedAt",
++            "columnName": "updated_at",
++            "affinity": "INTEGER",
++            "notNull": true
++          }
++        ],
++        "primaryKey": {
++          "autoGenerate": false,
++          "columnNames": [
++            "id"
++          ]
++        },
++        "indices": [
++          {
++            "name": "index_threads_last_activity_ms",
++            "unique": false,
++            "columnNames": [
++              "last_activity_ms"
++            ],
++            "orders": [],
++            "createSql": "CREATE INDEX IF NOT EXISTS `index_threads_last_activity_ms` ON `${TABLE_NAME}` (`last_activity_ms`)"
++          },
++          {
++            "name": "index_threads_long_thread_id",
++            "unique": false,
++            "columnNames": [
++              "long_thread_id"
++            ],
++            "orders": [],
++            "createSql": "CREATE INDEX IF NOT EXISTS `index_threads_long_thread_id` ON `${TABLE_NAME}` (`long_thread_id`)"
++          }
++        ]
++      },
++      {
++        "tableName": "participants",
++        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`thread_id` TEXT NOT NULL, `ig_user_id` TEXT NOT NULL, `fbid` INTEGER NOT NULL, `username` TEXT NOT NULL, `name` TEXT NOT NULL, `nickname` TEXT NOT NULL, `avatar_url` TEXT NOT NULL, `is_viewer` INTEGER NOT NULL, PRIMARY KEY(`thread_id`, `ig_user_id`), FOREIGN KEY(`thread_id`) REFERENCES `threads`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
++        "fields": [
++          {
++            "fieldPath": "threadId",
++            "columnName": "thread_id",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "igUserId",
++            "columnName": "ig_user_id",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "fbid",
++            "columnName": "fbid",
++            "affinity": "INTEGER",
++            "notNull": true
++          },
++          {
++            "fieldPath": "username",
++            "columnName": "username",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "name",
++            "columnName": "name",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "nickname",
++            "columnName": "nickname",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "avatarUrl",
++            "columnName": "avatar_url",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "isViewer",
++            "columnName": "is_viewer",
++            "affinity": "INTEGER",
++            "notNull": true
++          }
++        ],
++        "primaryKey": {
++          "autoGenerate": false,
++          "columnNames": [
++            "thread_id",
++            "ig_user_id"
++          ]
++        },
++        "indices": [
++          {
++            "name": "index_participants_thread_id",
++            "unique": false,
++            "columnNames": [
++              "thread_id"
++            ],
++            "orders": [],
++            "createSql": "CREATE INDEX IF NOT EXISTS `index_participants_thread_id` ON `${TABLE_NAME}` (`thread_id`)"
++          }
++        ],
++        "foreignKeys": [
++          {
++            "table": "threads",
++            "onDelete": "CASCADE",
++            "onUpdate": "NO ACTION",
++            "columns": [
++              "thread_id"
++            ],
++            "referencedColumns": [
++              "id"
++            ]
++          }
++        ]
++      },
++      {
++        "tableName": "messages",
++        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `local_id` TEXT, `thread_id` TEXT NOT NULL, `sender_fbid` INTEGER NOT NULL, `sender_name` TEXT NOT NULL, `timestamp_ms` INTEGER NOT NULL, `kind` TEXT NOT NULL, `text` TEXT NOT NULL, `mentions_json` TEXT NOT NULL, `reply_to_id` TEXT NOT NULL, `reply_to_text` TEXT NOT NULL, `reply_to_sender` TEXT NOT NULL, `reply_to_is_from_viewer` INTEGER NOT NULL, `reply_to_kind` TEXT NOT NULL, `reply_to_media_count` INTEGER NOT NULL, `otid` TEXT NOT NULL, `is_from_viewer` INTEGER NOT NULL, `status` TEXT NOT NULL, `seen` INTEGER NOT NULL, `media_count` INTEGER NOT NULL, `edited_at` INTEGER NOT NULL, `edit_history_json` TEXT NOT NULL, `deleted_at` INTEGER NOT NULL, `is_forwarded` INTEGER NOT NULL, PRIMARY KEY(`id`), FOREIGN KEY(`thread_id`) REFERENCES `threads`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
++        "fields": [
++          {
++            "fieldPath": "id",
++            "columnName": "id",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "localId",
++            "columnName": "local_id",
++            "affinity": "TEXT"
++          },
++          {
++            "fieldPath": "threadId",
++            "columnName": "thread_id",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "senderFbid",
++            "columnName": "sender_fbid",
++            "affinity": "INTEGER",
++            "notNull": true
++          },
++          {
++            "fieldPath": "senderName",
++            "columnName": "sender_name",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "timestampMs",
++            "columnName": "timestamp_ms",
++            "affinity": "INTEGER",
++            "notNull": true
++          },
++          {
++            "fieldPath": "kind",
++            "columnName": "kind",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "text",
++            "columnName": "text",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "mentionsJson",
++            "columnName": "mentions_json",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "replyToId",
++            "columnName": "reply_to_id",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "replyToText",
++            "columnName": "reply_to_text",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "replyToSender",
++            "columnName": "reply_to_sender",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "replyToIsFromViewer",
++            "columnName": "reply_to_is_from_viewer",
++            "affinity": "INTEGER",
++            "notNull": true
++          },
++          {
++            "fieldPath": "replyToKind",
++            "columnName": "reply_to_kind",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "replyToMediaCount",
++            "columnName": "reply_to_media_count",
++            "affinity": "INTEGER",
++            "notNull": true
++          },
++          {
++            "fieldPath": "otid",
++            "columnName": "otid",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "isFromViewer",
++            "columnName": "is_from_viewer",
++            "affinity": "INTEGER",
++            "notNull": true
++          },
++          {
++            "fieldPath": "status",
++            "columnName": "status",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "seen",
++            "columnName": "seen",
++            "affinity": "INTEGER",
++            "notNull": true
++          },
++          {
++            "fieldPath": "mediaCount",
++            "columnName": "media_count",
++            "affinity": "INTEGER",
++            "notNull": true
++          },
++          {
++            "fieldPath": "editedAt",
++            "columnName": "edited_at",
++            "affinity": "INTEGER",
++            "notNull": true
++          },
++          {
++            "fieldPath": "editHistoryJson",
++            "columnName": "edit_history_json",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "deletedAt",
++            "columnName": "deleted_at",
++            "affinity": "INTEGER",
++            "notNull": true
++          },
++          {
++            "fieldPath": "isForwarded",
++            "columnName": "is_forwarded",
++            "affinity": "INTEGER",
++            "notNull": true
++          }
++        ],
++        "primaryKey": {
++          "autoGenerate": false,
++          "columnNames": [
++            "id"
++          ]
++        },
++        "indices": [
++          {
++            "name": "index_messages_thread_id_timestamp_ms_id",
++            "unique": false,
++            "columnNames": [
++              "thread_id",
++              "timestamp_ms",
++              "id"
++            ],
++            "orders": [],
++            "createSql": "CREATE INDEX IF NOT EXISTS `index_messages_thread_id_timestamp_ms_id` ON `${TABLE_NAME}` (`thread_id`, `timestamp_ms`, `id`)"
++          },
++          {
++            "name": "index_messages_local_id",
++            "unique": true,
++            "columnNames": [
++              "local_id"
++            ],
++            "orders": [],
++            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_messages_local_id` ON `${TABLE_NAME}` (`local_id`)"
++          },
++          {
++            "name": "index_messages_otid",
++            "unique": false,
++            "columnNames": [
++              "otid"
++            ],
++            "orders": [],
++            "createSql": "CREATE INDEX IF NOT EXISTS `index_messages_otid` ON `${TABLE_NAME}` (`otid`)"
++          }
++        ],
++        "foreignKeys": [
++          {
++            "table": "threads",
++            "onDelete": "CASCADE",
++            "onUpdate": "NO ACTION",
++            "columns": [
++              "thread_id"
++            ],
++            "referencedColumns": [
++              "id"
++            ]
++          }
++        ]
++      },
++      {
++        "tableName": "attachments",
++        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`message_id` TEXT NOT NULL, `part_index` INTEGER NOT NULL, `kind` TEXT NOT NULL, `remote_fbid` TEXT NOT NULL, `url` TEXT NOT NULL, `preview_url` TEXT NOT NULL, `width` INTEGER NOT NULL, `height` INTEGER NOT NULL, `duration_ms` INTEGER NOT NULL, `mime_type` TEXT NOT NULL, `local_path` TEXT NOT NULL, `waveform` TEXT, `transcript` TEXT, `view_once` INTEGER NOT NULL, `view_mode` TEXT NOT NULL, `target_id` TEXT NOT NULL, `shortcode` TEXT NOT NULL, `title` TEXT NOT NULL, `subtitle` TEXT NOT NULL, `target_url` TEXT NOT NULL, `download_state` TEXT NOT NULL, PRIMARY KEY(`message_id`, `part_index`), FOREIGN KEY(`message_id`) REFERENCES `messages`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
++        "fields": [
++          {
++            "fieldPath": "messageId",
++            "columnName": "message_id",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "partIndex",
++            "columnName": "part_index",
++            "affinity": "INTEGER",
++            "notNull": true
++          },
++          {
++            "fieldPath": "kind",
++            "columnName": "kind",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "remoteFbid",
++            "columnName": "remote_fbid",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "url",
++            "columnName": "url",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "previewUrl",
++            "columnName": "preview_url",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "width",
++            "columnName": "width",
++            "affinity": "INTEGER",
++            "notNull": true
++          },
++          {
++            "fieldPath": "height",
++            "columnName": "height",
++            "affinity": "INTEGER",
++            "notNull": true
++          },
++          {
++            "fieldPath": "durationMs",
++            "columnName": "duration_ms",
++            "affinity": "INTEGER",
++            "notNull": true
++          },
++          {
++            "fieldPath": "mimeType",
++            "columnName": "mime_type",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "localPath",
++            "columnName": "local_path",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "waveform",
++            "columnName": "waveform",
++            "affinity": "TEXT"
++          },
++          {
++            "fieldPath": "transcript",
++            "columnName": "transcript",
++            "affinity": "TEXT"
++          },
++          {
++            "fieldPath": "viewOnce",
++            "columnName": "view_once",
++            "affinity": "INTEGER",
++            "notNull": true
++          },
++          {
++            "fieldPath": "viewMode",
++            "columnName": "view_mode",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "targetId",
++            "columnName": "target_id",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "shortcode",
++            "columnName": "shortcode",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "title",
++            "columnName": "title",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "subtitle",
++            "columnName": "subtitle",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "targetUrl",
++            "columnName": "target_url",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "downloadState",
++            "columnName": "download_state",
++            "affinity": "TEXT",
++            "notNull": true
++          }
++        ],
++        "primaryKey": {
++          "autoGenerate": false,
++          "columnNames": [
++            "message_id",
++            "part_index"
++          ]
++        },
++        "indices": [
++          {
++            "name": "index_attachments_message_id",
++            "unique": false,
++            "columnNames": [
++              "message_id"
++            ],
++            "orders": [],
++            "createSql": "CREATE INDEX IF NOT EXISTS `index_attachments_message_id` ON `${TABLE_NAME}` (`message_id`)"
++          }
++        ],
++        "foreignKeys": [
++          {
++            "table": "messages",
++            "onDelete": "CASCADE",
++            "onUpdate": "NO ACTION",
++            "columns": [
++              "message_id"
++            ],
++            "referencedColumns": [
++              "id"
++            ]
++          }
++        ]
++      },
++      {
++        "tableName": "reactions",
++        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`message_id` TEXT NOT NULL, `sender_fbid` INTEGER NOT NULL, `emoji` TEXT NOT NULL, `is_from_viewer` INTEGER NOT NULL, `timestamp_ms` INTEGER NOT NULL, PRIMARY KEY(`message_id`, `sender_fbid`), FOREIGN KEY(`message_id`) REFERENCES `messages`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
++        "fields": [
++          {
++            "fieldPath": "messageId",
++            "columnName": "message_id",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "senderFbid",
++            "columnName": "sender_fbid",
++            "affinity": "INTEGER",
++            "notNull": true
++          },
++          {
++            "fieldPath": "emoji",
++            "columnName": "emoji",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "isFromViewer",
++            "columnName": "is_from_viewer",
++            "affinity": "INTEGER",
++            "notNull": true
++          },
++          {
++            "fieldPath": "timestampMs",
++            "columnName": "timestamp_ms",
++            "affinity": "INTEGER",
++            "notNull": true
++          }
++        ],
++        "primaryKey": {
++          "autoGenerate": false,
++          "columnNames": [
++            "message_id",
++            "sender_fbid"
++          ]
++        },
++        "indices": [
++          {
++            "name": "index_reactions_message_id",
++            "unique": false,
++            "columnNames": [
++              "message_id"
++            ],
++            "orders": [],
++            "createSql": "CREATE INDEX IF NOT EXISTS `index_reactions_message_id` ON `${TABLE_NAME}` (`message_id`)"
++          }
++        ],
++        "foreignKeys": [
++          {
++            "table": "messages",
++            "onDelete": "CASCADE",
++            "onUpdate": "NO ACTION",
++            "columns": [
++              "message_id"
++            ],
++            "referencedColumns": [
++              "id"
++            ]
++          }
++        ]
++      },
++      {
++        "tableName": "pinned_messages",
++        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`thread_id` TEXT NOT NULL, `message_id` TEXT NOT NULL, `sender_fbid` INTEGER NOT NULL, `sender_name` TEXT NOT NULL, `is_from_viewer` INTEGER NOT NULL, `timestamp_ms` INTEGER NOT NULL, `kind` TEXT NOT NULL, `text` TEXT NOT NULL, `media_count` INTEGER NOT NULL, `pinned_order` INTEGER NOT NULL, PRIMARY KEY(`thread_id`, `message_id`), FOREIGN KEY(`thread_id`) REFERENCES `threads`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
++        "fields": [
++          {
++            "fieldPath": "threadId",
++            "columnName": "thread_id",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "messageId",
++            "columnName": "message_id",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "senderFbid",
++            "columnName": "sender_fbid",
++            "affinity": "INTEGER",
++            "notNull": true
++          },
++          {
++            "fieldPath": "senderName",
++            "columnName": "sender_name",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "isFromViewer",
++            "columnName": "is_from_viewer",
++            "affinity": "INTEGER",
++            "notNull": true
++          },
++          {
++            "fieldPath": "timestampMs",
++            "columnName": "timestamp_ms",
++            "affinity": "INTEGER",
++            "notNull": true
++          },
++          {
++            "fieldPath": "kind",
++            "columnName": "kind",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "text",
++            "columnName": "text",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "mediaCount",
++            "columnName": "media_count",
++            "affinity": "INTEGER",
++            "notNull": true
++          },
++          {
++            "fieldPath": "pinnedOrder",
++            "columnName": "pinned_order",
++            "affinity": "INTEGER",
++            "notNull": true
++          }
++        ],
++        "primaryKey": {
++          "autoGenerate": false,
++          "columnNames": [
++            "thread_id",
++            "message_id"
++          ]
++        },
++        "indices": [
++          {
++            "name": "index_pinned_messages_thread_id",
++            "unique": false,
++            "columnNames": [
++              "thread_id"
++            ],
++            "orders": [],
++            "createSql": "CREATE INDEX IF NOT EXISTS `index_pinned_messages_thread_id` ON `${TABLE_NAME}` (`thread_id`)"
++          }
++        ],
++        "foreignKeys": [
++          {
++            "table": "threads",
++            "onDelete": "CASCADE",
++            "onUpdate": "NO ACTION",
++            "columns": [
++              "thread_id"
++            ],
++            "referencedColumns": [
++              "id"
++            ]
++          }
++        ]
++      },
++      {
++        "tableName": "outbox",
++        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `thread_id` TEXT NOT NULL, `kind` TEXT NOT NULL, `payload_json` TEXT NOT NULL, `local_message_id` TEXT, `otid` TEXT NOT NULL, `state` TEXT NOT NULL, `attempts` INTEGER NOT NULL, `last_error` TEXT NOT NULL, `created_at` INTEGER NOT NULL, `updated_at` INTEGER NOT NULL)",
++        "fields": [
++          {
++            "fieldPath": "id",
++            "columnName": "id",
++            "affinity": "INTEGER",
++            "notNull": true
++          },
++          {
++            "fieldPath": "threadId",
++            "columnName": "thread_id",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "kind",
++            "columnName": "kind",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "payloadJson",
++            "columnName": "payload_json",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "localMessageId",
++            "columnName": "local_message_id",
++            "affinity": "TEXT"
++          },
++          {
++            "fieldPath": "otid",
++            "columnName": "otid",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "state",
++            "columnName": "state",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "attempts",
++            "columnName": "attempts",
++            "affinity": "INTEGER",
++            "notNull": true
++          },
++          {
++            "fieldPath": "lastError",
++            "columnName": "last_error",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "createdAt",
++            "columnName": "created_at",
++            "affinity": "INTEGER",
++            "notNull": true
++          },
++          {
++            "fieldPath": "updatedAt",
++            "columnName": "updated_at",
++            "affinity": "INTEGER",
++            "notNull": true
++          }
++        ],
++        "primaryKey": {
++          "autoGenerate": true,
++          "columnNames": [
++            "id"
++          ]
++        },
++        "indices": [
++          {
++            "name": "index_outbox_state_created_at",
++            "unique": false,
++            "columnNames": [
++              "state",
++              "created_at"
++            ],
++            "orders": [],
++            "createSql": "CREATE INDEX IF NOT EXISTS `index_outbox_state_created_at` ON `${TABLE_NAME}` (`state`, `created_at`)"
++          },
++          {
++            "name": "index_outbox_otid",
++            "unique": true,
++            "columnNames": [
++              "otid"
++            ],
++            "orders": [],
++            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_outbox_otid` ON `${TABLE_NAME}` (`otid`)"
++          }
++        ]
++      },
++      {
++        "tableName": "messages_fts",
++        "createSql": "CREATE VIRTUAL TABLE IF NOT EXISTS `${TABLE_NAME}` USING FTS4(`text` TEXT NOT NULL, tokenize=unicode61, content=`messages`)",
++        "fields": [
++          {
++            "fieldPath": "text",
++            "columnName": "text",
++            "affinity": "TEXT",
++            "notNull": true
++          }
++        ],
++        "primaryKey": {
++          "autoGenerate": true,
++          "columnNames": [
++            "rowid"
++          ]
++        },
++        "ftsVersion": "FTS4",
++        "ftsOptions": {
++          "tokenizer": "unicode61",
++          "tokenizerArgs": [],
++          "contentTable": "messages",
++          "languageIdColumnName": "",
++          "matchInfo": "FTS4",
++          "notIndexedColumns": [],
++          "prefixSizes": [],
++          "preferredOrder": "ASC"
++        },
++        "contentSyncTriggers": [
++          "CREATE TRIGGER IF NOT EXISTS room_fts_content_sync_messages_fts_BEFORE_UPDATE BEFORE UPDATE ON `messages` BEGIN DELETE FROM `messages_fts` WHERE `docid`=OLD.`rowid`; END",
++          "CREATE TRIGGER IF NOT EXISTS room_fts_content_sync_messages_fts_BEFORE_DELETE BEFORE DELETE ON `messages` BEGIN DELETE FROM `messages_fts` WHERE `docid`=OLD.`rowid`; END",
++          "CREATE TRIGGER IF NOT EXISTS room_fts_content_sync_messages_fts_AFTER_UPDATE AFTER UPDATE ON `messages` BEGIN INSERT INTO `messages_fts`(`docid`, `text`) VALUES (NEW.`rowid`, NEW.`text`); END",
++          "CREATE TRIGGER IF NOT EXISTS room_fts_content_sync_messages_fts_AFTER_INSERT AFTER INSERT ON `messages` BEGIN INSERT INTO `messages_fts`(`docid`, `text`) VALUES (NEW.`rowid`, NEW.`text`); END"
++        ]
++      },
++      {
++        "tableName": "read_receipts",
++        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`thread_id` TEXT NOT NULL, `participant_fbid` INTEGER NOT NULL, `watermark_ms` INTEGER NOT NULL, PRIMARY KEY(`thread_id`, `participant_fbid`), FOREIGN KEY(`thread_id`) REFERENCES `threads`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
++        "fields": [
++          {
++            "fieldPath": "threadId",
++            "columnName": "thread_id",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "participantFbid",
++            "columnName": "participant_fbid",
++            "affinity": "INTEGER",
++            "notNull": true
++          },
++          {
++            "fieldPath": "watermarkMs",
++            "columnName": "watermark_ms",
++            "affinity": "INTEGER",
++            "notNull": true
++          }
++        ],
++        "primaryKey": {
++          "autoGenerate": false,
++          "columnNames": [
++            "thread_id",
++            "participant_fbid"
++          ]
++        },
++        "indices": [
++          {
++            "name": "index_read_receipts_thread_id",
++            "unique": false,
++            "columnNames": [
++              "thread_id"
++            ],
++            "orders": [],
++            "createSql": "CREATE INDEX IF NOT EXISTS `index_read_receipts_thread_id` ON `${TABLE_NAME}` (`thread_id`)"
++          }
++        ],
++        "foreignKeys": [
++          {
++            "table": "threads",
++            "onDelete": "CASCADE",
++            "onUpdate": "NO ACTION",
++            "columns": [
++              "thread_id"
++            ],
++            "referencedColumns": [
++              "id"
++            ]
++          }
++        ]
++      },
++      {
++        "tableName": "blocked_users",
++        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`ig_id` TEXT NOT NULL, `fbid` INTEGER NOT NULL, `name` TEXT NOT NULL, `username` TEXT NOT NULL, `avatar_url` TEXT NOT NULL, `blocked_at` INTEGER NOT NULL, PRIMARY KEY(`ig_id`))",
++        "fields": [
++          {
++            "fieldPath": "igId",
++            "columnName": "ig_id",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "fbid",
++            "columnName": "fbid",
++            "affinity": "INTEGER",
++            "notNull": true
++          },
++          {
++            "fieldPath": "name",
++            "columnName": "name",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "username",
++            "columnName": "username",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "avatarUrl",
++            "columnName": "avatar_url",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "blockedAt",
++            "columnName": "blocked_at",
++            "affinity": "INTEGER",
++            "notNull": true
++          }
++        ],
++        "primaryKey": {
++          "autoGenerate": false,
++          "columnNames": [
++            "ig_id"
++          ]
++        }
++      }
++    ],
++    "setupQueries": [
++      "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
++      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'f18aace073fd891878a7475ee3ba82d9')"
++    ]
++  }
++}
+\ No newline at end of file
+diff --git a/app/schemas/com.goldrift.instadm.data.db.InstaDmDatabase/20.json b/app/schemas/com.goldrift.instadm.data.db.InstaDmDatabase/20.json
+new file mode 100644
+index 0000000000000000000000000000000000000000..6bd3206fe56de4837928021324f3111ba6f4f21f
+--- /dev/null
++++ b/app/schemas/com.goldrift.instadm.data.db.InstaDmDatabase/20.json
+@@ -0,0 +1,1088 @@
++{
++  "formatVersion": 1,
++  "database": {
++    "version": 20,
++    "identityHash": "78a38d8c32af9dab59ba5c53d122955d",
++    "entities": [
++      {
++        "tableName": "app_meta",
++        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`key` TEXT NOT NULL, `value` TEXT NOT NULL, PRIMARY KEY(`key`))",
++        "fields": [
++          {
++            "fieldPath": "key",
++            "columnName": "key",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "value",
++            "columnName": "value",
++            "affinity": "TEXT",
++            "notNull": true
++          }
++        ],
++        "primaryKey": {
++          "autoGenerate": false,
++          "columnNames": [
++            "key"
++          ]
++        }
++      },
++      {
++        "tableName": "threads",
++        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `long_thread_id` TEXT NOT NULL, `thread_fbid` TEXT NOT NULL, `thread_key` INTEGER NOT NULL, `is_group` INTEGER NOT NULL, `subtype` TEXT NOT NULL, `title` TEXT NOT NULL, `avatar_url` TEXT NOT NULL, `folder` TEXT NOT NULL, `system_folder` TEXT NOT NULL, `last_activity_ms` INTEGER NOT NULL, `is_muted` INTEGER NOT NULL, `is_pinned` INTEGER NOT NULL, `marked_unread` INTEGER NOT NULL, `read_watermark_ms` INTEGER NOT NULL, `oldest_cursor` TEXT NOT NULL, `has_more_older` INTEGER NOT NULL, `messages_synced_at` INTEGER NOT NULL, `last_message_id` TEXT NOT NULL, `last_message_ts` INTEGER NOT NULL, `last_message_text` TEXT NOT NULL, `last_message_kind` TEXT NOT NULL, `last_message_from_viewer` INTEGER NOT NULL, `last_message_sender_fbid` INTEGER NOT NULL, `admin_user_ids` TEXT NOT NULL, `viewer_is_admin` INTEGER NOT NULL, `chat_theme_id` TEXT NOT NULL, `chat_theme_json` TEXT NOT NULL, `updated_at` INTEGER NOT NULL, PRIMARY KEY(`id`))",
++        "fields": [
++          {
++            "fieldPath": "id",
++            "columnName": "id",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "longThreadId",
++            "columnName": "long_thread_id",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "threadFbid",
++            "columnName": "thread_fbid",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "threadKey",
++            "columnName": "thread_key",
++            "affinity": "INTEGER",
++            "notNull": true
++          },
++          {
++            "fieldPath": "isGroup",
++            "columnName": "is_group",
++            "affinity": "INTEGER",
++            "notNull": true
++          },
++          {
++            "fieldPath": "subtype",
++            "columnName": "subtype",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "title",
++            "columnName": "title",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "avatarUrl",
++            "columnName": "avatar_url",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "folder",
++            "columnName": "folder",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "systemFolder",
++            "columnName": "system_folder",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "lastActivityMs",
++            "columnName": "last_activity_ms",
++            "affinity": "INTEGER",
++            "notNull": true
++          },
++          {
++            "fieldPath": "isMuted",
++            "columnName": "is_muted",
++            "affinity": "INTEGER",
++            "notNull": true
++          },
++          {
++            "fieldPath": "isPinned",
++            "columnName": "is_pinned",
++            "affinity": "INTEGER",
++            "notNull": true
++          },
++          {
++            "fieldPath": "markedUnread",
++            "columnName": "marked_unread",
++            "affinity": "INTEGER",
++            "notNull": true
++          },
++          {
++            "fieldPath": "readWatermarkMs",
++            "columnName": "read_watermark_ms",
++            "affinity": "INTEGER",
++            "notNull": true
++          },
++          {
++            "fieldPath": "oldestCursor",
++            "columnName": "oldest_cursor",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "hasMoreOlder",
++            "columnName": "has_more_older",
++            "affinity": "INTEGER",
++            "notNull": true
++          },
++          {
++            "fieldPath": "messagesSyncedAt",
++            "columnName": "messages_synced_at",
++            "affinity": "INTEGER",
++            "notNull": true
++          },
++          {
++            "fieldPath": "lastMessageId",
++            "columnName": "last_message_id",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "lastMessageTs",
++            "columnName": "last_message_ts",
++            "affinity": "INTEGER",
++            "notNull": true
++          },
++          {
++            "fieldPath": "lastMessageText",
++            "columnName": "last_message_text",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "lastMessageKind",
++            "columnName": "last_message_kind",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "lastMessageFromViewer",
++            "columnName": "last_message_from_viewer",
++            "affinity": "INTEGER",
++            "notNull": true
++          },
++          {
++            "fieldPath": "lastMessageSenderFbid",
++            "columnName": "last_message_sender_fbid",
++            "affinity": "INTEGER",
++            "notNull": true
++          },
++          {
++            "fieldPath": "adminUserIds",
++            "columnName": "admin_user_ids",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "viewerIsAdmin",
++            "columnName": "viewer_is_admin",
++            "affinity": "INTEGER",
++            "notNull": true
++          },
++          {
++            "fieldPath": "chatThemeId",
++            "columnName": "chat_theme_id",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "chatThemeJson",
++            "columnName": "chat_theme_json",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "updatedAt",
++            "columnName": "updated_at",
++            "affinity": "INTEGER",
++            "notNull": true
++          }
++        ],
++        "primaryKey": {
++          "autoGenerate": false,
++          "columnNames": [
++            "id"
++          ]
++        },
++        "indices": [
++          {
++            "name": "index_threads_last_activity_ms",
++            "unique": false,
++            "columnNames": [
++              "last_activity_ms"
++            ],
++            "orders": [],
++            "createSql": "CREATE INDEX IF NOT EXISTS `index_threads_last_activity_ms` ON `${TABLE_NAME}` (`last_activity_ms`)"
++          },
++          {
++            "name": "index_threads_long_thread_id",
++            "unique": false,
++            "columnNames": [
++              "long_thread_id"
++            ],
++            "orders": [],
++            "createSql": "CREATE INDEX IF NOT EXISTS `index_threads_long_thread_id` ON `${TABLE_NAME}` (`long_thread_id`)"
++          }
++        ]
++      },
++      {
++        "tableName": "participants",
++        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`thread_id` TEXT NOT NULL, `ig_user_id` TEXT NOT NULL, `fbid` INTEGER NOT NULL, `username` TEXT NOT NULL, `name` TEXT NOT NULL, `nickname` TEXT NOT NULL, `avatar_url` TEXT NOT NULL, `is_viewer` INTEGER NOT NULL, PRIMARY KEY(`thread_id`, `ig_user_id`), FOREIGN KEY(`thread_id`) REFERENCES `threads`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
++        "fields": [
++          {
++            "fieldPath": "threadId",
++            "columnName": "thread_id",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "igUserId",
++            "columnName": "ig_user_id",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "fbid",
++            "columnName": "fbid",
++            "affinity": "INTEGER",
++            "notNull": true
++          },
++          {
++            "fieldPath": "username",
++            "columnName": "username",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "name",
++            "columnName": "name",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "nickname",
++            "columnName": "nickname",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "avatarUrl",
++            "columnName": "avatar_url",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "isViewer",
++            "columnName": "is_viewer",
++            "affinity": "INTEGER",
++            "notNull": true
++          }
++        ],
++        "primaryKey": {
++          "autoGenerate": false,
++          "columnNames": [
++            "thread_id",
++            "ig_user_id"
++          ]
++        },
++        "indices": [
++          {
++            "name": "index_participants_thread_id",
++            "unique": false,
++            "columnNames": [
++              "thread_id"
++            ],
++            "orders": [],
++            "createSql": "CREATE INDEX IF NOT EXISTS `index_participants_thread_id` ON `${TABLE_NAME}` (`thread_id`)"
++          }
++        ],
++        "foreignKeys": [
++          {
++            "table": "threads",
++            "onDelete": "CASCADE",
++            "onUpdate": "NO ACTION",
++            "columns": [
++              "thread_id"
++            ],
++            "referencedColumns": [
++              "id"
++            ]
++          }
++        ]
++      },
++      {
++        "tableName": "messages",
++        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `local_id` TEXT, `thread_id` TEXT NOT NULL, `sender_fbid` INTEGER NOT NULL, `sender_name` TEXT NOT NULL, `timestamp_ms` INTEGER NOT NULL, `kind` TEXT NOT NULL, `text` TEXT NOT NULL, `mentions_json` TEXT NOT NULL, `reply_to_id` TEXT NOT NULL, `reply_to_text` TEXT NOT NULL, `reply_to_sender` TEXT NOT NULL, `reply_to_is_from_viewer` INTEGER NOT NULL, `reply_to_kind` TEXT NOT NULL, `reply_to_media_count` INTEGER NOT NULL, `otid` TEXT NOT NULL, `is_from_viewer` INTEGER NOT NULL, `status` TEXT NOT NULL, `seen` INTEGER NOT NULL, `media_count` INTEGER NOT NULL, `edited_at` INTEGER NOT NULL, `edit_history_json` TEXT NOT NULL, `deleted_at` INTEGER NOT NULL, `is_forwarded` INTEGER NOT NULL, PRIMARY KEY(`id`), FOREIGN KEY(`thread_id`) REFERENCES `threads`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
++        "fields": [
++          {
++            "fieldPath": "id",
++            "columnName": "id",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "localId",
++            "columnName": "local_id",
++            "affinity": "TEXT"
++          },
++          {
++            "fieldPath": "threadId",
++            "columnName": "thread_id",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "senderFbid",
++            "columnName": "sender_fbid",
++            "affinity": "INTEGER",
++            "notNull": true
++          },
++          {
++            "fieldPath": "senderName",
++            "columnName": "sender_name",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "timestampMs",
++            "columnName": "timestamp_ms",
++            "affinity": "INTEGER",
++            "notNull": true
++          },
++          {
++            "fieldPath": "kind",
++            "columnName": "kind",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "text",
++            "columnName": "text",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "mentionsJson",
++            "columnName": "mentions_json",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "replyToId",
++            "columnName": "reply_to_id",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "replyToText",
++            "columnName": "reply_to_text",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "replyToSender",
++            "columnName": "reply_to_sender",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "replyToIsFromViewer",
++            "columnName": "reply_to_is_from_viewer",
++            "affinity": "INTEGER",
++            "notNull": true
++          },
++          {
++            "fieldPath": "replyToKind",
++            "columnName": "reply_to_kind",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "replyToMediaCount",
++            "columnName": "reply_to_media_count",
++            "affinity": "INTEGER",
++            "notNull": true
++          },
++          {
++            "fieldPath": "otid",
++            "columnName": "otid",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "isFromViewer",
++            "columnName": "is_from_viewer",
++            "affinity": "INTEGER",
++            "notNull": true
++          },
++          {
++            "fieldPath": "status",
++            "columnName": "status",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "seen",
++            "columnName": "seen",
++            "affinity": "INTEGER",
++            "notNull": true
++          },
++          {
++            "fieldPath": "mediaCount",
++            "columnName": "media_count",
++            "affinity": "INTEGER",
++            "notNull": true
++          },
++          {
++            "fieldPath": "editedAt",
++            "columnName": "edited_at",
++            "affinity": "INTEGER",
++            "notNull": true
++          },
++          {
++            "fieldPath": "editHistoryJson",
++            "columnName": "edit_history_json",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "deletedAt",
++            "columnName": "deleted_at",
++            "affinity": "INTEGER",
++            "notNull": true
++          },
++          {
++            "fieldPath": "isForwarded",
++            "columnName": "is_forwarded",
++            "affinity": "INTEGER",
++            "notNull": true
++          }
++        ],
++        "primaryKey": {
++          "autoGenerate": false,
++          "columnNames": [
++            "id"
++          ]
++        },
++        "indices": [
++          {
++            "name": "index_messages_thread_id_timestamp_ms_id",
++            "unique": false,
++            "columnNames": [
++              "thread_id",
++              "timestamp_ms",
++              "id"
++            ],
++            "orders": [],
++            "createSql": "CREATE INDEX IF NOT EXISTS `index_messages_thread_id_timestamp_ms_id` ON `${TABLE_NAME}` (`thread_id`, `timestamp_ms`, `id`)"
++          },
++          {
++            "name": "index_messages_local_id",
++            "unique": true,
++            "columnNames": [
++              "local_id"
++            ],
++            "orders": [],
++            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_messages_local_id` ON `${TABLE_NAME}` (`local_id`)"
++          },
++          {
++            "name": "index_messages_otid",
++            "unique": false,
++            "columnNames": [
++              "otid"
++            ],
++            "orders": [],
++            "createSql": "CREATE INDEX IF NOT EXISTS `index_messages_otid` ON `${TABLE_NAME}` (`otid`)"
++          }
++        ],
++        "foreignKeys": [
++          {
++            "table": "threads",
++            "onDelete": "CASCADE",
++            "onUpdate": "NO ACTION",
++            "columns": [
++              "thread_id"
++            ],
++            "referencedColumns": [
++              "id"
++            ]
++          }
++        ]
++      },
++      {
++        "tableName": "attachments",
++        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`message_id` TEXT NOT NULL, `part_index` INTEGER NOT NULL, `kind` TEXT NOT NULL, `remote_fbid` TEXT NOT NULL, `url` TEXT NOT NULL, `preview_url` TEXT NOT NULL, `width` INTEGER NOT NULL, `height` INTEGER NOT NULL, `duration_ms` INTEGER NOT NULL, `mime_type` TEXT NOT NULL, `local_path` TEXT NOT NULL, `waveform` TEXT, `transcript` TEXT, `view_once` INTEGER NOT NULL, `view_mode` TEXT NOT NULL, `target_id` TEXT NOT NULL, `shortcode` TEXT NOT NULL, `title` TEXT NOT NULL, `subtitle` TEXT NOT NULL, `target_url` TEXT NOT NULL, `download_state` TEXT NOT NULL, PRIMARY KEY(`message_id`, `part_index`), FOREIGN KEY(`message_id`) REFERENCES `messages`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
++        "fields": [
++          {
++            "fieldPath": "messageId",
++            "columnName": "message_id",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "partIndex",
++            "columnName": "part_index",
++            "affinity": "INTEGER",
++            "notNull": true
++          },
++          {
++            "fieldPath": "kind",
++            "columnName": "kind",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "remoteFbid",
++            "columnName": "remote_fbid",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "url",
++            "columnName": "url",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "previewUrl",
++            "columnName": "preview_url",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "width",
++            "columnName": "width",
++            "affinity": "INTEGER",
++            "notNull": true
++          },
++          {
++            "fieldPath": "height",
++            "columnName": "height",
++            "affinity": "INTEGER",
++            "notNull": true
++          },
++          {
++            "fieldPath": "durationMs",
++            "columnName": "duration_ms",
++            "affinity": "INTEGER",
++            "notNull": true
++          },
++          {
++            "fieldPath": "mimeType",
++            "columnName": "mime_type",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "localPath",
++            "columnName": "local_path",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "waveform",
++            "columnName": "waveform",
++            "affinity": "TEXT"
++          },
++          {
++            "fieldPath": "transcript",
++            "columnName": "transcript",
++            "affinity": "TEXT"
++          },
++          {
++            "fieldPath": "viewOnce",
++            "columnName": "view_once",
++            "affinity": "INTEGER",
++            "notNull": true
++          },
++          {
++            "fieldPath": "viewMode",
++            "columnName": "view_mode",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "targetId",
++            "columnName": "target_id",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "shortcode",
++            "columnName": "shortcode",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "title",
++            "columnName": "title",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "subtitle",
++            "columnName": "subtitle",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "targetUrl",
++            "columnName": "target_url",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "downloadState",
++            "columnName": "download_state",
++            "affinity": "TEXT",
++            "notNull": true
++          }
++        ],
++        "primaryKey": {
++          "autoGenerate": false,
++          "columnNames": [
++            "message_id",
++            "part_index"
++          ]
++        },
++        "indices": [
++          {
++            "name": "index_attachments_message_id",
++            "unique": false,
++            "columnNames": [
++              "message_id"
++            ],
++            "orders": [],
++            "createSql": "CREATE INDEX IF NOT EXISTS `index_attachments_message_id` ON `${TABLE_NAME}` (`message_id`)"
++          }
++        ],
++        "foreignKeys": [
++          {
++            "table": "messages",
++            "onDelete": "CASCADE",
++            "onUpdate": "NO ACTION",
++            "columns": [
++              "message_id"
++            ],
++            "referencedColumns": [
++              "id"
++            ]
++          }
++        ]
++      },
++      {
++        "tableName": "reactions",
++        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`message_id` TEXT NOT NULL, `sender_fbid` INTEGER NOT NULL, `emoji` TEXT NOT NULL, `is_from_viewer` INTEGER NOT NULL, `timestamp_ms` INTEGER NOT NULL, PRIMARY KEY(`message_id`, `sender_fbid`), FOREIGN KEY(`message_id`) REFERENCES `messages`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
++        "fields": [
++          {
++            "fieldPath": "messageId",
++            "columnName": "message_id",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "senderFbid",
++            "columnName": "sender_fbid",
++            "affinity": "INTEGER",
++            "notNull": true
++          },
++          {
++            "fieldPath": "emoji",
++            "columnName": "emoji",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "isFromViewer",
++            "columnName": "is_from_viewer",
++            "affinity": "INTEGER",
++            "notNull": true
++          },
++          {
++            "fieldPath": "timestampMs",
++            "columnName": "timestamp_ms",
++            "affinity": "INTEGER",
++            "notNull": true
++          }
++        ],
++        "primaryKey": {
++          "autoGenerate": false,
++          "columnNames": [
++            "message_id",
++            "sender_fbid"
++          ]
++        },
++        "indices": [
++          {
++            "name": "index_reactions_message_id",
++            "unique": false,
++            "columnNames": [
++              "message_id"
++            ],
++            "orders": [],
++            "createSql": "CREATE INDEX IF NOT EXISTS `index_reactions_message_id` ON `${TABLE_NAME}` (`message_id`)"
++          }
++        ],
++        "foreignKeys": [
++          {
++            "table": "messages",
++            "onDelete": "CASCADE",
++            "onUpdate": "NO ACTION",
++            "columns": [
++              "message_id"
++            ],
++            "referencedColumns": [
++              "id"
++            ]
++          }
++        ]
++      },
++      {
++        "tableName": "pinned_messages",
++        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`thread_id` TEXT NOT NULL, `message_id` TEXT NOT NULL, `sender_fbid` INTEGER NOT NULL, `sender_name` TEXT NOT NULL, `is_from_viewer` INTEGER NOT NULL, `timestamp_ms` INTEGER NOT NULL, `kind` TEXT NOT NULL, `text` TEXT NOT NULL, `media_count` INTEGER NOT NULL, `pinned_order` INTEGER NOT NULL, PRIMARY KEY(`thread_id`, `message_id`), FOREIGN KEY(`thread_id`) REFERENCES `threads`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
++        "fields": [
++          {
++            "fieldPath": "threadId",
++            "columnName": "thread_id",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "messageId",
++            "columnName": "message_id",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "senderFbid",
++            "columnName": "sender_fbid",
++            "affinity": "INTEGER",
++            "notNull": true
++          },
++          {
++            "fieldPath": "senderName",
++            "columnName": "sender_name",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "isFromViewer",
++            "columnName": "is_from_viewer",
++            "affinity": "INTEGER",
++            "notNull": true
++          },
++          {
++            "fieldPath": "timestampMs",
++            "columnName": "timestamp_ms",
++            "affinity": "INTEGER",
++            "notNull": true
++          },
++          {
++            "fieldPath": "kind",
++            "columnName": "kind",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "text",
++            "columnName": "text",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "mediaCount",
++            "columnName": "media_count",
++            "affinity": "INTEGER",
++            "notNull": true
++          },
++          {
++            "fieldPath": "pinnedOrder",
++            "columnName": "pinned_order",
++            "affinity": "INTEGER",
++            "notNull": true
++          }
++        ],
++        "primaryKey": {
++          "autoGenerate": false,
++          "columnNames": [
++            "thread_id",
++            "message_id"
++          ]
++        },
++        "indices": [
++          {
++            "name": "index_pinned_messages_thread_id",
++            "unique": false,
++            "columnNames": [
++              "thread_id"
++            ],
++            "orders": [],
++            "createSql": "CREATE INDEX IF NOT EXISTS `index_pinned_messages_thread_id` ON `${TABLE_NAME}` (`thread_id`)"
++          }
++        ],
++        "foreignKeys": [
++          {
++            "table": "threads",
++            "onDelete": "CASCADE",
++            "onUpdate": "NO ACTION",
++            "columns": [
++              "thread_id"
++            ],
++            "referencedColumns": [
++              "id"
++            ]
++          }
++        ]
++      },
++      {
++        "tableName": "outbox",
++        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `thread_id` TEXT NOT NULL, `kind` TEXT NOT NULL, `payload_json` TEXT NOT NULL, `local_message_id` TEXT, `otid` TEXT NOT NULL, `state` TEXT NOT NULL, `attempts` INTEGER NOT NULL, `last_error` TEXT NOT NULL, `created_at` INTEGER NOT NULL, `updated_at` INTEGER NOT NULL)",
++        "fields": [
++          {
++            "fieldPath": "id",
++            "columnName": "id",
++            "affinity": "INTEGER",
++            "notNull": true
++          },
++          {
++            "fieldPath": "threadId",
++            "columnName": "thread_id",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "kind",
++            "columnName": "kind",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "payloadJson",
++            "columnName": "payload_json",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "localMessageId",
++            "columnName": "local_message_id",
++            "affinity": "TEXT"
++          },
++          {
++            "fieldPath": "otid",
++            "columnName": "otid",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "state",
++            "columnName": "state",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "attempts",
++            "columnName": "attempts",
++            "affinity": "INTEGER",
++            "notNull": true
++          },
++          {
++            "fieldPath": "lastError",
++            "columnName": "last_error",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "createdAt",
++            "columnName": "created_at",
++            "affinity": "INTEGER",
++            "notNull": true
++          },
++          {
++            "fieldPath": "updatedAt",
++            "columnName": "updated_at",
++            "affinity": "INTEGER",
++            "notNull": true
++          }
++        ],
++        "primaryKey": {
++          "autoGenerate": true,
++          "columnNames": [
++            "id"
++          ]
++        },
++        "indices": [
++          {
++            "name": "index_outbox_state_created_at",
++            "unique": false,
++            "columnNames": [
++              "state",
++              "created_at"
++            ],
++            "orders": [],
++            "createSql": "CREATE INDEX IF NOT EXISTS `index_outbox_state_created_at` ON `${TABLE_NAME}` (`state`, `created_at`)"
++          },
++          {
++            "name": "index_outbox_otid",
++            "unique": true,
++            "columnNames": [
++              "otid"
++            ],
++            "orders": [],
++            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_outbox_otid` ON `${TABLE_NAME}` (`otid`)"
++          }
++        ]
++      },
++      {
++        "tableName": "messages_fts",
++        "createSql": "CREATE VIRTUAL TABLE IF NOT EXISTS `${TABLE_NAME}` USING FTS4(`text` TEXT NOT NULL, tokenize=unicode61, content=`messages`)",
++        "fields": [
++          {
++            "fieldPath": "text",
++            "columnName": "text",
++            "affinity": "TEXT",
++            "notNull": true
++          }
++        ],
++        "primaryKey": {
++          "autoGenerate": true,
++          "columnNames": [
++            "rowid"
++          ]
++        },
++        "ftsVersion": "FTS4",
++        "ftsOptions": {
++          "tokenizer": "unicode61",
++          "tokenizerArgs": [],
++          "contentTable": "messages",
++          "languageIdColumnName": "",
++          "matchInfo": "FTS4",
++          "notIndexedColumns": [],
++          "prefixSizes": [],
++          "preferredOrder": "ASC"
++        },
++        "contentSyncTriggers": [
++          "CREATE TRIGGER IF NOT EXISTS room_fts_content_sync_messages_fts_BEFORE_UPDATE BEFORE UPDATE ON `messages` BEGIN DELETE FROM `messages_fts` WHERE `docid`=OLD.`rowid`; END",
++          "CREATE TRIGGER IF NOT EXISTS room_fts_content_sync_messages_fts_BEFORE_DELETE BEFORE DELETE ON `messages` BEGIN DELETE FROM `messages_fts` WHERE `docid`=OLD.`rowid`; END",
++          "CREATE TRIGGER IF NOT EXISTS room_fts_content_sync_messages_fts_AFTER_UPDATE AFTER UPDATE ON `messages` BEGIN INSERT INTO `messages_fts`(`docid`, `text`) VALUES (NEW.`rowid`, NEW.`text`); END",
++          "CREATE TRIGGER IF NOT EXISTS room_fts_content_sync_messages_fts_AFTER_INSERT AFTER INSERT ON `messages` BEGIN INSERT INTO `messages_fts`(`docid`, `text`) VALUES (NEW.`rowid`, NEW.`text`); END"
++        ]
++      },
++      {
++        "tableName": "read_receipts",
++        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`thread_id` TEXT NOT NULL, `participant_fbid` INTEGER NOT NULL, `watermark_ms` INTEGER NOT NULL, PRIMARY KEY(`thread_id`, `participant_fbid`), FOREIGN KEY(`thread_id`) REFERENCES `threads`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
++        "fields": [
++          {
++            "fieldPath": "threadId",
++            "columnName": "thread_id",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "participantFbid",
++            "columnName": "participant_fbid",
++            "affinity": "INTEGER",
++            "notNull": true
++          },
++          {
++            "fieldPath": "watermarkMs",
++            "columnName": "watermark_ms",
++            "affinity": "INTEGER",
++            "notNull": true
++          }
++        ],
++        "primaryKey": {
++          "autoGenerate": false,
++          "columnNames": [
++            "thread_id",
++            "participant_fbid"
++          ]
++        },
++        "indices": [
++          {
++            "name": "index_read_receipts_thread_id",
++            "unique": false,
++            "columnNames": [
++              "thread_id"
++            ],
++            "orders": [],
++            "createSql": "CREATE INDEX IF NOT EXISTS `index_read_receipts_thread_id` ON `${TABLE_NAME}` (`thread_id`)"
++          }
++        ],
++        "foreignKeys": [
++          {
++            "table": "threads",
++            "onDelete": "CASCADE",
++            "onUpdate": "NO ACTION",
++            "columns": [
++              "thread_id"
++            ],
++            "referencedColumns": [
++              "id"
++            ]
++          }
++        ]
++      },
++      {
++        "tableName": "blocked_users",
++        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`ig_id` TEXT NOT NULL, `fbid` INTEGER NOT NULL, `name` TEXT NOT NULL, `username` TEXT NOT NULL, `avatar_url` TEXT NOT NULL, `blocked_at` INTEGER NOT NULL, PRIMARY KEY(`ig_id`))",
++        "fields": [
++          {
++            "fieldPath": "igId",
++            "columnName": "ig_id",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "fbid",
++            "columnName": "fbid",
++            "affinity": "INTEGER",
++            "notNull": true
++          },
++          {
++            "fieldPath": "name",
++            "columnName": "name",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "username",
++            "columnName": "username",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "avatarUrl",
++            "columnName": "avatar_url",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "blockedAt",
++            "columnName": "blocked_at",
++            "affinity": "INTEGER",
++            "notNull": true
++          }
++        ],
++        "primaryKey": {
++          "autoGenerate": false,
++          "columnNames": [
++            "ig_id"
++          ]
++        }
++      }
++    ],
++    "setupQueries": [
++      "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
++      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '78a38d8c32af9dab59ba5c53d122955d')"
++    ]
++  }
++}
+\ No newline at end of file
+diff --git a/app/src/androidTest/java/com/goldrift/instadm/DatabaseMigrationTest.kt b/app/src/androidTest/java/com/goldrift/instadm/DatabaseMigrationTest.kt
+index 44b94b3523f6a42082a6361e0004eb40c2ec10a9..a81c2b78ac8a84ce6d1c0072b4323ff51fa22c3e 100644
+--- a/app/src/androidTest/java/com/goldrift/instadm/DatabaseMigrationTest.kt
++++ b/app/src/androidTest/java/com/goldrift/instadm/DatabaseMigrationTest.kt
+@@ -670,6 +670,40 @@ class DatabaseMigrationTest {
+         }
+     }
+ 
++    @Test
++    fun createsBlockedUsersTableOnV18ToV19() {
++        val context = InstrumentationRegistry.getInstrumentation().targetContext
++        context.deleteDatabase(TEST_DB)
++        val helper = FrameworkSQLiteOpenHelperFactory().create(
++            SupportSQLiteOpenHelper.Configuration.builder(context)
++                .name(TEST_DB)
++                .callback(object : SupportSQLiteOpenHelper.Callback(18) {
++                    override fun onCreate(db: SupportSQLiteDatabase) = Unit
++
++                    override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
++                })
++                .build(),
++        )
++        try {
++            val db = helper.writableDatabase
++            InstaDmDatabase.MIGRATION_18_19.migrate(db)
++            db.execSQL(
++                "INSERT INTO blocked_users (ig_id, fbid, name, username, avatar_url, blocked_at) " +
++                    "VALUES ('ig-maya', 100, 'Maya Chen', 'maya.chen', '', 1700000000000)",
++            )
++            db.query(
++                "SELECT name, username FROM blocked_users WHERE ig_id = 'ig-maya'",
++            ).use { cursor ->
++                assertTrue(cursor.moveToFirst())
++                assertEquals("Maya Chen", cursor.getString(0))
++                assertEquals("maya.chen", cursor.getString(1))
++            }
++        } finally {
++            helper.close()
++            context.deleteDatabase(TEST_DB)
++        }
++    }
++
+     private companion object {
+         const val TEST_DB = "instadm-migration-test"
+         const val V13_MESSAGES =
+diff --git a/app/src/androidTest/java/com/goldrift/instadm/FakeProtocol.kt b/app/src/androidTest/java/com/goldrift/instadm/FakeProtocol.kt
+index b0ca38867cedd221c697264fb700023dd809103d..b50d0934d0ef1b861571c0b678fd8619ae06a4a6 100644
+--- a/app/src/androidTest/java/com/goldrift/instadm/FakeProtocol.kt
++++ b/app/src/androidTest/java/com/goldrift/instadm/FakeProtocol.kt
+@@ -66,6 +66,8 @@ internal class FakeProtocol(
+ 
+     override suspend fun profile(igid: String): JSONObject = unsupported()
+ 
++    override suspend fun setUserBlocked(igId: String, blocked: Boolean): JSONObject = unsupported()
++
+     override suspend fun loadNotesTray(): JSONObject =
+         JSONObject()
+             .put("protocol_version", "1")
+@@ -184,6 +186,15 @@ internal class FakeProtocol(
+     override suspend fun setPinned(threadId: String, pinned: Boolean): JSONObject =
+         JSONObject().put("thread_id", threadId).put("pinned", pinned)
+ 
++    override suspend fun loadChatThemes(threadFbid: String): JSONObject =
++        JSONObject().put("thread_fbid", threadFbid).put("themes", org.json.JSONArray())
++
++    override suspend fun setChatTheme(threadIgid: String, themeId: String): JSONObject =
++        JSONObject().put("thread_fbid", threadIgid).put("theme_data", JSONObject.NULL)
++
++    override suspend fun clearChatTheme(threadIgid: String): JSONObject =
++        JSONObject().put("thread_fbid", threadIgid).put("theme_data", JSONObject.NULL)
++
+     override suspend fun deleteThread(threadId: String, markAsSpam: Boolean): JSONObject =
+         JSONObject().put("thread_id", threadId).put("mark_as_spam", markAsSpam)
+ 
+diff --git a/app/src/demo/java/com/goldrift/instadm/demo/DemoData.kt b/app/src/demo/java/com/goldrift/instadm/demo/DemoData.kt
+index f4bc131271736b70f0c84bb950b08cb1773b5dcd..7a0760d93d32c382d8ea545351b4a9cfa5f3cad1 100644
+--- a/app/src/demo/java/com/goldrift/instadm/demo/DemoData.kt
++++ b/app/src/demo/java/com/goldrift/instadm/demo/DemoData.kt
+@@ -110,9 +110,16 @@ internal object DemoData {
+     private val promoBot = DemoPerson(
+         200_000_000_000_010L, "Boost Reach Studio", "boost.reach.studio", following = false,
+     )
++    private val blockedAccount = DemoPerson(
++        200_000_000_000_011L, "Tessa Brooks", "tessa.brooks", following = false,
++    )
++
++    /** Accounts already blocked when the demo starts, shown in the account menu. */
++    val initiallyBlocked = listOf(blockedAccount)
+ 
+     /** Accounts the demo can find in search without having a conversation yet. */
+     val searchOnly = listOf(
++        blockedAccount,
+         DemoPerson(200_000_000_000_101L, "Jo Whitfield", "jo.whitfield"),
+         DemoPerson(200_000_000_000_102L, "Nadia Cruz", "nadia.cruz"),
+     )
+@@ -571,7 +578,17 @@ internal object DemoData {
+             now - 270 * MINUTE,
+             "this is the vibe",
+             kind = "reel",
+-            media = listOf(reel("reel_cover.jpg", "DEMO123", "demo_reel_1", 1080, 1920)),
++            media = listOf(
++                reel(
++                    "reel_cover.jpg",
++                    "DEMO123",
++                    "demo_reel_1",
++                    1080,
++                    1920,
++                    title = "maya.chen",
++                    subtitle = "the light at the end is unreal",
++                ),
++            ),
+             reply = quote(great),
+         )
+         val sharedPost = message(
+@@ -983,6 +1000,8 @@ internal object DemoData {
+         targetId: String,
+         width: Int,
+         height: Int,
++        title: String = "",
++        subtitle: String = "",
+     ): JSONObject = JSONObject()
+         .put("type", "reel")
+         .put("preview_url", ASSET + cover)
+@@ -990,6 +1009,10 @@ internal object DemoData {
+         .put("height", height)
+         .put("shortcode", shortcode)
+         .put("target_id", targetId)
++        .apply {
++            if (title.isNotBlank()) put("title", title)
++            if (subtitle.isNotBlank()) put("subtitle", subtitle)
++        }
+ 
+     private fun post(
+         cover: String,
+diff --git a/app/src/demo/java/com/goldrift/instadm/demo/DemoProtocol.kt b/app/src/demo/java/com/goldrift/instadm/demo/DemoProtocol.kt
+index d52319a63502b0d37da25b9cb28272fd0a7b5738..166ab03641d3ec56c4ca83706286b491a1056050 100644
+--- a/app/src/demo/java/com/goldrift/instadm/demo/DemoProtocol.kt
++++ b/app/src/demo/java/com/goldrift/instadm/demo/DemoProtocol.kt
+@@ -28,6 +28,187 @@ import java.util.concurrent.atomic.AtomicInteger
+  */
+ private const val OWN_DEMO_NOTE_ID = "demo-own-note"
+ 
++private data class DemoChatThemeVariant(
++    val appColorMode: String,
++    val gradientColors: List<String>,
++    val threadBackground: String,
++    val incomingBubble: String,
++    val incomingText: String,
++    val outgoingText: String,
++    val secondaryText: String,
++    val navBar: String,
++    val navBarTitle: String,
++    val navBarSubtitle: String,
++    val navBarIcon: String,
++    val composerBackground: String,
++    val composerInput: String,
++    val composerPlaceholder: String,
++    val composerSecondaryButton: String,
++    val sendButtonColors: List<String>,
++    val accent: String,
++    val reactionPill: String,
++    val quotedIncoming: String,
++    val separator: String,
++)
++
++private data class DemoChatTheme(
++    val id: String,
++    val name: String,
++    val subtitle: String,
++    val light: DemoChatThemeVariant,
++    val dark: DemoChatThemeVariant,
++)
++
++private val demoChatThemes = listOf(
++    DemoChatTheme(
++        id = "demo_sunset",
++        name = "Sunset",
++        subtitle = "Warm terracotta and plum",
++        light = DemoChatThemeVariant(
++            appColorMode = "NORMAL",
++            gradientColors = listOf("FFD94E5C", "FF9B325E"),
++            threadBackground = "FFFFF5F0",
++            incomingBubble = "FFFFE7DC",
++            incomingText = "FF3A1A22",
++            outgoingText = "FFFFFFFF",
++            secondaryText = "FF7C4D58",
++            navBar = "FFFFECE3",
++            navBarTitle = "FF3A1A22",
++            navBarSubtitle = "FF7C4D58",
++            navBarIcon = "FF9B325E",
++            composerBackground = "FFFFF0E8",
++            composerInput = "FFFFE0D2",
++            composerPlaceholder = "FF8C5663",
++            composerSecondaryButton = "FF9B325E",
++            sendButtonColors = listOf("FFD94E5C", "FF9B325E"),
++            accent = "FFB9385A",
++            reactionPill = "FFFFE7DC",
++            quotedIncoming = "FFFFF0E8",
++            separator = "296D2E46",
++        ),
++        dark = DemoChatThemeVariant(
++            appColorMode = "DARK",
++            gradientColors = listOf("FFFF7B6B", "FFC9406E"),
++            threadBackground = "FF1E1017",
++            incomingBubble = "FF331D28",
++            incomingText = "FFFFF1EC",
++            outgoingText = "FFFFFFFF",
++            secondaryText = "FFD0A8B4",
++            navBar = "FF170B11",
++            navBarTitle = "FFFFF1EC",
++            navBarSubtitle = "FFC79BA8",
++            navBarIcon = "FFFF9482",
++            composerBackground = "FF190C13",
++            composerInput = "FF311B26",
++            composerPlaceholder = "FFC89CA9",
++            composerSecondaryButton = "FFFF9482",
++            sendButtonColors = listOf("FFFF7B6B", "FFC9406E"),
++            accent = "FFFF8A7A",
++            reactionPill = "FF331D28",
++            quotedIncoming = "FF27141E",
++            separator = "33FFB4A2",
++        ),
++    ),
++    DemoChatTheme(
++        id = "demo_forest",
++        name = "Forest",
++        subtitle = "Deep pine and sage",
++        light = DemoChatThemeVariant(
++            appColorMode = "NORMAL",
++            gradientColors = listOf("FF2D6A4F", "FF1B4332"),
++            threadBackground = "FFF2F8F4",
++            incomingBubble = "FFDFEFE4",
++            incomingText = "FF132D22",
++            outgoingText = "FFFFFFFF",
++            secondaryText = "FF476959",
++            navBar = "FFE7F3EB",
++            navBarTitle = "FF132D22",
++            navBarSubtitle = "FF476959",
++            navBarIcon = "FF1B4332",
++            composerBackground = "FFECF6EF",
++            composerInput = "FFD9EBDF",
++            composerPlaceholder = "FF466B5A",
++            composerSecondaryButton = "FF1B4332",
++            sendButtonColors = listOf("FF2D6A4F", "FF1B4332"),
++            accent = "FF2D6A4F",
++            reactionPill = "FFDFEFE4",
++            quotedIncoming = "FFEBF5EE",
++            separator = "291B4332",
++        ),
++        dark = DemoChatThemeVariant(
++            appColorMode = "DARK",
++            gradientColors = listOf("FF52B788", "FF2D6A4F"),
++            threadBackground = "FF0E1B15",
++            incomingBubble = "FF1B3026",
++            incomingText = "FFEAF5EE",
++            outgoingText = "FFFFFFFF",
++            secondaryText = "FFA3C4B3",
++            navBar = "FF0A1410",
++            navBarTitle = "FFEAF5EE",
++            navBarSubtitle = "FF9BBCA9",
++            navBarIcon = "FF74C69D",
++            composerBackground = "FF0B1611",
++            composerInput = "FF192D23",
++            composerPlaceholder = "FF97B9A7",
++            composerSecondaryButton = "FF74C69D",
++            sendButtonColors = listOf("FF52B788", "FF2D6A4F"),
++            accent = "FF74C69D",
++            reactionPill = "FF1B3026",
++            quotedIncoming = "FF14251D",
++            separator = "3374C69D",
++        ),
++    ),
++    DemoChatTheme(
++        id = "demo_midnight",
++        name = "Midnight",
++        subtitle = "Indigo night sky",
++        light = DemoChatThemeVariant(
++            appColorMode = "NORMAL",
++            gradientColors = listOf("FF4E54C8", "FF343A7A"),
++            threadBackground = "FFF3F4FC",
++            incomingBubble = "FFE3E5F7",
++            incomingText = "FF1A1E40",
++            outgoingText = "FFFFFFFF",
++            secondaryText = "FF545982",
++            navBar = "FFE9EBF9",
++            navBarTitle = "FF1A1E40",
++            navBarSubtitle = "FF545982",
++            navBarIcon = "FF343A7A",
++            composerBackground = "FFECEEFA",
++            composerInput = "FFDCE0F5",
++            composerPlaceholder = "FF555A85",
++            composerSecondaryButton = "FF343A7A",
++            sendButtonColors = listOf("FF4E54C8", "FF343A7A"),
++            accent = "FF4E54C8",
++            reactionPill = "FFE3E5F7",
++            quotedIncoming = "FFEDF0FB",
++            separator = "29343A7A",
++        ),
++        dark = DemoChatThemeVariant(
++            appColorMode = "DARK",
++            gradientColors = listOf("FF8E94FF", "FF5B61D6"),
++            threadBackground = "FF0F1226",
++            incomingBubble = "FF1E2344",
++            incomingText = "FFEEF0FF",
++            outgoingText = "FFFFFFFF",
++            secondaryText = "FFA6ACDA",
++            navBar = "FF0A0D1C",
++            navBarTitle = "FFEEF0FF",
++            navBarSubtitle = "FF9BA2D4",
++            navBarIcon = "FFA5AAFF",
++            composerBackground = "FF0C0F20",
++            composerInput = "FF1D2242",
++            composerPlaceholder = "FF9EA5D6",
++            composerSecondaryButton = "FFA5AAFF",
++            sendButtonColors = listOf("FF8E94FF", "FF5B61D6"),
++            accent = "FFA5AAFF",
++            reactionPill = "FF1E2344",
++            quotedIncoming = "FF161A35",
++            separator = "33A5AAFF",
++        ),
++    ),
++)
++
+ internal class DemoProtocol(
+     private val context: Context,
+     private val chatStore: ChatStore,
+@@ -38,6 +219,7 @@ internal class DemoProtocol(
+     private var demoNotesSeeded = false
+     private val olderPagesServed = mutableSetOf<String>()
+     private val olderInboxServed = mutableSetOf<String>()
++    private val activeThemesByLongId = mutableMapOf<String, String>()
+     private val echoCounter = AtomicInteger()
+     private val mediaCache by lazy { DownloadMediaCache(File(context.cacheDir, "demo-media")) { MEDIA_CACHE_MAX_BYTES } }
+ 
+@@ -168,10 +350,23 @@ internal class DemoProtocol(
+             .put("avatar_url", profilePhotoUrl(person))
+             .put("is_verified", person.verified)
+             .put("following", person.following)
+-            .put("blocking", person.blocking)
++            .put("blocking", seeder.isBlocked(person.fbid))
+             .put("is_restricted", person.restricted)
+     }
+ 
++    override suspend fun setUserBlocked(igId: String, blocked: Boolean): JSONObject {
++        val person = seeder.personForIgId(igId)
++            ?: throw IllegalArgumentException("unknown demo account $igId")
++        seeder.setBlocked(person.fbid, blocked)
++        if (blocked) {
++            seeder.threadForPerson(person.fbid)?.let { seeder.deleteThread(it) }
++        }
++        return JSONObject()
++            .put("protocol_version", "1")
++            .put("ig_id", person.fbid.toString())
++            .put("blocked", blocked)
++    }
++
+     override suspend fun loadNotesTray(): JSONObject {
+         seededDemoNotes()
+         return JSONObject()
+@@ -502,6 +697,91 @@ internal class DemoProtocol(
+             .put("pinned", pinned)
+     }
+ 
++    override suspend fun loadChatThemes(threadFbid: String): JSONObject {
++        val longId = runCatching {
++            seeder.thread(threadFbid).optJSONObject("thread")?.optString("thread_id")
++        }.getOrNull().orEmpty()
++        val activeTheme = activeThemesByLongId[longId]?.let { id ->
++            demoChatThemes.firstOrNull { it.id == id }
++        }
++        return JSONObject()
++            .put("thread_fbid", threadFbid)
++            .put(
++                "themes",
++                JSONArray().apply {
++                    demoChatThemes.forEach { theme ->
++                        put(
++                            JSONObject()
++                                .put("id", theme.id)
++                                .put("name", theme.name)
++                                .put("subtitle", theme.subtitle)
++                                .put("gradient_colors", JSONArray(theme.light.gradientColors))
++                                .put(
++                                    "alternative_themes",
++                                    JSONArray().put(
++                                        JSONObject().put(
++                                            "gradient_colors",
++                                            JSONArray(theme.dark.gradientColors),
++                                        ),
++                                    ),
++                                ),
++                        )
++                    }
++                },
++            )
++            .put("theme_data", activeTheme?.let(::demoThemeData) ?: JSONObject.NULL)
++    }
++
++    override suspend fun setChatTheme(threadIgid: String, themeId: String): JSONObject {
++        val theme = demoChatThemes.firstOrNull { it.id == themeId }
++        if (theme != null) {
++            activeThemesByLongId[threadIgid] = theme.id
++        } else {
++            activeThemesByLongId.remove(threadIgid)
++        }
++        return JSONObject()
++            .put("thread_fbid", threadIgid)
++            .put("theme_data", theme?.let(::demoThemeData) ?: JSONObject.NULL)
++    }
++
++    override suspend fun clearChatTheme(threadIgid: String): JSONObject {
++        activeThemesByLongId.remove(threadIgid)
++        return JSONObject().put("thread_fbid", threadIgid).put("theme_data", JSONObject.NULL)
++    }
++
++    private fun demoThemeData(theme: DemoChatTheme): JSONObject =
++        demoThemeVariantJson(theme.id, theme.light).put(
++            "alternative_themes",
++            JSONArray().put(demoThemeVariantJson(theme.id, theme.dark)),
++        )
++
++    private fun demoThemeVariantJson(themeId: String, variant: DemoChatThemeVariant): JSONObject =
++        JSONObject()
++            .put("theme_id", themeId)
++            .put("app_color_mode", variant.appColorMode)
++            .put("fallback_color", variant.accent)
++            .put("gradient_colors", JSONArray(variant.gradientColors))
++            .put("bottom_gradient_color", variant.gradientColors.last())
++            .put("thread_background_color", variant.threadBackground)
++            .put("incoming_message_bubble_color", variant.incomingBubble)
++            .put("inbound_message_text_color", variant.incomingText)
++            .put("outbound_message_text_color", variant.outgoingText)
++            .put("secondary_text_color", variant.secondaryText)
++            .put("navigation_bar_color", variant.navBar)
++            .put("navigation_bar_title_color", variant.navBarTitle)
++            .put("navigation_bar_subtitle_color", variant.navBarSubtitle)
++            .put("navigation_bar_icon_color", variant.navBarIcon)
++            .put("solid_composer_background_color", variant.composerBackground)
++            .put("composer_input_background_color", variant.composerInput)
++            .put("composer_placeholder_text_color", variant.composerPlaceholder)
++            .put("composer_secondary_button_color", variant.composerSecondaryButton)
++            .put("composer_send_button_colors", JSONArray(variant.sendButtonColors))
++            .put("emphasized_action_color", variant.accent)
++            .put("emphasis_colors", JSONArray(listOf(variant.accent)))
++            .put("reaction_pill_color", variant.reactionPill)
++            .put("quoted_incoming_message_bubble_color", variant.quotedIncoming)
++            .put("solid_separator_color", variant.separator)
++
+     override suspend fun deleteThread(threadId: String, markAsSpam: Boolean): JSONObject {
+         seeder.deleteThread(threadId)
+         return JSONObject()
+diff --git a/app/src/demo/java/com/goldrift/instadm/demo/DemoSeeder.kt b/app/src/demo/java/com/goldrift/instadm/demo/DemoSeeder.kt
+index 8de14bc32f9b5a5141f66e2b1170fb11ffb38681..68c3530130f2e313a8352c1961d1c0b3eb869af5 100644
+--- a/app/src/demo/java/com/goldrift/instadm/demo/DemoSeeder.kt
++++ b/app/src/demo/java/com/goldrift/instadm/demo/DemoSeeder.kt
+@@ -1,6 +1,7 @@
+ package com.goldrift.instadm.demo
+ 
+ import com.goldrift.instadm.data.ChatStore
++import com.goldrift.instadm.data.db.BlockedUserEntity
+ import kotlinx.coroutines.sync.Mutex
+ import kotlinx.coroutines.sync.withLock
+ import org.json.JSONObject
+@@ -20,6 +21,7 @@ internal class DemoSeeder(private val chatStore: ChatStore) {
+     /** Groups the demo created on demand, with the members picked for each. */
+     private val createdGroups = mutableMapOf<String, JSONObject>()
+     private val createdGroupMembers = mutableMapOf<String, List<DemoPerson>>()
++    private val blockedFbids = mutableSetOf<Long>()
+     private var groupCounter = 0
+ 
+     suspend fun reset() {
+@@ -27,6 +29,7 @@ internal class DemoSeeder(private val chatStore: ChatStore) {
+             created.clear()
+             createdGroups.clear()
+             createdGroupMembers.clear()
++            blockedFbids.clear()
+             groupCounter = 0
+             chatStore.clear()
+             seedLocked()
+@@ -343,6 +346,17 @@ internal class DemoSeeder(private val chatStore: ChatStore) {
+         }
+     }
+ 
++    /** Updates the in-memory demo block set so profiles and the demo list match. */
++    suspend fun setBlocked(fbid: Long, blocked: Boolean) {
++        ensureSeeded()
++        mutex.withLock {
++            if (blocked) blockedFbids.add(fbid) else blockedFbids.remove(fbid)
++        }
++    }
++
++    /** True when the viewer has blocked [fbid] in this demo process. */
++    fun isBlocked(fbid: Long): Boolean = fbid in blockedFbids
++
+     /** Updates the in-memory demo pin flag so later refreshes preserve the toggle. */
+     suspend fun setPinned(threadId: String, isPinned: Boolean) {
+         if (threadId.isBlank()) return
+@@ -406,6 +420,19 @@ internal class DemoSeeder(private val chatStore: ChatStore) {
+         chatStore.ingestMailbox(built.mailbox)
+         built.folders.forEach { (folder, json) -> chatStore.ingestFolder(json, folder) }
+         built.fullThreads.values.forEach { chatStore.ingestThread(it) }
++        DemoData.initiallyBlocked.forEach { person ->
++            blockedFbids += person.fbid
++            chatStore.saveBlockedUser(
++                BlockedUserEntity(
++                    igId = person.fbid.toString(),
++                    fbid = person.fbid,
++                    name = person.name,
++                    username = person.username,
++                    avatarUrl = profilePhotoUrl(person),
++                    blockedAt = System.currentTimeMillis(),
++                ),
++            )
++        }
+         seed = built
+     }
+ }
+diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
+index aa078bc65dc8345c2b968c7b490887644adea7c5..3857479cda39f9f6ea657c2a3c5483c9b4be06e3 100644
+--- a/app/src/main/AndroidManifest.xml
++++ b/app/src/main/AndroidManifest.xml
+@@ -19,6 +19,7 @@
+         android:name=".InstaDmApplication"
+         android:allowBackup="true"
+         android:dataExtractionRules="@xml/data_extraction_rules"
++        android:enableOnBackInvokedCallback="true"
+         android:fullBackupContent="@xml/backup_rules"
+         android:icon="@mipmap/instadmx_launcher"
+         android:label="@string/app_name"
+@@ -84,4 +85,4 @@
+         </provider>
+     </application>
+ 
+-</manifest>
+\ No newline at end of file
++</manifest>
+diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
+index fc635181a2c4d85e65d328adee679fcae84a0650..5d9114b96c13a827685f351853b74bb2f818f393 100644
+--- a/app/src/main/res/values/strings.xml
++++ b/app/src/main/res/values/strings.xml
+@@ -364,6 +364,9 @@
+     <string name="account_update_supporting">Ready to download and install.</string>
+     <string name="account_settings">Settings</string>
+     <string name="account_settings_supporting">Appearance, chats, and notifications.</string>
++    <string name="account_blocked_users">Blocked users</string>
++    <string name="account_blocked_users_supporting">Accounts you\'ve blocked</string>
++    <string name="account_blocked_users_count">%1$d blocked</string>
+     <string name="account_logout">Log out</string>
+     <string name="account_signed_in">Signed in</string>
+     <string name="account_default_name">Your account</string>
+@@ -385,9 +388,11 @@
+     <string name="avatar_viewer_error">Couldn\'t load the image.</string>
+     <string name="settings_title">Settings</string>
+     <string name="settings_section_appearance">Appearance</string>
++    <string name="settings_section_privacy">Privacy</string>
+     <string name="settings_section_chats">Chats</string>
++    <string name="settings_section_media">Media</string>
+     <string name="settings_section_notifications">Notifications</string>
+-    <string name="settings_section_storage">Storage</string>
++    <string name="settings_section_about">About</string>
+     <string name="settings_theme">Theme</string>
+     <string name="settings_theme_supporting">Follow your device or always use light or dark.</string>
+     <string name="settings_theme_system">System</string>
+@@ -458,7 +463,6 @@
+     <string name="notification_group_chat">Group chat</string>
+     <string name="banner_open">Open chat</string>
+     <string name="banner_dismiss">Dismiss</string>
+-    <string name="settings_section_updates">Updates</string>
+     <string name="settings_auto_check_updates">Check for updates automatically</string>
+     <string name="settings_auto_check_updates_supporting">Once a day while InstaDMX is open.</string>
+     <string name="settings_check_updates">Check for updates</string>
+@@ -490,6 +494,12 @@
+     <string name="unpin_action_supporting">Return to chronological order in your inbox.</string>
+     <string name="delete_thread_action">Delete chat</string>
+     <string name="delete_thread_supporting">Remove this chat from your inbox. Messages stay visible to others.</string>
++    <string name="block_user_action">Block user</string>
++    <string name="block_user_supporting">Remove this chat and stop them from messaging you.</string>
++    <string name="block_user_title">Block %1$s?</string>
++    <string name="block_user_title_fallback">Block this account?</string>
++    <string name="block_user_body">They\'ll be removed from your inbox and won\'t be able to message you. You can unblock them from the account menu.</string>
++    <string name="block_user_confirm">Block</string>
+     <string name="delete_thread_title">Delete chat with %1$s?</string>
+     <string name="delete_thread_title_fallback">Delete chat?</string>
+     <string name="delete_thread_body">This removes the chat from your inbox. Others in the chat can still see the messages, and new messages will bring it back.</string>
+@@ -514,6 +524,14 @@
+     <string name="inbox_folder_with_count">%1$s (%2$d)</string>
+     <string name="account_requests_supporting">Messages from people you don\'t follow</string>
+     <string name="account_spam_supporting">Requests Instagram filtered as spam</string>
++    <string name="blocked_users_title">Blocked users</string>
++    <string name="blocked_users_empty_title">No blocked users</string>
++    <string name="blocked_users_empty_body">Accounts you block from a chat show up here.</string>
++    <string name="blocked_users_unblock">Unblock</string>
++    <string name="blocked_users_unblock_title">Unblock %1$s?</string>
++    <string name="blocked_users_unblock_title_fallback">Unblock this account?</string>
++    <string name="blocked_users_unblock_body">They\'ll be able to message you again.</string>
++    <string name="blocked_users_unblock_confirm">Unblock</string>
+     <string name="inbox_requests_empty_title">No message requests</string>
+     <string name="inbox_requests_empty_body">Messages from people you don\'t follow show up here.</string>
+     <string name="inbox_spam_empty_title">No spam requests</string>
+@@ -534,7 +552,6 @@
+     <string name="request_spam_title_fallback">Mark message request as spam?</string>
+     <string name="request_spam_body">This deletes the request and sends future message requests from this sender to your spam folder.</string>
+     <string name="request_spam_confirm">Mark as spam</string>
+-    <string name="settings_section_troubleshooting">Troubleshooting</string>
+     <string name="settings_diagnostics">Diagnostics</string>
+     <string name="settings_diagnostics_supporting">Inspect sync status and export redacted logs for bug reports.</string>
+     <string name="diagnostics_title">Diagnostics</string>
+@@ -574,4 +591,10 @@
+     <string name="diagnostics_value_stopped">Stopped</string>
+     <string name="diagnostics_value_enabled">Enabled</string>
+     <string name="diagnostics_value_disabled">Disabled</string>
++    <string name="chat_theme_title">Chat theme</string>
++    <string name="chat_theme_change">Change chat theme</string>
++    <string name="chat_theme_default">Default</string>
++    <string name="chat_theme_load_failed">Couldn\'t load chat themes.</string>
++    <string name="chat_theme_retry">Retry</string>
++    <string name="chat_theme_failed">Couldn\'t update the chat theme.</string>
+ </resources>
+diff --git a/app/src/test/java/com/goldrift/instadm/BlockedUsersTest.kt b/app/src/test/java/com/goldrift/instadm/BlockedUsersTest.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..0844aad6703ff40f32a8b426542ca0044a099e35
+--- /dev/null
++++ b/app/src/test/java/com/goldrift/instadm/BlockedUsersTest.kt
+@@ -0,0 +1,50 @@
++package com.goldrift.instadm
++
++import com.goldrift.instadm.ui.chat.Contact
++import com.goldrift.instadm.ui.chat.Conversation
++import com.goldrift.instadm.ui.chat.ConversationParticipant
++import com.goldrift.instadm.ui.chat.blockTarget
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertNull
++import org.junit.Test
++
++class BlockedUsersTest {
++    private val maya = ConversationParticipant(
++        fbid = 100L,
++        name = "Maya Chen",
++        initials = "MC",
++        avatarUrl = "https://cdn.example.invalid/maya.jpg",
++        igId = "17841400000000001",
++        username = "maya.chen",
++    )
++
++    private fun conversation(
++        group: Boolean = false,
++        draft: String = "",
++        participants: List<ConversationParticipant> = listOf(maya),
++    ) = Conversation(
++        id = "t1",
++        contact = Contact(id = "t1", name = "Maya Chen", initials = "MC"),
++        isGroup = group,
++        participants = participants,
++        draftRecipientFbid = draft,
++    )
++
++    @Test
++    fun directConversationResolvesBlockTargetFromCounterpart() {
++        val target = conversation().blockTarget()
++
++        assertEquals("17841400000000001", target?.igId)
++        assertEquals(100L, target?.fbid)
++        assertEquals("Maya Chen", target?.name)
++        assertEquals("maya.chen", target?.username)
++        assertEquals("https://cdn.example.invalid/maya.jpg", target?.avatarUrl)
++    }
++
++    @Test
++    fun groupsAndDraftChatsCannotBeBlocked() {
++        assertNull(conversation(group = true).blockTarget())
++        assertNull(conversation(draft = "200001").blockTarget())
++        assertNull(conversation(participants = emptyList()).blockTarget())
++    }
++}
+diff --git a/app/src/test/java/com/goldrift/instadm/ChatThemeTest.kt b/app/src/test/java/com/goldrift/instadm/ChatThemeTest.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..dbb2efc139edc97e2cfa00a106769a9c6d2f227a
+--- /dev/null
++++ b/app/src/test/java/com/goldrift/instadm/ChatThemeTest.kt
+@@ -0,0 +1,339 @@
++package com.goldrift.instadm
++
++import androidx.compose.ui.graphics.Color
++import androidx.compose.ui.graphics.luminance
++import androidx.compose.ui.unit.dp
++import com.goldrift.instadm.data.RealtimeEvent
++import com.goldrift.instadm.data.RealtimeMessage
++import com.goldrift.instadm.ui.chat.ChatTheme
++import com.goldrift.instadm.ui.chat.ChatThemeAlternative
++import com.goldrift.instadm.ui.chat.ChatThemeAsset
++import com.goldrift.instadm.ui.chat.ChatThemeOption
++import com.goldrift.instadm.ui.chat.DefaultChatThemeID
++import com.goldrift.instadm.ui.chat.chatThemeColor
++import com.goldrift.instadm.ui.chat.parseChatThemeCatalog
++import com.goldrift.instadm.ui.chat.parseChatThemeResponse
++import com.goldrift.instadm.ui.chat.parseStoredChatTheme
++import com.goldrift.instadm.ui.chat.effectiveBubbleRadius
++import com.goldrift.instadm.ui.chat.resolveChatThemePalette
++import com.goldrift.instadm.ui.chat.selectableThemeOptions
++import com.goldrift.instadm.ui.theme.DarkColorScheme
++import com.goldrift.instadm.ui.theme.LightColorScheme
++import com.goldrift.instadm.ui.theme.messageBubbleColors
++import org.json.JSONObject
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertFalse
++import org.junit.Assert.assertNotEquals
++import org.junit.Assert.assertNull
++import org.junit.Assert.assertTrue
++import org.junit.Test
++
++class ChatThemeTest {
++    @Test
++    fun parsesCatalogAndActiveTheme() {
++        val catalog = parseChatThemeCatalog(
++            JSONObject(
++                """
++                {
++                  "thread_fbid": "1120343610962924",
++                  "themes": [
++                    {
++                      "id": "2611746739279802",
++                      "name": "Glow Pup",
++                      "subtitle": "A bright companion",
++                      "gradient_colors": ["FF6D5BFF", "FFFFB347"],
++                      "icon_url": "https://example.test/icon.png",
++                      "background_asset": {"url_1024": "https://example.test/bg.jpg"},
++                      "alternative_themes": [
++                        {
++                          "gradient_colors": ["FF202040"],
++                          "background_asset": {"url_480": "https://example.test/dark.jpg"}
++                        }
++                      ]
++                    }
++                  ],
++                  "theme_data": {
++                    "theme_id": "2611746739279802",
++                    "app_color_mode": "light",
++                    "fallback_color": "FF2000B3",
++                    "incoming_message_bubble_color": "FFF5F5F5",
++                    "outbound_message_text_color": "FFFFFFFF",
++                    "thread_background_asset": {"url_1024": "https://example.test/chat.jpg"},
++                    "corner_radius": 18
++                  }
++                }
++                """.trimIndent(),
++            ),
++        )
++
++        assertEquals("1120343610962924", catalog.threadFbid)
++        assertEquals(1, catalog.options.size)
++        val option = catalog.options.single()
++        assertEquals("Glow Pup", option.name)
++        assertEquals(listOf("FF6D5BFF", "FFFFB347"), option.gradientColors)
++        assertEquals("https://example.test/bg.jpg", option.backgroundAsset?.preferredUrl)
++        assertEquals("https://example.test/dark.jpg", option.alternativeThemes.single().backgroundAsset?.preferredUrl)
++
++        val theme = catalog.activeTheme!!
++        assertEquals("2611746739279802", theme.themeId)
++        assertEquals("FFF5F5F5", theme.incomingMessageBubbleColor)
++        assertEquals("FFFFFFFF", theme.outboundMessageTextColor)
++        assertEquals("https://example.test/chat.jpg", theme.threadBackgroundAsset?.preferredUrl)
++        assertEquals(18, theme.cornerRadius)
++    }
++
++    @Test
++    fun parseResponseReturnsNullThemeWhenCleared() {
++        val cleared = parseChatThemeResponse(
++            JSONObject("""{"thread_fbid":"1120343610962924","theme_data":null}"""),
++        )
++        assertEquals(null, cleared)
++    }
++
++    @Test
++    fun parseResponseReturnsThemeDataAfterSet() {
++        val theme = parseChatThemeResponse(
++            JSONObject(
++                """{"thread_fbid":"1120343610962924","theme_data":{"theme_id":"2611746739279802","gradient_colors":["FF111111"]}}""",
++            ),
++        )!!
++        assertEquals("2611746739279802", theme.themeId)
++        assertEquals(listOf("FF111111"), theme.gradientColors)
++    }
++
++    @Test
++    fun parsesStoredThemeAndTreatsEmptyOrNullAsUnset() {
++        assertNull(parseStoredChatTheme(""))
++        assertNull(parseStoredChatTheme("null"))
++        val stored = parseStoredChatTheme("""{"theme_id":"abc","related":false}""")!!
++        assertEquals("abc", stored.themeId)
++    }
++
++    @Test
++    fun parsesInstagramHexColors() {
++        assertEquals(Color(0xFF2000B3), chatThemeColor("FF2000B3"))
++        assertEquals(Color(0xFF2000B3), chatThemeColor("#2000B3"))
++        assertNull(chatThemeColor(""))
++    }
++
++    @Test
++    fun selectsNormalAndDarkColorModesFromAlternatives() {
++        val light = ChatTheme(
++            themeId = "2611746739279802",
++            appColorMode = "NORMAL",
++            threadBackgroundColor = "FFF2E0F8",
++        )
++        val dark = ChatTheme(
++            themeId = "2611746739279802",
++            appColorMode = "DARK",
++            threadBackgroundColor = "FF12028F",
++        )
++        val lightRoot = light.copy(alternativeThemes = listOf(dark))
++        val darkRoot = dark.copy(alternativeThemes = listOf(light))
++
++        assertEquals("FFF2E0F8", lightRoot.forColorMode(darkTheme = false).threadBackgroundColor)
++        assertEquals("FF12028F", lightRoot.forColorMode(darkTheme = true).threadBackgroundColor)
++        assertEquals("FFF2E0F8", darkRoot.forColorMode(darkTheme = false).threadBackgroundColor)
++        assertEquals("FF12028F", darkRoot.forColorMode(darkTheme = true).threadBackgroundColor)
++    }
++
++    @Test
++    fun optionForColorModeUsesAlternativeInDarkMode() {
++        val option = ChatThemeOption(
++            id = "2611746739279802",
++            name = "Glow Pup",
++            gradientColors = listOf("FF2000B3"),
++            iconUrl = "https://example.test/icon-light.jpg",
++            backgroundAsset = ChatThemeAsset(url1024 = "https://example.test/bg-light.jpg"),
++            alternativeThemes = listOf(
++                ChatThemeAlternative(
++                    gradientColors = listOf("FFBEAFFF"),
++                    iconUrl = "https://example.test/icon-dark.jpg",
++                    backgroundAsset = ChatThemeAsset(url1024 = "https://example.test/bg-dark.jpg"),
++                ),
++            ),
++        )
++
++        val lightOption = option.forColorMode(darkTheme = false)
++        assertEquals(listOf("FF2000B3"), lightOption.gradientColors)
++        assertEquals("https://example.test/bg-light.jpg", lightOption.backgroundAsset?.preferredUrl)
++
++        val darkOption = option.forColorMode(darkTheme = true)
++        assertEquals(listOf("FFBEAFFF"), darkOption.gradientColors)
++        assertEquals("https://example.test/icon-dark.jpg", darkOption.iconUrl)
++        assertEquals("https://example.test/bg-dark.jpg", darkOption.backgroundAsset?.preferredUrl)
++    }
++
++    @Test
++    fun filtersDefaultDeprecatedAndDuplicateOptions() {
++        val options = listOf(
++            ChatThemeOption(id = DefaultChatThemeID, name = "Default"),
++            ChatThemeOption(id = "", name = "Blank"),
++            ChatThemeOption(id = "old", name = "Old", isDeprecated = true),
++            ChatThemeOption(id = "glow", name = "Glow Pup"),
++            ChatThemeOption(id = "glow", name = "Glow Pup Duplicate"),
++        )
++
++        assertEquals(listOf("glow"), selectableThemeOptions(options).map { it.id })
++    }
++
++    @Test
++    fun resolvesFullChatPaletteFromInstagramThemeData() {
++        val darkThemeData = ChatTheme(
++            themeId = "2611746739279802",
++            appColorMode = "DARK",
++            fallbackColor = "FF15FF00",
++            gradientColors = listOf("FFBEAFFF", "FF8A7BFF"),
++            threadBackgroundColor = "FF12028F",
++            threadBackgroundAsset = ChatThemeAsset(url1024 = "https://example.test/glow-bg-dark.jpg"),
++            incomingMessageBubbleColor = "FF1F284A",
++            inboundMessageTextColor = "FFFFFFFF",
++            outboundMessageTextColor = "FF000000",
++            secondaryTextColor = "FFFFFFFF",
++            navigationBarColor = "FF01010A",
++            navigationBarIconColor = "FFFFFFFF",
++            navigationBarTitleColor = "FFFFFFFF",
++            navigationBarSubtitleColor = "FF808084",
++            composerInputBackgroundColor = "FF2A18CA",
++            composerPlaceholderTextColor = "FFBEAFFF",
++            composerSecondaryButtonColor = "FFFFFFFF",
++            solidComposerBackgroundColor = "FF12028F",
++            solidComposerBorderColor = "FF4E3FE0",
++            emphasisColors = listOf("FF15FF00"),
++            emphasizedActionColor = "FF15FF00",
++            reactionPillColor = "FF1F284A",
++            quotedIncomingMessageBubbleColor = "FF101425",
++            shouldShowIncomingMessageBubbleBorder = true,
++            solidSeparatorColor = "47FFFFFF",
++            cornerRadius = 18,
++        )
++
++        val palette = resolveChatThemePalette(
++            theme = darkThemeData,
++            scheme = DarkColorScheme,
++            baseBubbles = messageBubbleColors(DarkColorScheme, darkTheme = true),
++        )
++
++        assertTrue(palette.isThemed)
++        // Canvas uses thread_background_color, not outgoing gradient_colors.
++        assertEquals(Color(0xFF12028F), palette.canvasBackground)
++        assertEquals("https://example.test/glow-bg-dark.jpg", palette.canvasImageUrl)
++        // Outgoing bubble uses gradient_colors, not emphasized_action_color.
++        assertEquals(listOf(Color(0xFFBEAFFF), Color(0xFF8A7BFF)), palette.outgoingGradient)
++        assertEquals(Color(0xFFBEAFFF), palette.bubbles.outgoing)
++        assertEquals(Color(0xFF000000), palette.bubbles.onOutgoing)
++        // Incoming bubble + optional border + quoted bubble.
++        assertEquals(Color(0xFF1F284A), palette.bubbles.incoming)
++        assertEquals(Color(0xFFFFFFFF), palette.bubbles.onIncoming)
++        assertEquals(Color(0x47FFFFFF), palette.incomingBorder)
++        assertEquals(Color(0xFF101425), palette.bubbles.quoteFromThem)
++        assertNotEquals(palette.bubbles.outgoing, palette.bubbles.quoteFromViewer)
++        assertEquals(18.dp, palette.bubbleCornerRadius)
++        assertEquals(18, effectiveBubbleRadius(palette, 7))
++        val unthemed = resolveChatThemePalette(null, DarkColorScheme, messageBubbleColors(DarkColorScheme, true))
++        assertEquals(7, effectiveBubbleRadius(unthemed, 7))
++        // Top bar chrome.
++        assertEquals(Color(0xFF01010A), palette.topBarContainer)
++        assertEquals(Color(0xFFFFFFFF), palette.topBarTitle)
++        assertEquals(Color(0xFF808084), palette.topBarSubtitle)
++        assertEquals(Color(0xFFFFFFFF), palette.topBarIcon)
++        // Composer tray, input, border, placeholder, buttons, send accent.
++        assertEquals(Color(0xFF12028F), palette.composerContainer)
++        assertEquals(Color(0xFF2A18CA), palette.composerInputContainer)
++        assertEquals(Color(0xFF4E3FE0), palette.composerInputBorder)
++        assertEquals(Color(0xFFBEAFFF), palette.composerPlaceholder)
++        assertEquals(Color(0xFFFFFFFF), palette.composerSecondaryButton)
++        assertEquals(listOf(Color(0xFF15FF00)), palette.composerSendColors)
++        assertEquals(Color(0xFF000000), palette.onComposerSend)
++        // Reaction pills & secondary canvas text.
++        assertEquals(Color(0xFF1F284A), palette.reactionPill)
++        assertEquals(Color(0xFFFFFFFF), palette.canvasSecondaryText)
++    }
++
++    @Test
++    fun unthemedPaletteMatchesMaterialDefaults() {
++        val base = messageBubbleColors(LightColorScheme, darkTheme = false)
++        val palette = resolveChatThemePalette(
++            theme = null,
++            scheme = LightColorScheme,
++            baseBubbles = base,
++        )
++
++        assertFalse(palette.isThemed)
++        assertEquals(LightColorScheme.surfaceContainer, palette.topBarContainer)
++        assertEquals(LightColorScheme.surface, palette.canvasBackground)
++        assertEquals(LightColorScheme.surface, palette.composerContainer)
++        assertEquals(LightColorScheme.surfaceContainerHigh, palette.composerInputContainer)
++        assertEquals(base, palette.bubbles)
++        assertTrue(palette.outgoingGradient.isEmpty())
++        assertNull(palette.incomingBorder)
++        assertNull(palette.canvasTextShadow)
++    }
++
++    @Test
++    fun guaranteesReadableTextWhenThemeOmitsContentColors() {
++        val sparseDark = ChatTheme(
++            themeId = "sparse",
++            threadBackgroundColor = "FF0B0E17",
++            navigationBarColor = "FF0B0E17",
++            composerInputBackgroundColor = "FF1C1F29",
++            gradientColors = listOf("FFFFF3C4"),
++        )
++        val palette = resolveChatThemePalette(
++            theme = sparseDark,
++            scheme = LightColorScheme,
++            baseBubbles = messageBubbleColors(LightColorScheme, darkTheme = false),
++        )
++
++        // Light text on dark top bar & dark input; dark text on pale yellow outgoing bubble.
++        assertTrue(palette.topBarTitle.luminance() > 0.5f)
++        assertTrue(palette.composerInputText.luminance() > 0.5f)
++        assertTrue(palette.bubbles.onOutgoing.luminance() < 0.2f)
++    }
++
++    @Test
++    fun detectsRealtimeEventsThatMayChangeChatTheme() {
++        val explicitTheme = RealtimeEvent(type = "thread.theme", threadId = "t1")
++        assertTrue(explicitTheme.mayChangeChatTheme)
++        assertTrue(explicitTheme.shouldPublishToBus)
++
++        val unknownThemeDelta = RealtimeEvent(
++            type = "unknown",
++            threadId = "t1",
++            rawType = "SlideUQPPUpdateThreadTheme",
++        )
++        assertTrue(unknownThemeDelta.mayChangeChatTheme)
++        assertTrue(unknownThemeDelta.shouldPublishToBus)
++
++        val adminNotice = RealtimeEvent(
++            type = "message.admin",
++            threadId = "t1",
++            message = RealtimeMessage(
++                id = "m1",
++                text = "Maya changed the theme to Sunset",
++                senderName = "Maya",
++                isFromViewer = false,
++                timestampMs = 1L,
++                kind = "admin",
++            ),
++        )
++        assertTrue(adminNotice.mayChangeChatTheme)
++
++        val callNotice = adminNotice.copy(message = adminNotice.message!!.copy(kind = "call"))
++        assertFalse(callNotice.mayChangeChatTheme)
++
++        val groupNotice = adminNotice.copy(message = adminNotice.message!!.copy(kind = "admin-group"))
++        assertFalse(groupNotice.mayChangeChatTheme)
++
++        val regularMessage = adminNotice.copy(type = "message.new")
++        assertFalse(regularMessage.mayChangeChatTheme)
++
++        val unrelatedUnknown = RealtimeEvent(
++            type = "unknown",
++            threadId = "t1",
++            rawType = "SlideUQPPSomethingElse",
++        )
++        assertFalse(unrelatedUnknown.mayChangeChatTheme)
++        assertFalse(unrelatedUnknown.shouldPublishToBus)
++    }
++}
+diff --git a/app/src/test/java/com/goldrift/instadm/MediaModelsTest.kt b/app/src/test/java/com/goldrift/instadm/MediaModelsTest.kt
+index c651bd6fe79a82cd8e0a9bb103a188f3db65ec83..701a7bea777bd18b05289ab8f118bb357eaa93e9 100644
+--- a/app/src/test/java/com/goldrift/instadm/MediaModelsTest.kt
++++ b/app/src/test/java/com/goldrift/instadm/MediaModelsTest.kt
+@@ -1,6 +1,7 @@
+ package com.goldrift.instadm
+ 
+ import com.goldrift.instadm.data.MessageMedia
++import com.goldrift.instadm.data.ShareComment
+ import com.goldrift.instadm.data.parseLiveLocation
+ import com.goldrift.instadm.data.parseMedia
+ import com.goldrift.instadm.data.waveformJson
+@@ -289,6 +290,70 @@ class MediaModelsTest {
+         assertEquals("", link.thumbnailUrl)
+     }
+ 
++    @Test
++    fun reelShareExposesItsCommentAndBlankShareHasNone() {
++        val author = randomTestToken("author")
++        val comment = randomTestToken("comment")
++        val targetId = randomTestDigits()
++        val shortcode = randomTestShortcode()
++        val commented = MessageMedia(
++            type = "reel",
++            url = "",
++            targetId = targetId,
++            shortcode = shortcode,
++            title = author,
++            subtitle = comment,
++        )
++        assertEquals(ShareComment(author, comment), commented.shareComment)
++        assertNull(MessageMedia(type = "reel", url = "").shareComment)
++        assertNull(commented.copy(viewOnce = true, viewMode = "viewed").shareComment)
++        assertNull(commented.copy(viewMode = "unknown").shareComment)
++        assertNull(
++            MessageMedia(
++                type = "link",
++                url = "https://" + randomTestToken("example") + ".invalid",
++                title = randomTestToken("page"),
++                subtitle = randomTestToken("summary"),
++            ).shareComment,
++        )
++    }
++
++    @Test
++    fun parseMediaKeepsAReelShareComment() {
++        val author = randomTestToken("author")
++        val comment = randomTestToken("comment")
++        val targetId = randomTestDigits()
++        val shortcode = randomTestShortcode()
++        val previewUrl = "https://cdn.example.invalid/" + randomTestToken("reel") + ".jpg"
++        val targetUrl = "https://www.instagram.com/reel/" + shortcode + "/"
++        val parsed = parseMedia(
++            JSONArray(
++                """
++                [
++                  {
++                    "type": "reel",
++                    "url": "",
++                    "preview_url": "$previewUrl",
++                    "target_id": "$targetId",
++                    "shortcode": "$shortcode",
++                    "target_url": "$targetUrl",
++                    "title": "$author",
++                    "subtitle": "$comment"
++                  }
++                ]
++                """.trimIndent(),
++            ),
++        )
++
++        val reel = parsed.single()
++        assertEquals("reel", reel.type)
++        assertEquals(previewUrl, reel.previewUrl)
++        assertEquals(targetId, reel.targetId)
++        assertEquals(shortcode, reel.shortcode)
++        assertEquals(targetUrl, reel.targetUrl)
++        assertEquals(ShareComment(author, comment), reel.shareComment)
++    }
++
+     @Test
+     fun parseMediaKeepsAMusicShareWithItsArtworkTitleAndArtist() {
+         val parsed = parseMedia(
+@@ -438,3 +503,24 @@ class MediaModelsTest {
+         assertFalse(music.isLiveLocation)
+     }
+ }
++
++private fun randomTestToken(prefix: String): String {
++    val alphabet = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
++    val suffix = buildString {
++        repeat(12) { append(alphabet[kotlin.random.Random.nextInt(alphabet.length)]) }
++    }
++    return "$prefix-$suffix"
++}
++
++private fun randomTestDigits(): String =
++    buildString {
++        append(kotlin.random.Random.nextInt(1, 10))
++        repeat(15) { append(kotlin.random.Random.nextInt(10)) }
++    }
++
++private fun randomTestShortcode(): String {
++    val alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
++    return buildString {
++        repeat(11) { append(alphabet[kotlin.random.Random.nextInt(alphabet.length)]) }
++    }
++}

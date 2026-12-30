@@ -1,6 +1,7 @@
 package com.goldrift.instadm.demo
 
 import com.goldrift.instadm.data.ChatStore
+import com.goldrift.instadm.data.db.BlockedUserEntity
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
@@ -20,6 +21,7 @@ internal class DemoSeeder(private val chatStore: ChatStore) {
     /** Groups the demo created on demand, with the members picked for each. */
     private val createdGroups = mutableMapOf<String, JSONObject>()
     private val createdGroupMembers = mutableMapOf<String, List<DemoPerson>>()
+    private val blockedFbids = mutableSetOf<Long>()
     private var groupCounter = 0
 
     suspend fun reset() {
@@ -27,6 +29,7 @@ internal class DemoSeeder(private val chatStore: ChatStore) {
             created.clear()
             createdGroups.clear()
             createdGroupMembers.clear()
+            blockedFbids.clear()
             groupCounter = 0
             chatStore.clear()
             seedLocked()
@@ -343,6 +346,17 @@ internal class DemoSeeder(private val chatStore: ChatStore) {
         }
     }
 
+    /** Updates the in-memory demo block set so profiles and the demo list match. */
+    suspend fun setBlocked(fbid: Long, blocked: Boolean) {
+        ensureSeeded()
+        mutex.withLock {
+            if (blocked) blockedFbids.add(fbid) else blockedFbids.remove(fbid)
+        }
+    }
+
+    /** True when the viewer has blocked [fbid] in this demo process. */
+    fun isBlocked(fbid: Long): Boolean = fbid in blockedFbids
+
     /** Updates the in-memory demo pin flag so later refreshes preserve the toggle. */
     suspend fun setPinned(threadId: String, isPinned: Boolean) {
         if (threadId.isBlank()) return
@@ -406,6 +420,19 @@ internal class DemoSeeder(private val chatStore: ChatStore) {
         chatStore.ingestMailbox(built.mailbox)
         built.folders.forEach { (folder, json) -> chatStore.ingestFolder(json, folder) }
         built.fullThreads.values.forEach { chatStore.ingestThread(it) }
+        DemoData.initiallyBlocked.forEach { person ->
+            blockedFbids += person.fbid
+            chatStore.saveBlockedUser(
+                BlockedUserEntity(
+                    igId = person.fbid.toString(),
+                    fbid = person.fbid,
+                    name = person.name,
+                    username = person.username,
+                    avatarUrl = profilePhotoUrl(person),
+                    blockedAt = System.currentTimeMillis(),
+                ),
+            )
+        }
         seed = built
     }
 }

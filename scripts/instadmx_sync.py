@@ -434,6 +434,81 @@ def conflict_index(cwd):
              "kind": kinds.get(frozenset(rows[path]), "OTHER_INDEX_CONFLICT")} for path in sorted(rows)]
 
 
+def additive_kotlin_imports(base, fork, upstream):
+    """Merge only additive, unaliased imports; all other bytes must agree."""
+    pattern = re.compile(rb"(?m)^import ((?:[A-Za-z_][A-Za-z_0-9]*\.)+[A-Za-z_][A-Za-z_0-9]*)\n")
+    def split(data):
+        matches = list(pattern.finditer(data))
+        if not matches or len(matches) != len(re.findall(rb"(?m)^import\b", data)):
+            return None
+        if any(a.end() != b.start() for a, b in zip(matches, matches[1:])):
+            return None
+        imports = {m.group(1) for m in matches}
+        if len(imports) != len(matches):
+            return None
+        prefix = data[:matches[0].start()]
+        if not re.fullmatch(rb"package [A-Za-z_][A-Za-z_0-9]*(?:\.[A-Za-z_][A-Za-z_0-9]*)*\n\n*", prefix):
+            return None
+        return prefix, data[matches[-1].end():], imports
+    a, b, c = map(split, (base, fork, upstream))
+    if not all((a, b, c)) or a[:2] != b[:2] or a[:2] != c[:2]:
+        return None
+    if not (a[2] <= b[2] and a[2] <= c[2]):
+        return None
+    imports = b[2] | c[2]
+    if len({item.rsplit(b".", 1)[-1] for item in imports}) != len(imports):
+        return None
+    return a[0] + b"".join(b"import " + item + b"\n" for item in sorted(imports)) + a[1]
+
+
+def resolve_safe_conflicts(cwd, report, conflicts):
+    """Resolve exact regular-file conflicts without discarding shared edits."""
+    rows = {row["path"]: row for row in report["paths"]}
+    resolved = []
+    for conflict in conflicts:
+        path, stages = conflict["path"], conflict["stages"]
+        row = rows.get(path)
+        if (not row or row["unsafe_checkout"] or set(stages) not in ({"1", "2", "3"}, {"2", "3"})
+                or any(stage["mode"] != "100644" for stage in stages.values())):
+            continue
+        f, u = row["fork"], row["upstream"]
+        if (not f or not u or f["status"] not in ("A", "M") or u["status"] not in ("A", "M")
+                or f["new_blob"] != stages["2"]["blob"] or u["new_blob"] != stages["3"]["blob"]
+                or f["new_mode"] != "100644" or u["new_mode"] != "100644"):
+            continue
+        prior = stages.get("1", {"blob": "0" * 40, "mode": "000000"})
+        if any(d["old_blob"] != prior["blob"] or d["old_mode"] != prior["mode"] for d in (f, u)):
+            continue
+        if row["owner"] == "fork" and set(row["reasons"]) == {"FORK_PATH", "BOTH_CHANGED"}:
+            strategy = "KEEP_FORK_OWNED"
+            expected = stages["2"]["blob"]
+            git(cwd, "--literal-pathspecs", "checkout", "--ours", "--", path)
+        elif (row["owner"] in ("integration", "upstream") and path.endswith(".kt") and "1" in stages
+              and set(row["reasons"]) <= {"INTEGRATION_PATH", "BOTH_CHANGED"}):
+            content = additive_kotlin_imports(*(run(cwd, "git", "cat-file", "blob", stages[s]["blob"],
+                                                     binary=True).stdout for s in ("1", "2", "3")))
+            if content is None:
+                continue
+            strategy = "ADDITIVE_KOTLIN_IMPORTS"
+            expected = hashlib.sha1(b"blob " + str(len(content)).encode() + b"\0" + content).hexdigest()
+            file = cwd / path
+            if file.is_symlink() or not file.is_file():
+                raise SyncError("Unsafe conflict output path")
+            file.write_bytes(content)
+        else:
+            continue
+        git(cwd, "--literal-pathspecs", "add", "--", path)
+        if git(cwd, "--literal-pathspecs", "ls-files", "--stage", "--", path) != f"100644 {expected} 0\t{path}":
+            raise SyncError("Automatic conflict resolution index differs")
+        resolved.append(dict(conflict, owner=row["owner"], strategy=strategy,
+                             result_blob=expected, result_mode="100644"))
+        row["reasons"] = []
+        row["decision"] = "AUTO_RESOLVED"
+    report["auto_resolutions"] = resolved
+    report["review_required"] = any(row["reasons"] for row in rows.values())
+    return conflict_index(cwd)
+
+
 def candidate_review(cwd, report, head):
     """An auto candidate must change only expected upstream-only postimages and provenance."""
     base, upstream = report["base"], report["upstream"]
@@ -441,13 +516,20 @@ def candidate_review(cwd, report, head):
         raise SyncError("Unexpected merge ancestry")
     changes = delta(cwd, base, head)
     paths = {row["path"]: row for row in report["paths"]}
+    resolutions = {row["path"]: row for row in report.get("auto_resolutions", [])}
+    for path, resolution in resolutions.items():
+        if git(cwd, "--literal-pathspecs", "ls-tree", head, "--", path) != (
+                f'{resolution["result_mode"]} blob {resolution["result_blob"]}\t{path}'):
+            raise SyncError("Automatic conflict resolution postimage differs")
     for path, actual in sorted(changes.items()):
         expected = paths.get(path, {}).get("upstream")
         matches = (expected is not None and actual["new_mode"] == expected["new_mode"]
                    and actual["new_blob"] == expected["new_blob"])
         reason = None
         if path != PROVENANCE:
-            if not matches:
+            if path in resolutions:
+                pass
+            elif not matches:
                 reason = "UNEXPECTED_POSTIMAGE"
             elif paths[path]["decision"] != "UPSTREAM_ONLY":
                 reason = "REVIEWED_PATH_CHANGED"
@@ -501,13 +583,24 @@ def prepare_merge(cwd, base, upstream, tag, *, report=None):
             if report is not None:
                 owners = {row["path"]: row["owner"] for row in report["paths"]}
                 report["conflicts"] = [dict(row, owner=owners.get(row["path"], "unknown")) for row in conflicts]
-                report["review_required"] = True
-        finally:
+                if conflicts:
+                    remaining = resolve_safe_conflicts(cwd, report, conflicts)
+                    report["conflicts"] = [dict(row, owner=owners.get(row["path"], "unknown")) for row in remaining]
+                    if not remaining:
+                        conflicts = []
+                    else:
+                        report["review_required"] = True
+            if not conflicts and report is not None and report.get("auto_resolutions"):
+                if git(cwd, "rev-parse", "--verify", "MERGE_HEAD") != upstream:
+                    raise SyncError("Automatic conflict resolution lost merge ancestry")
+            else:
+                raise SyncError("Upstream merge conflict; exact index evidence recorded" if conflicts else "Upstream merge failed without conflict index")
+        except Exception:
             if run(cwd, "git", "rev-parse", "--verify", "MERGE_HEAD", allowed=(0, 128)).returncode == 0:
                 git(cwd, "merge", "--abort")
-        if git(cwd, "rev-parse", "HEAD") != base or git(cwd, "status", "--porcelain"):
-            raise SyncError("Merge abort could not restore the exact base")
-        raise SyncError("Upstream merge conflict; exact index evidence recorded" if conflicts else "Upstream merge failed without conflict index")
+            if git(cwd, "rev-parse", "HEAD") != base or git(cwd, "status", "--porcelain"):
+                raise SyncError("Merge abort could not restore the exact base")
+            raise
     try:
         provenance = {"repository": UPSTREAM, "tag": tag, "commit": upstream,
                       "tree": git(cwd, "rev-parse", upstream + "^{tree}")}
@@ -634,7 +727,7 @@ def authenticated_push(cwd, head, ref, *, mirror):
     if not SHA.fullmatch(head) or (ref != MIRROR_REF if mirror else not ref.startswith("refs/heads/sync/")):
         raise SyncError("Invalid synchronization push destination")
     # Keep the secret out of argv, URLs, persisted checkout credentials and logs.
-    # The mirror uses GitHub's workflow token; a PAT could trigger upstream workflows.
+    # The mirror uses its own credential; an explicitly configured PAT can trigger upstream workflows.
     env = os.environ.copy()
     for key in list(env):
         if key.startswith(("GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_")) or key in ("GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS"):
@@ -768,7 +861,7 @@ def _synchronize(cwd, check_only, receipt):
         mirror_token = os.environ.get("INSTADMX_MIRROR_TOKEN", "")
         if not mirror_token.strip() or mirror_token == os.environ["GH_TOKEN"]:
             review["credential_reason"] = "MISSING_OR_NONINDEPENDENT_MIRROR_TOKEN"
-            raise SyncError("A separate GitHub workflow mirror token is required", status="CREDENTIAL_REFUSED")
+            raise SyncError("A separate mirror token is required", status="CREDENTIAL_REFUSED")
     receipt.stage("git_preflight")
     git_execution_preflight(cwd)
     graph_check(cwd)

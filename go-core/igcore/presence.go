@@ -361,8 +361,8 @@ func (c *Client) runPresence(ctx context.Context) {
 			AppID:          presenceAppID,
 			UserID:         ownIGID,
 			DeviceID:       state.deviceID,
-			OnConnect: func(ctx context.Context, _ func(error)) error {
-				return c.establishPresence(ctx, state, sock)
+			OnConnect: func(ctx context.Context, s *dgw.Socket, _ func(error)) error {
+				return c.establishPresence(ctx, state, s)
 			},
 		})
 		connectedAt := time.Now()

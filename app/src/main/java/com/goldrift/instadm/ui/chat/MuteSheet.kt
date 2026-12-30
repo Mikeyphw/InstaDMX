@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.ErrorOutline
@@ -87,6 +88,7 @@ fun ConversationOptionsSheet(
     onSetPinned: suspend (pinned: Boolean) -> String?,
     onSetMuted: suspend (muteSeconds: Int) -> String?,
     onDeleteThread: suspend (markAsSpam: Boolean) -> String?,
+    onBlockUser: suspend () -> String? = { null },
     onAcceptRequest: suspend () -> String? = { null },
     onDismiss: () -> Unit,
 ) {
@@ -94,6 +96,7 @@ fun ConversationOptionsSheet(
     var busy by remember(conversation.id) { mutableStateOf(false) }
     var confirmDelete by remember(conversation.id) { mutableStateOf(false) }
     var confirmSpam by remember(conversation.id) { mutableStateOf(false) }
+    var confirmBlock by remember(conversation.id) { mutableStateOf(false) }
     var errorMessage by remember(conversation.id) { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
@@ -147,6 +150,10 @@ fun ConversationOptionsSheet(
                 errorMessage = null
                 confirmSpam = true
             },
+            onRequestBlock = {
+                errorMessage = null
+                confirmBlock = true
+            },
         )
     }
 
@@ -187,6 +194,18 @@ fun ConversationOptionsSheet(
             onDismiss = { if (!busy) confirmSpam = false },
         )
     }
+
+    if (confirmBlock) {
+        BlockUserDialog(
+            conversationName = conversation.contact.name,
+            busy = busy,
+            onConfirm = {
+                confirmBlock = false
+                runAction(onBlockUser)
+            },
+            onDismiss = { if (!busy) confirmBlock = false },
+        )
+    }
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -204,6 +223,7 @@ private fun ConversationOptionsContent(
     onSelectMuteSeconds: (Int) -> Unit,
     onRequestDelete: () -> Unit,
     onRequestSpam: () -> Unit,
+    onRequestBlock: () -> Unit,
 ) {
     val motion = MaterialTheme.motionScheme
     Column(
@@ -310,14 +330,16 @@ private fun ConversationOptionsContent(
                 when (activeMode) {
                     ConversationSheetMode.Options -> if (conversation.isMessageRequest) {
                         val showSpamAction = !conversation.isSpamRequest
-                        val count = if (showSpamAction) 3 else 2
+                        val blockable = conversation.blockTarget() != null
+                        val count = 2 + (if (showSpamAction) 1 else 0) + (if (blockable) 1 else 0)
+                        var actionIndex = 0
                         SheetActionRow(
                             icon = Icons.Rounded.Check,
                             label = stringResource(R.string.request_accept_action),
                             supporting = stringResource(R.string.request_accept_supporting),
                             iconContainerColor = MaterialTheme.colorScheme.primaryContainer,
                             iconContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                            shapes = ListItemDefaults.segmentedShapes(index = 0, count = count),
+                            shapes = ListItemDefaults.segmentedShapes(index = actionIndex++, count = count),
                             enabled = !busy,
                             onClick = onAcceptRequest,
                         )
@@ -328,7 +350,7 @@ private fun ConversationOptionsContent(
                             iconContainerColor = MaterialTheme.colorScheme.errorContainer,
                             iconContentColor = MaterialTheme.colorScheme.onErrorContainer,
                             labelColor = MaterialTheme.colorScheme.error,
-                            shapes = ListItemDefaults.segmentedShapes(index = 1, count = count),
+                            shapes = ListItemDefaults.segmentedShapes(index = actionIndex++, count = count),
                             enabled = !busy,
                             onClick = onRequestDelete,
                         )
@@ -340,12 +362,28 @@ private fun ConversationOptionsContent(
                                 iconContainerColor = MaterialTheme.colorScheme.errorContainer,
                                 iconContentColor = MaterialTheme.colorScheme.onErrorContainer,
                                 labelColor = MaterialTheme.colorScheme.error,
-                                shapes = ListItemDefaults.segmentedShapes(index = 2, count = count),
+                                shapes = ListItemDefaults.segmentedShapes(index = actionIndex++, count = count),
                                 enabled = !busy,
                                 onClick = onRequestSpam,
                             )
                         }
+                        if (blockable) {
+                            SheetActionRow(
+                                icon = Icons.Rounded.Block,
+                                label = stringResource(R.string.block_user_action),
+                                supporting = stringResource(R.string.block_user_supporting),
+                                iconContainerColor = MaterialTheme.colorScheme.errorContainer,
+                                iconContentColor = MaterialTheme.colorScheme.onErrorContainer,
+                                labelColor = MaterialTheme.colorScheme.error,
+                                shapes = ListItemDefaults.segmentedShapes(index = actionIndex, count = count),
+                                enabled = !busy,
+                                onClick = onRequestBlock,
+                            )
+                        }
                     } else {
+                        val blockable = conversation.blockTarget() != null
+                        val count = 3 + (if (blockable) 1 else 0)
+                        var actionIndex = 0
                         SheetActionRow(
                             icon = Icons.Rounded.PushPin,
                             label = stringResource(
@@ -368,7 +406,7 @@ private fun ConversationOptionsContent(
                             } else {
                                 MaterialTheme.colorScheme.onSecondaryContainer
                             },
-                            shapes = ListItemDefaults.segmentedShapes(index = 0, count = 3),
+                            shapes = ListItemDefaults.segmentedShapes(index = actionIndex++, count = count),
                             enabled = !busy,
                             onClick = onTogglePin,
                         )
@@ -379,7 +417,7 @@ private fun ConversationOptionsContent(
                                 supporting = stringResource(R.string.mute_unmute_supporting),
                                 iconContainerColor = MaterialTheme.colorScheme.primaryContainer,
                                 iconContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                shapes = ListItemDefaults.segmentedShapes(index = 1, count = 3),
+                                shapes = ListItemDefaults.segmentedShapes(index = actionIndex++, count = count),
                                 enabled = !busy,
                                 onClick = { onSelectMuteSeconds(UNMUTE_SECONDS) },
                             )
@@ -390,9 +428,22 @@ private fun ConversationOptionsContent(
                                 supporting = stringResource(R.string.mute_action_supporting),
                                 iconContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                                 iconContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                shapes = ListItemDefaults.segmentedShapes(index = 1, count = 3),
+                                shapes = ListItemDefaults.segmentedShapes(index = actionIndex++, count = count),
                                 enabled = !busy,
                                 onClick = onOpenMuteDurations,
+                            )
+                        }
+                        if (blockable) {
+                            SheetActionRow(
+                                icon = Icons.Rounded.Block,
+                                label = stringResource(R.string.block_user_action),
+                                supporting = stringResource(R.string.block_user_supporting),
+                                iconContainerColor = MaterialTheme.colorScheme.errorContainer,
+                                iconContentColor = MaterialTheme.colorScheme.onErrorContainer,
+                                labelColor = MaterialTheme.colorScheme.error,
+                                shapes = ListItemDefaults.segmentedShapes(index = actionIndex++, count = count),
+                                enabled = !busy,
+                                onClick = onRequestBlock,
                             )
                         }
                         SheetActionRow(
@@ -402,7 +453,7 @@ private fun ConversationOptionsContent(
                             iconContainerColor = MaterialTheme.colorScheme.errorContainer,
                             iconContentColor = MaterialTheme.colorScheme.onErrorContainer,
                             labelColor = MaterialTheme.colorScheme.error,
-                            shapes = ListItemDefaults.segmentedShapes(index = 2, count = 3),
+                            shapes = ListItemDefaults.segmentedShapes(index = actionIndex, count = count),
                             enabled = !busy,
                             onClick = onRequestDelete,
                         )
@@ -544,6 +595,59 @@ private fun DeleteThreadDialog(
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
+private fun BlockUserDialog(
+    conversationName: String,
+    busy: Boolean,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val haptic = LocalHapticFeedback.current
+    val title = if (conversationName.isNotBlank()) {
+        stringResource(R.string.block_user_title, conversationName)
+    } else {
+        stringResource(R.string.block_user_title_fallback)
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = {
+            Icon(
+                imageVector = Icons.Rounded.Block,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.error,
+            )
+        },
+        title = { Text(title) },
+        text = { Text(stringResource(R.string.block_user_body)) },
+        confirmButton = {
+            Button(
+                enabled = !busy,
+                shapes = ButtonDefaults.shapes(),
+                onClick = {
+                    haptic.reject()
+                    onConfirm()
+                },
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.error,
+                    contentColor = MaterialTheme.colorScheme.onError,
+                ),
+            ) {
+                Text(stringResource(R.string.block_user_confirm))
+            }
+        },
+        dismissButton = {
+            TextButton(
+                enabled = !busy,
+                shapes = ButtonDefaults.shapes(),
+                onClick = onDismiss,
+            ) {
+                Text(stringResource(R.string.chat_cancel))
+            }
+        },
+    )
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
 internal fun RequestDeclineDialog(
     conversationName: String,
     markAsSpam: Boolean,
@@ -652,6 +756,7 @@ private fun ConversationOptionsPreview() {
                 onSelectMuteSeconds = {},
                 onRequestDelete = {},
                 onRequestSpam = {},
+                onRequestBlock = {},
             )
         }
     }
@@ -675,6 +780,7 @@ private fun ConversationOptionsMuteDurationsPreview() {
                 onSelectMuteSeconds = {},
                 onRequestDelete = {},
                 onRequestSpam = {},
+                onRequestBlock = {},
             )
         }
     }

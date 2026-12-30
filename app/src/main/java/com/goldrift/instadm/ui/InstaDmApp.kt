@@ -2,7 +2,6 @@ package com.goldrift.instadm.ui
 
 import android.net.Uri
 import android.widget.Toast
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
@@ -91,6 +90,7 @@ import com.goldrift.instadm.ui.chat.CameraCaptureOverlay
 import com.goldrift.instadm.ui.chat.CameraCaptureRequest
 import com.goldrift.instadm.ui.chat.ChatBanner
 import com.goldrift.instadm.ui.chat.ChatScreen
+import com.goldrift.instadm.ui.chat.ChatThemeSheet
 import com.goldrift.instadm.ui.chat.Contact
 import com.goldrift.instadm.ui.chat.Conversation
 import com.goldrift.instadm.ui.chat.InboxFolder
@@ -219,6 +219,7 @@ fun InstaDmApp(
     var profileTarget by rememberSaveable(stateSaver = ProfileTargetSaver) {
         mutableStateOf<ProfileTarget?>(null)
     }
+    var themeSheetThreadId by rememberSaveable { mutableStateOf<String?>(null) }
     var avatarViewerRequest by rememberSaveable(stateSaver = AvatarViewerRequestSaver) {
         mutableStateOf<AvatarViewerRequest?>(null)
     }
@@ -330,6 +331,14 @@ fun InstaDmApp(
                 fadeOut(motion.fastEffectsSpec<Float>()) +
                     slideOutHorizontally(motion.fastSpatialSpec<IntOffset>()) { it / 10 }
             },
+            predictivePopEnterTransition = {
+                fadeIn(motion.fastEffectsSpec<Float>()) +
+                    slideInHorizontally(motion.fastSpatialSpec<IntOffset>()) { -it / 10 }
+            },
+            predictivePopExitTransition = {
+                fadeOut(motion.fastEffectsSpec<Float>()) +
+                    slideOutHorizontally(motion.fastSpatialSpec<IntOffset>()) { it / 10 }
+            },
         ) {
             composable(Routes.Login) {
                 LoginScreen(
@@ -348,61 +357,77 @@ fun InstaDmApp(
             }
 
             composable(Routes.Inbox) {
-                if (pendingShare != null && inboxState.status != InboxStatus.NoSession) {
-                    key(pendingShare.id) {
-                        SharePickerScreen(
-                            pendingShare = pendingShare,
-                            conversations = inboxState.conversations,
-                            status = inboxState.status,
-                            errorMessage = inboxState.errorMessage,
-                            hasMoreConversations = inboxState.hasMoreConversations,
-                            isLoadingMore = inboxState.isLoadingMoreConversations,
-                            moreError = inboxState.moreConversationsError,
-                            onLoadMore = inboxState::loadMoreConversations,
-                            onRetryMore = inboxState::retryMoreConversations,
-                            onRefresh = {
-                                inboxState.refresh()
-                                application.backgroundSync.onSessionChanged()
-                            },
-                            onPrepareMedia = inboxState::prepareShareMedia,
-                            onSendShare = inboxState::sendShare,
-                            onShareSent = { result ->
-                                onShareHandled()
-                                if (result.failedMediaCount > 0 &&
-                                    !result.lastMediaError.isNullOrBlank()
-                                ) {
-                                    Toast.makeText(
-                                        context,
-                                        result.lastMediaError,
-                                        Toast.LENGTH_LONG,
-                                    ).show()
-                                }
-                                when (val completion = resolveShareCompletion(result.queuedThreadIds)) {
-                                    is ShareCompletion.OpenChat -> {
-                                        inboxState.clearError()
-                                        if (wide) {
-                                            selectedChatId = completion.threadId
-                                        } else {
-                                            navController.navigate(Routes.chat(completion.threadId))
-                                        }
-                                    }
-
-                                    is ShareCompletion.ReturnToInbox -> {
+                val shareState: Any =
+                    if (pendingShare != null && inboxState.status != InboxStatus.NoSession) {
+                        pendingShare
+                    } else {
+                        "inbox"
+                    }
+                var shareSending by remember(pendingShare?.id) { mutableStateOf(false) }
+                PredictiveBackAnimatedContent(
+                    state = shareState,
+                    backState = "inbox",
+                    depth = { if (it is PendingShare) 1 else 0 },
+                    canGoBack = shareState is PendingShare && !shareSending,
+                    onBack = onShareHandled,
+                    modifier = Modifier.fillMaxSize(),
+                ) { target ->
+                    if (target is PendingShare) {
+                        key(target.id) {
+                            SharePickerScreen(
+                                pendingShare = target,
+                                conversations = inboxState.conversations,
+                                status = inboxState.status,
+                                errorMessage = inboxState.errorMessage,
+                                hasMoreConversations = inboxState.hasMoreConversations,
+                                isLoadingMore = inboxState.isLoadingMoreConversations,
+                                moreError = inboxState.moreConversationsError,
+                                onLoadMore = inboxState::loadMoreConversations,
+                                onRetryMore = inboxState::retryMoreConversations,
+                                onRefresh = {
+                                    inboxState.refresh()
+                                    application.backgroundSync.onSessionChanged()
+                                },
+                                onPrepareMedia = inboxState::prepareShareMedia,
+                                onSendShare = inboxState::sendShare,
+                                onShareSent = { result ->
+                                    onShareHandled()
+                                    if (result.failedMediaCount > 0 &&
+                                        !result.lastMediaError.isNullOrBlank()
+                                    ) {
                                         Toast.makeText(
                                             context,
-                                            context.resources.getQuantityString(
-                                                R.plurals.share_sending_to,
-                                                completion.count,
-                                                completion.count,
-                                            ),
-                                            Toast.LENGTH_SHORT,
+                                            result.lastMediaError,
+                                            Toast.LENGTH_LONG,
                                         ).show()
                                     }
+                                    when (val completion = resolveShareCompletion(result.queuedThreadIds)) {
+                                        is ShareCompletion.OpenChat -> {
+                                            inboxState.clearError()
+                                            if (wide) {
+                                                selectedChatId = completion.threadId
+                                            } else {
+                                                navController.navigate(Routes.chat(completion.threadId))
+                                            }
+                                        }
 
-                                    ShareCompletion.None -> Unit
-                                }
-                            },
-                            onDismiss = onShareHandled,
+                                        is ShareCompletion.ReturnToInbox -> {
+                                            Toast.makeText(
+                                                context,
+                                                context.resources.getQuantityString(
+                                                    R.plurals.share_sending_to,
+                                                    completion.count,
+                                                    completion.count,
+                                                ),
+                                                Toast.LENGTH_SHORT,
+                                            ).show()
+                                        }
+
+                                        ShareCompletion.None -> Unit
+                                    }
+                                },
+                                onDismiss = onShareHandled,
+                                onSendingChanged = { shareSending = it },
                         )
                     }
                 } else {
@@ -461,6 +486,7 @@ fun InstaDmApp(
                             application.backgroundSync.onSignedOut()
                         },
                     )
+                    }
                 }
             }
 
@@ -723,7 +749,29 @@ fun InstaDmApp(
             loadProfile = { igid -> application.repository.profile(igid).toProfile() },
             onDismiss = { profileTarget = null },
             onViewAvatar = { avatarViewerRequest = AvatarViewerRequest(it) },
+            onChangeChatTheme = profileTarget?.chatThreadId
+                ?.takeIf { it.isNotBlank() }
+                ?.let { tid ->
+                    {
+                        profileTarget = null
+                        themeSheetThreadId = tid
+                    }
+                },
         )
+        themeSheetThreadId?.let { tid ->
+            val themedConversation = inboxState.conversation(tid)
+            if (themedConversation != null) {
+                ChatThemeSheet(
+                    threadId = tid,
+                    activeThemeId = themedConversation.chatThemeId,
+                    loadThemes = { inboxState.loadChatThemes(tid) },
+                    onApply = { themeId -> inboxState.setChatTheme(tid, themeId) },
+                    onDismiss = { themeSheetThreadId = null },
+                )
+            } else {
+                themeSheetThreadId = null
+            }
+        }
         AvatarViewerOverlay(
             request = avatarViewerRequest,
             onDismiss = { avatarViewerRequest = null },
@@ -743,6 +791,7 @@ fun InstaDmApp(
             cameraCaptureRequest = null
             mediaPickerRequest = null
             profileTarget = null
+            themeSheetThreadId = null
             avatarViewerRequest = null
         }
         if (action.popToInbox && !navController.popBackStack(Routes.Inbox, inclusive = false)) {
@@ -865,13 +914,16 @@ private fun MainPane(
         onClearNoteReplyTarget()
         resolveNoteConversation(note)?.let { openNoteConversation(it) }
     }
-    if (!wide) {
-        BackHandler(enabled = inboxState.selectedFolder != InboxFolder.Inbox) {
-            inboxState.selectFolder(InboxFolder.Inbox)
-        }
+    val inboxContent: @Composable (
+        InboxFolder,
+        Modifier,
+        String?,
+        (String) -> Unit,
+        suspend (String, Boolean) -> String?,
+    ) -> Unit = { folder, modifier, selectedConversationId, onConversationClick, onDeleteThread ->
         InboxScreen(
-            conversations = inboxState.visibleConversations,
-            status = inboxState.activeFolderStatus,
+            conversations = inboxState.conversationsFor(folder),
+            status = inboxState.statusFor(folder),
             errorMessage = inboxState.errorMessage,
             pendingUpdate = pendingUpdate,
             showUpdateBadge = showUpdateBadge,
@@ -880,12 +932,14 @@ private fun MainPane(
             onInstallUpdate = onInstallUpdate,
             onRefresh = onRefresh,
             onLogin = onLogin,
-            onConversationClick = onOpenChat,
+            onConversationClick = onConversationClick,
+            modifier = modifier,
+            selectedConversationId = selectedConversationId,
             viewerName = inboxState.viewerName,
             viewerAvatarUrl = inboxState.viewerAvatarUrl,
-            hasMoreConversations = inboxState.activeHasMoreConversations,
-            isLoadingMore = inboxState.activeIsLoadingMore,
-            moreError = inboxState.activeMoreError,
+            hasMoreConversations = inboxState.hasMoreConversationsFor(folder),
+            isLoadingMore = inboxState.isLoadingMoreConversationsFor(folder),
+            moreError = inboxState.moreConversationsErrorFor(folder),
             onLoadMore = inboxState::loadMoreActiveFolder,
             onRetryMore = inboxState::retryMoreActiveFolder,
             onSearch = onSearch,
@@ -899,11 +953,14 @@ private fun MainPane(
             onViewAvatar = onViewAvatar,
             onSetMuted = inboxState::setMuted,
             onSetPinned = inboxState::setPinned,
-            onDeleteThread = inboxState::deleteThread,
+            onDeleteThread = onDeleteThread,
+            onBlockUser = inboxState::blockUser,
+            onUnblockUser = inboxState::unblockUser,
             onAcceptRequest = inboxState::acceptMessageRequest,
-            selectedFolder = inboxState.selectedFolder,
+            selectedFolder = folder,
             pendingRequestCount = inboxState.pendingRequestCount,
             spamRequestCount = inboxState.spamRequestCount,
+            blockedUsers = inboxState.blockedUsers,
             onSelectFolder = inboxState::selectFolder,
             notes = notes,
             notesEnabled = notesEnabled,
@@ -923,87 +980,63 @@ private fun MainPane(
             onDeleteNote = inboxState::deleteNote,
             listBottomInset = listBottomInset,
         )
+    }
+    if (!wide) {
+        PredictiveBackAnimatedContent(
+            state = inboxState.selectedFolder,
+            backState = InboxFolder.Inbox,
+            depth = { if (it == InboxFolder.Inbox) 0 else 1 },
+            canGoBack = inboxState.selectedFolder != InboxFolder.Inbox,
+            onBack = { inboxState.selectFolder(InboxFolder.Inbox) },
+            modifier = Modifier.fillMaxSize(),
+            preserveState = true,
+        ) { folder ->
+            inboxContent(folder, Modifier.fillMaxSize(), null, onOpenChat, inboxState::deleteThread)
+        }
         return
     }
 
-    // Back closes the detail pane before switching back from Requests/Spam to Inbox.
-    BackHandler(enabled = inboxState.selectedFolder != InboxFolder.Inbox) {
-        inboxState.selectFolder(InboxFolder.Inbox)
-    }
-    BackHandler(enabled = selectedChatId != null) { onSelectChat(null) }
-    val selected = selectedChatId?.let { inboxState.conversation(it) }
-
     Row(Modifier.fillMaxSize()) {
-            InboxScreen(
-                conversations = inboxState.visibleConversations,
-                status = inboxState.activeFolderStatus,
-                errorMessage = inboxState.errorMessage,
-                onRefresh = onRefresh,
-                onLogin = onLogin,
-                selectedConversationId = selectedChatId,
-                pendingUpdate = pendingUpdate,
-                showUpdateBadge = showUpdateBadge,
-                updateState = updateState,
-                onUpdateSeen = onUpdateSeen,
-                onInstallUpdate = onInstallUpdate,
-                onConversationClick = { threadId ->
+        PredictiveBackAnimatedContent(
+            state = inboxState.selectedFolder,
+            backState = InboxFolder.Inbox,
+            depth = { if (it == InboxFolder.Inbox) 0 else 1 },
+            canGoBack = inboxState.selectedFolder != InboxFolder.Inbox,
+            onBack = { inboxState.selectFolder(InboxFolder.Inbox) },
+            modifier = Modifier.width(InboxPaneWidth).fillMaxSize(),
+            preserveState = true,
+        ) { folder ->
+            inboxContent(
+                folder,
+                Modifier.fillMaxSize(),
+                selectedChatId,
+                { threadId ->
                     inboxState.clearError()
                     onSelectChat(threadId)
                 },
-                modifier = Modifier.width(InboxPaneWidth),
-                viewerName = inboxState.viewerName,
-                viewerAvatarUrl = inboxState.viewerAvatarUrl,
-                hasMoreConversations = inboxState.activeHasMoreConversations,
-                isLoadingMore = inboxState.activeIsLoadingMore,
-                moreError = inboxState.activeMoreError,
-                onLoadMore = inboxState::loadMoreActiveFolder,
-                onRetryMore = inboxState::retryMoreActiveFolder,
-                onSearch = onSearch,
-                onNewChat = onNewChat,
-                onSettings = onSettings,
-                onLogout = onLogout,
-                isTyping = inboxState::isTyping,
-                typingParticipants = inboxState::typingParticipants,
-                presenceFor = inboxState::presenceFor,
-                onDismissError = inboxState::clearError,
-                onViewAvatar = onViewAvatar,
-                onSetMuted = inboxState::setMuted,
-                onSetPinned = inboxState::setPinned,
-                onDeleteThread = { threadId, markAsSpam ->
+                { threadId, markAsSpam ->
                     inboxState.deleteThread(threadId, markAsSpam).also { error ->
                         if (error == null && selectedChatId == threadId) {
                             onSelectChat(null)
                         }
                     }
                 },
-                onAcceptRequest = inboxState::acceptMessageRequest,
-                selectedFolder = inboxState.selectedFolder,
-                pendingRequestCount = inboxState.pendingRequestCount,
-                spamRequestCount = inboxState.spamRequestCount,
-                onSelectFolder = inboxState::selectFolder,
-                notes = notes,
-                notesEnabled = notesEnabled,
-                onNoteClick = openNoteAuthor,
-            onOpenNoteThread = openNoteAuthorThread,
-            highlightedNoteId = noteHighlightId,
-            onConsumeHighlightedNote = onConsumeNoteHighlight,
-            onReplyNote = { note, text, onDone, onError ->
-                inboxState.replyToNote(
-                    note,
-                    text,
-                    onThreadReady = { onDone() },
-                    onError = onError,
-                )
-            },
-                onCreateNote = inboxState::createNote,
-                onDeleteNote = inboxState::deleteNote,
-                listBottomInset = listBottomInset,
             )
-            VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            if (selected == null) {
+        }
+        VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        val detailKey = selectedChatId ?: ""
+        PredictiveBackAnimatedContent(
+            state = detailKey,
+            backState = "",
+            depth = { if (it.isEmpty()) 0 else 1 },
+            canGoBack = selectedChatId != null,
+            onBack = { onSelectChat(null) },
+            modifier = Modifier.weight(1f).fillMaxSize(),
+        ) { key ->
+            val conversation = inboxState.conversation(key)
+            if (conversation == null) {
                 Column(
                     modifier = Modifier
-                        .weight(1f)
                         .fillMaxSize()
                         .padding(32.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -1025,7 +1058,7 @@ private fun MainPane(
                 }
             } else {
                 ChatDestination(
-                    conversation = selected,
+                    conversation = conversation,
                     inboxState = inboxState,
                     likeEmoji = likeEmoji,
                     readReceiptsEnabled = readReceiptsEnabled,
@@ -1033,11 +1066,11 @@ private fun MainPane(
                     voiceBackgroundPlayback = voiceBackgroundPlayback,
                     voiceTranscriptionConsent = voiceTranscriptionConsent,
                     onVoiceTranscriptionConsent = onVoiceTranscriptionConsent,
-                    noteReply = noteReplyTarget?.takeIf { it.first == selected.id }?.second,
+                    noteReply = noteReplyTarget?.takeIf { it.first == conversation.id }?.second,
                     onClearNoteReply = onClearNoteReplyTarget,
                     onNoteQuoteClick = onNoteQuoteClick,
                     onStarted = { startedThreadId -> onSelectChat(startedThreadId) },
-                    focusMessageId = focusMessage?.takeIf { it.first == selected.id }?.second,
+                    focusMessageId = focusMessage?.takeIf { it.first == conversation.id }?.second,
                     onFocusHandled = onFocusHandled,
                     onComposerHeight = onComposerHeight,
                     onBack = { onSelectChat(null) },
@@ -1045,8 +1078,9 @@ private fun MainPane(
                     onOpenMedia = onOpenMedia,
                     onOpenCamera = onOpenCamera,
                     onOpenMediaPicker = onOpenMediaPicker,
-                modifier = Modifier.weight(1f),
-            )
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
         }
     }
 }
@@ -1340,6 +1374,8 @@ private fun ChatDestination(
         onSetGroupAdmin = { participant, admin ->
             inboxState.setGroupAdmin(threadId, participant, admin)
         },
+        onLoadChatThemes = { inboxState.loadChatThemes(threadId) },
+        onSetChatTheme = { themeId -> inboxState.setChatTheme(threadId, themeId) },
         onOpenProfile = onOpenProfile,
         attachmentsEnabled = !isDraft,
         viewerName = inboxState.viewerName,

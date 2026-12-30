@@ -862,7 +862,7 @@ class WorkflowTests(unittest.TestCase):
     def test_required_workflow_keeps_old_gates_and_orders_new_ones(self):
         workflow = (ROOT / ".github/workflows/instadmx-ci.yml").read_text()
         self.assertIn("name: InstaDMX required CI", workflow)
-        ordered = ("instadmx_compat.py source --ci", "instadmx_m18.py --verify-checkout --verify-equivalence", "scripts/instadmx_regressions.py", "go build ./...", "go vet ./...", "go test ./...", "Set up Android SDK", "build-android-aar.sh", "instadmx_compat.py bridge --receipt", ":app:testDebugUnitTest :app:assembleDebug :app:assembleDev :app:assembleDemo :app:assembleDebugAndroidTest", "instadmx_compat.py build", "actions/upload-artifact@v4")
+        ordered = ("instadmx_compat.py source --ci", "instadmx_m19.py --verify-checkout --verify-equivalence", "scripts/instadmx_regressions.py", "go build ./...", "go vet ./...", "go test ./...", "Set up Android SDK", "build-android-aar.sh", "instadmx_compat.py bridge --receipt", ":app:testDebugUnitTest :app:assembleDebug :app:assembleDev :app:assembleDemo :app:assembleDebugAndroidTest", "instadmx_compat.py build", "actions/upload-artifact@v4")
         indexes = [workflow.index(item) for item in ordered]
         self.assertEqual(indexes, sorted(indexes))
         self.assertIn('--receipt "$RUNNER_TEMP/instadmx-bridge.json"', workflow)
@@ -877,7 +877,9 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn("default: true", regular)
         self.assertIn("github.event_name == 'schedule' || !inputs.check_only", regular)
         self.assertIn("GH_TOKEN: ${{ github.token }}", rehearsal)
-        self.assertIn("INSTADMX_MIRROR_TOKEN: ${{ github.token }}", regular)
+        self.assertIn("INSTADMX_MIRROR_TOKEN: ${{ secrets.INSTADMX_MIRROR_WRITE_TOKEN || github.token }}", regular)
+        self.assertIn("GH_TOKEN: ${{ secrets.INSTADMX_SYNC_TOKEN }}", regular)
+        self.assertEqual(workflow.count("secrets.INSTADMX_MIRROR_WRITE_TOKEN"), 1)
         self.assertIn("contents: write", regular)
         self.assertIn("github.ref == 'refs/heads/main'", regular)
         self.assertIn("github.ref == 'refs/heads/main'", rehearsal)

@@ -28,6 +28,187 @@ import java.util.concurrent.atomic.AtomicInteger
  */
 private const val OWN_DEMO_NOTE_ID = "demo-own-note"
 
+private data class DemoChatThemeVariant(
+    val appColorMode: String,
+    val gradientColors: List<String>,
+    val threadBackground: String,
+    val incomingBubble: String,
+    val incomingText: String,
+    val outgoingText: String,
+    val secondaryText: String,
+    val navBar: String,
+    val navBarTitle: String,
+    val navBarSubtitle: String,
+    val navBarIcon: String,
+    val composerBackground: String,
+    val composerInput: String,
+    val composerPlaceholder: String,
+    val composerSecondaryButton: String,
+    val sendButtonColors: List<String>,
+    val accent: String,
+    val reactionPill: String,
+    val quotedIncoming: String,
+    val separator: String,
+)
+
+private data class DemoChatTheme(
+    val id: String,
+    val name: String,
+    val subtitle: String,
+    val light: DemoChatThemeVariant,
+    val dark: DemoChatThemeVariant,
+)
+
+private val demoChatThemes = listOf(
+    DemoChatTheme(
+        id = "demo_sunset",
+        name = "Sunset",
+        subtitle = "Warm terracotta and plum",
+        light = DemoChatThemeVariant(
+            appColorMode = "NORMAL",
+            gradientColors = listOf("FFD94E5C", "FF9B325E"),
+            threadBackground = "FFFFF5F0",
+            incomingBubble = "FFFFE7DC",
+            incomingText = "FF3A1A22",
+            outgoingText = "FFFFFFFF",
+            secondaryText = "FF7C4D58",
+            navBar = "FFFFECE3",
+            navBarTitle = "FF3A1A22",
+            navBarSubtitle = "FF7C4D58",
+            navBarIcon = "FF9B325E",
+            composerBackground = "FFFFF0E8",
+            composerInput = "FFFFE0D2",
+            composerPlaceholder = "FF8C5663",
+            composerSecondaryButton = "FF9B325E",
+            sendButtonColors = listOf("FFD94E5C", "FF9B325E"),
+            accent = "FFB9385A",
+            reactionPill = "FFFFE7DC",
+            quotedIncoming = "FFFFF0E8",
+            separator = "296D2E46",
+        ),
+        dark = DemoChatThemeVariant(
+            appColorMode = "DARK",
+            gradientColors = listOf("FFFF7B6B", "FFC9406E"),
+            threadBackground = "FF1E1017",
+            incomingBubble = "FF331D28",
+            incomingText = "FFFFF1EC",
+            outgoingText = "FFFFFFFF",
+            secondaryText = "FFD0A8B4",
+            navBar = "FF170B11",
+            navBarTitle = "FFFFF1EC",
+            navBarSubtitle = "FFC79BA8",
+            navBarIcon = "FFFF9482",
+            composerBackground = "FF190C13",
+            composerInput = "FF311B26",
+            composerPlaceholder = "FFC89CA9",
+            composerSecondaryButton = "FFFF9482",
+            sendButtonColors = listOf("FFFF7B6B", "FFC9406E"),
+            accent = "FFFF8A7A",
+            reactionPill = "FF331D28",
+            quotedIncoming = "FF27141E",
+            separator = "33FFB4A2",
+        ),
+    ),
+    DemoChatTheme(
+        id = "demo_forest",
+        name = "Forest",
+        subtitle = "Deep pine and sage",
+        light = DemoChatThemeVariant(
+            appColorMode = "NORMAL",
+            gradientColors = listOf("FF2D6A4F", "FF1B4332"),
+            threadBackground = "FFF2F8F4",
+            incomingBubble = "FFDFEFE4",
+            incomingText = "FF132D22",
+            outgoingText = "FFFFFFFF",
+            secondaryText = "FF476959",
+            navBar = "FFE7F3EB",
+            navBarTitle = "FF132D22",
+            navBarSubtitle = "FF476959",
+            navBarIcon = "FF1B4332",
+            composerBackground = "FFECF6EF",
+            composerInput = "FFD9EBDF",
+            composerPlaceholder = "FF466B5A",
+            composerSecondaryButton = "FF1B4332",
+            sendButtonColors = listOf("FF2D6A4F", "FF1B4332"),
+            accent = "FF2D6A4F",
+            reactionPill = "FFDFEFE4",
+            quotedIncoming = "FFEBF5EE",
+            separator = "291B4332",
+        ),
+        dark = DemoChatThemeVariant(
+            appColorMode = "DARK",
+            gradientColors = listOf("FF52B788", "FF2D6A4F"),
+            threadBackground = "FF0E1B15",
+            incomingBubble = "FF1B3026",
+            incomingText = "FFEAF5EE",
+            outgoingText = "FFFFFFFF",
+            secondaryText = "FFA3C4B3",
+            navBar = "FF0A1410",
+            navBarTitle = "FFEAF5EE",
+            navBarSubtitle = "FF9BBCA9",
+            navBarIcon = "FF74C69D",
+            composerBackground = "FF0B1611",
+            composerInput = "FF192D23",
+            composerPlaceholder = "FF97B9A7",
+            composerSecondaryButton = "FF74C69D",
+            sendButtonColors = listOf("FF52B788", "FF2D6A4F"),
+            accent = "FF74C69D",
+            reactionPill = "FF1B3026",
+            quotedIncoming = "FF14251D",
+            separator = "3374C69D",
+        ),
+    ),
+    DemoChatTheme(
+        id = "demo_midnight",
+        name = "Midnight",
+        subtitle = "Indigo night sky",
+        light = DemoChatThemeVariant(
+            appColorMode = "NORMAL",
+            gradientColors = listOf("FF4E54C8", "FF343A7A"),
+            threadBackground = "FFF3F4FC",
+            incomingBubble = "FFE3E5F7",
+            incomingText = "FF1A1E40",
+            outgoingText = "FFFFFFFF",
+            secondaryText = "FF545982",
+            navBar = "FFE9EBF9",
+            navBarTitle = "FF1A1E40",
+            navBarSubtitle = "FF545982",
+            navBarIcon = "FF343A7A",
+            composerBackground = "FFECEEFA",
+            composerInput = "FFDCE0F5",
+            composerPlaceholder = "FF555A85",
+            composerSecondaryButton = "FF343A7A",
+            sendButtonColors = listOf("FF4E54C8", "FF343A7A"),
+            accent = "FF4E54C8",
+            reactionPill = "FFE3E5F7",
+            quotedIncoming = "FFEDF0FB",
+            separator = "29343A7A",
+        ),
+        dark = DemoChatThemeVariant(
+            appColorMode = "DARK",
+            gradientColors = listOf("FF8E94FF", "FF5B61D6"),
+            threadBackground = "FF0F1226",
+            incomingBubble = "FF1E2344",
+            incomingText = "FFEEF0FF",
+            outgoingText = "FFFFFFFF",
+            secondaryText = "FFA6ACDA",
+            navBar = "FF0A0D1C",
+            navBarTitle = "FFEEF0FF",
+            navBarSubtitle = "FF9BA2D4",
+            navBarIcon = "FFA5AAFF",
+            composerBackground = "FF0C0F20",
+            composerInput = "FF1D2242",
+            composerPlaceholder = "FF9EA5D6",
+            composerSecondaryButton = "FFA5AAFF",
+            sendButtonColors = listOf("FF8E94FF", "FF5B61D6"),
+            accent = "FFA5AAFF",
+            reactionPill = "FF1E2344",
+            quotedIncoming = "FF161A35",
+            separator = "33A5AAFF",
+        ),
+    ),
+)
+
 internal class DemoProtocol(
     private val context: Context,
     private val chatStore: ChatStore,
@@ -38,6 +219,7 @@ internal class DemoProtocol(
     private var demoNotesSeeded = false
     private val olderPagesServed = mutableSetOf<String>()
     private val olderInboxServed = mutableSetOf<String>()
+    private val activeThemesByLongId = mutableMapOf<String, String>()
     private val echoCounter = AtomicInteger()
     private val mediaCache by lazy { DownloadMediaCache(File(context.cacheDir, "demo-media")) { MEDIA_CACHE_MAX_BYTES } }
 
@@ -168,8 +350,21 @@ internal class DemoProtocol(
             .put("avatar_url", profilePhotoUrl(person))
             .put("is_verified", person.verified)
             .put("following", person.following)
-            .put("blocking", person.blocking)
+            .put("blocking", seeder.isBlocked(person.fbid))
             .put("is_restricted", person.restricted)
+    }
+
+    override suspend fun setUserBlocked(igId: String, blocked: Boolean): JSONObject {
+        val person = seeder.personForIgId(igId)
+            ?: throw IllegalArgumentException("unknown demo account $igId")
+        seeder.setBlocked(person.fbid, blocked)
+        if (blocked) {
+            seeder.threadForPerson(person.fbid)?.let { seeder.deleteThread(it) }
+        }
+        return JSONObject()
+            .put("protocol_version", "1")
+            .put("ig_id", person.fbid.toString())
+            .put("blocked", blocked)
     }
 
     override suspend fun loadNotesTray(): JSONObject {
@@ -501,6 +696,91 @@ internal class DemoProtocol(
             .put("thread_id", threadId)
             .put("pinned", pinned)
     }
+
+    override suspend fun loadChatThemes(threadFbid: String): JSONObject {
+        val longId = runCatching {
+            seeder.thread(threadFbid).optJSONObject("thread")?.optString("thread_id")
+        }.getOrNull().orEmpty()
+        val activeTheme = activeThemesByLongId[longId]?.let { id ->
+            demoChatThemes.firstOrNull { it.id == id }
+        }
+        return JSONObject()
+            .put("thread_fbid", threadFbid)
+            .put(
+                "themes",
+                JSONArray().apply {
+                    demoChatThemes.forEach { theme ->
+                        put(
+                            JSONObject()
+                                .put("id", theme.id)
+                                .put("name", theme.name)
+                                .put("subtitle", theme.subtitle)
+                                .put("gradient_colors", JSONArray(theme.light.gradientColors))
+                                .put(
+                                    "alternative_themes",
+                                    JSONArray().put(
+                                        JSONObject().put(
+                                            "gradient_colors",
+                                            JSONArray(theme.dark.gradientColors),
+                                        ),
+                                    ),
+                                ),
+                        )
+                    }
+                },
+            )
+            .put("theme_data", activeTheme?.let(::demoThemeData) ?: JSONObject.NULL)
+    }
+
+    override suspend fun setChatTheme(threadIgid: String, themeId: String): JSONObject {
+        val theme = demoChatThemes.firstOrNull { it.id == themeId }
+        if (theme != null) {
+            activeThemesByLongId[threadIgid] = theme.id
+        } else {
+            activeThemesByLongId.remove(threadIgid)
+        }
+        return JSONObject()
+            .put("thread_fbid", threadIgid)
+            .put("theme_data", theme?.let(::demoThemeData) ?: JSONObject.NULL)
+    }
+
+    override suspend fun clearChatTheme(threadIgid: String): JSONObject {
+        activeThemesByLongId.remove(threadIgid)
+        return JSONObject().put("thread_fbid", threadIgid).put("theme_data", JSONObject.NULL)
+    }
+
+    private fun demoThemeData(theme: DemoChatTheme): JSONObject =
+        demoThemeVariantJson(theme.id, theme.light).put(
+            "alternative_themes",
+            JSONArray().put(demoThemeVariantJson(theme.id, theme.dark)),
+        )
+
+    private fun demoThemeVariantJson(themeId: String, variant: DemoChatThemeVariant): JSONObject =
+        JSONObject()
+            .put("theme_id", themeId)
+            .put("app_color_mode", variant.appColorMode)
+            .put("fallback_color", variant.accent)
+            .put("gradient_colors", JSONArray(variant.gradientColors))
+            .put("bottom_gradient_color", variant.gradientColors.last())
+            .put("thread_background_color", variant.threadBackground)
+            .put("incoming_message_bubble_color", variant.incomingBubble)
+            .put("inbound_message_text_color", variant.incomingText)
+            .put("outbound_message_text_color", variant.outgoingText)
+            .put("secondary_text_color", variant.secondaryText)
+            .put("navigation_bar_color", variant.navBar)
+            .put("navigation_bar_title_color", variant.navBarTitle)
+            .put("navigation_bar_subtitle_color", variant.navBarSubtitle)
+            .put("navigation_bar_icon_color", variant.navBarIcon)
+            .put("solid_composer_background_color", variant.composerBackground)
+            .put("composer_input_background_color", variant.composerInput)
+            .put("composer_placeholder_text_color", variant.composerPlaceholder)
+            .put("composer_secondary_button_color", variant.composerSecondaryButton)
+            .put("composer_send_button_colors", JSONArray(variant.sendButtonColors))
+            .put("emphasized_action_color", variant.accent)
+            .put("emphasis_colors", JSONArray(listOf(variant.accent)))
+            .put("reaction_pill_color", variant.reactionPill)
+            .put("quoted_incoming_message_bubble_color", variant.quotedIncoming)
+            .put("solid_separator_color", variant.separator)
 
     override suspend fun deleteThread(threadId: String, markAsSpam: Boolean): JSONObject {
         seeder.deleteThread(threadId)

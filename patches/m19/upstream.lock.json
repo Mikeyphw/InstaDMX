@@ -1,0 +1,180 @@
+{
+  "base": {
+    "commit": "bbeed7f71fa4812dcc363510d37f0d8559eab354",
+    "tree": "8d7d8ae1a60ba2ce3e2c60858f10f147b880ee0a"
+  },
+  "patches": [
+    {
+      "bytes": 36634,
+      "file": "01-reviewed.patch",
+      "paths": [
+        ".github/ISSUE_TEMPLATE/bug_report.yml",
+        ".github/workflows/instadmx-ci.yml",
+        ".github/workflows/instadmx-sync.yml",
+        ".github/workflows/release.yml",
+        "README.md",
+        "ROADMAP.md",
+        "config/instadmx-assets/instadmx-upstream.json",
+        "docs/instadmx-fork.md",
+        "scripts/instadmx_sync.py",
+        "tests/test_compatibility.py",
+        "tests/test_instadmx.py",
+        "tests/test_m18_projection.py"
+      ],
+      "post_tree": "5affd6d6c42be9f438fc085d40808abc7d883c27",
+      "pre_tree": "8d7d8ae1a60ba2ce3e2c60858f10f147b880ee0a",
+      "sha256": "542294c277f50257386131fa9791fa937464b27dddb8d72c660817b05aedce18"
+    },
+    {
+      "bytes": 6613,
+      "file": "02-reviewed.patch",
+      "paths": [
+        "tests/test_m19_projection.py",
+        "tests/test_sync_ownership.py"
+      ],
+      "post_tree": "fdb68116f4591b248f4172578ea66d99b6322e70",
+      "pre_tree": "5affd6d6c42be9f438fc085d40808abc7d883c27",
+      "sha256": "266e0dcaabd6abac9b446a69488125c9b2f0a1fc6e69f9cf001b145d2a1a1b57"
+    },
+    {
+      "bytes": 122758,
+      "file": "03-reviewed.patch",
+      "paths": [
+        "app/schemas/com.goldrift.instadm.data.db.InstaDmDatabase/19.json",
+        "app/schemas/com.goldrift.instadm.data.db.InstaDmDatabase/20.json",
+        "app/src/androidTest/java/com/goldrift/instadm/DatabaseMigrationTest.kt",
+        "app/src/androidTest/java/com/goldrift/instadm/FakeProtocol.kt",
+        "app/src/demo/java/com/goldrift/instadm/demo/DemoData.kt",
+        "app/src/demo/java/com/goldrift/instadm/demo/DemoProtocol.kt",
+        "app/src/demo/java/com/goldrift/instadm/demo/DemoSeeder.kt",
+        "app/src/main/AndroidManifest.xml",
+        "app/src/main/res/values/strings.xml",
+        "app/src/test/java/com/goldrift/instadm/BlockedUsersTest.kt",
+        "app/src/test/java/com/goldrift/instadm/ChatThemeTest.kt",
+        "app/src/test/java/com/goldrift/instadm/MediaModelsTest.kt"
+      ],
+      "post_tree": "517f415c7519a152cc78833bc801093e1add9ca0",
+      "pre_tree": "fdb68116f4591b248f4172578ea66d99b6322e70",
+      "sha256": "d9107b2f9e71c21dc908908d4fdbddce489f35b7b461a50077d4959df619f7a2"
+    },
+    {
+      "bytes": 3975,
+      "file": "04-reviewed.patch",
+      "paths": [
+        "app/src/test/java/com/goldrift/instadm/ProtocolRepositoryConcurrencyTest.kt",
+        "app/src/test/java/com/goldrift/instadm/VoiceLifecycleTest.kt"
+      ],
+      "post_tree": "b2781f2dacf50712f61c8ebb3bbe3d5ec6107760",
+      "pre_tree": "517f415c7519a152cc78833bc801093e1add9ca0",
+      "sha256": "d21c9b783fbc481a043af57c5b2736aeb8d4dc9b7945761de979b16940efaaba"
+    },
+    {
+      "bytes": 25391,
+      "file": "05-reviewed.patch",
+      "paths": [
+        "app/src/main/java/com/goldrift/instadm/InstaDmApplication.kt",
+        "app/src/main/java/com/goldrift/instadm/data/ChatStore.kt",
+        "app/src/main/java/com/goldrift/instadm/data/GoClient.kt",
+        "app/src/main/java/com/goldrift/instadm/data/MessageMedia.kt",
+        "app/src/main/java/com/goldrift/instadm/data/ProtocolApi.kt",
+        "app/src/main/java/com/goldrift/instadm/data/ProtocolRepository.kt",
+        "app/src/main/java/com/goldrift/instadm/data/RealtimeEvent.kt",
+        "app/src/main/java/com/goldrift/instadm/data/RealtimeRecorder.kt",
+        "app/src/main/java/com/goldrift/instadm/data/db/BlockedUserEntity.kt",
+        "app/src/main/java/com/goldrift/instadm/data/db/InstaDmDatabase.kt",
+        "app/src/main/java/com/goldrift/instadm/data/db/ThreadDao.kt",
+        "app/src/main/java/com/goldrift/instadm/data/db/ThreadEntity.kt"
+      ],
+      "post_tree": "03d8af7c5f8366cc9b3c47eebc6e4a4b2d3ccbee",
+      "pre_tree": "b2781f2dacf50712f61c8ebb3bbe3d5ec6107760",
+      "sha256": "70873e4aa576ef8db4854286dcf9247abbe54f7463bf01f8a5653280d7cf9d8b"
+    },
+    {
+      "bytes": 120107,
+      "file": "06-reviewed.patch",
+      "paths": [
+        "app/src/main/java/com/goldrift/instadm/ui/InstaDmApp.kt",
+        "app/src/main/java/com/goldrift/instadm/ui/PredictiveBackAnimatedContent.kt",
+        "app/src/main/java/com/goldrift/instadm/ui/chat/ChatModels.kt",
+        "app/src/main/java/com/goldrift/instadm/ui/chat/ChatTheme.kt",
+        "app/src/main/java/com/goldrift/instadm/ui/chat/ChatThemeSheet.kt",
+        "app/src/main/java/com/goldrift/instadm/ui/chat/GroupMembersSheet.kt",
+        "app/src/main/java/com/goldrift/instadm/ui/chat/InboxState.kt",
+        "app/src/main/java/com/goldrift/instadm/ui/chat/LinkPreview.kt",
+        "app/src/main/java/com/goldrift/instadm/ui/chat/MediaViewer.kt",
+        "app/src/main/java/com/goldrift/instadm/ui/chat/MuteSheet.kt",
+        "app/src/main/java/com/goldrift/instadm/ui/chat/ProtocolMapper.kt",
+        "app/src/main/java/com/goldrift/instadm/ui/chat/VoiceNote.kt"
+      ],
+      "post_tree": "ff6fce6962730386e17f4e312a124eb9dec4b62f",
+      "pre_tree": "03d8af7c5f8366cc9b3c47eebc6e4a4b2d3ccbee",
+      "sha256": "7db274071c9d44727a09eb099bd1c6ec075ccbe4d98ad0eb83bf5eee627f6795"
+    },
+    {
+      "bytes": 44427,
+      "file": "07-reviewed.patch",
+      "paths": [
+        "app/src/main/java/com/goldrift/instadm/ui/inbox/BlockedUsersSheet.kt",
+        "app/src/main/java/com/goldrift/instadm/ui/inbox/InboxScreen.kt",
+        "app/src/main/java/com/goldrift/instadm/ui/profile/ProfileSheet.kt",
+        "app/src/main/java/com/goldrift/instadm/ui/settings/SettingsScreen.kt",
+        "app/src/main/java/com/goldrift/instadm/ui/share/SharePickerScreen.kt",
+        "app/src/main/java/com/goldrift/instadm/ui/theme/Theme.kt"
+      ],
+      "post_tree": "92cdebfcb13de23dcbd596d04dc02f35c9547902",
+      "pre_tree": "ff6fce6962730386e17f4e312a124eb9dec4b62f",
+      "sha256": "1f4bfacf79dbda47731d66f64045a145f31b9febbfb5d1315b6a21dba17ec8a4"
+    },
+    {
+      "bytes": 80589,
+      "file": "08-reviewed.patch",
+      "paths": [
+        "app/src/main/java/com/goldrift/instadm/ui/chat/ChatScreen.kt"
+      ],
+      "post_tree": "67739108ce28af938752c91548a9aef041a140af",
+      "pre_tree": "92cdebfcb13de23dcbd596d04dc02f35c9547902",
+      "sha256": "b11711f152d05c8ed309ebd03fbae5792df074ca3a54f3ebf0945afeee67c6fa"
+    },
+    {
+      "bytes": 73260,
+      "file": "09-reviewed.patch",
+      "paths": [
+        "go-core/README.md",
+        "go-core/cmd/igcli/main.go",
+        "go-core/go.mod",
+        "go-core/go.sum",
+        "go-core/igcore/block.go",
+        "go-core/igcore/block_test.go",
+        "go-core/igcore/media.go",
+        "go-core/igcore/media_test.go",
+        "go-core/igcore/presence.go",
+        "go-core/igcore/profile.go",
+        "go-core/igcore/themes.go",
+        "go-core/igcore/themes_test.go"
+      ],
+      "post_tree": "106ec1a523fad55c0f434b2ceb4202fc900e14d7",
+      "pre_tree": "67739108ce28af938752c91548a9aef041a140af",
+      "sha256": "330ebdcd412adc901dbd38d62db55f187740013dff437a9a6c0ac357867751bf"
+    },
+    {
+      "bytes": 16888,
+      "file": "10-reviewed.patch",
+      "paths": [
+        "go-core/igcore/view.go",
+        "go-core/igcore/view_test.go",
+        "go-core/mobile/mobile.go",
+        "go-core/mobile/mobile_test.go"
+      ],
+      "post_tree": "327343244d2d039d6de034157627cb2934a26996",
+      "pre_tree": "106ec1a523fad55c0f434b2ceb4202fc900e14d7",
+      "sha256": "bfae9a311a418cc970469c5aaffe29d46e9bd0207270aa3f5bbe078fc979211f"
+    }
+  ],
+  "projection_tree": "327343244d2d039d6de034157627cb2934a26996",
+  "schema": "instadmx.m19.lock.v1",
+  "tag": "v1.22.0",
+  "upstream": {
+    "commit": "ec1ac86e0d92866b609f7798f10ab40dfb1b0661",
+    "tree": "b93ba4e291658a9a77c95e2d21270e22fa8d7fdf"
+  }
+}

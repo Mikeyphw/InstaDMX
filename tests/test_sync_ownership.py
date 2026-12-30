@@ -216,6 +216,70 @@ class OwnershipTests(unittest.TestCase):
             self.assertEqual(row['stages'][stage]['blob'],self.git('rev-parse',sha+':'+SAFE))
         self.clean()
 
+    def test_fork_owned_add_add_keeps_exact_fork_blob(self):
+        path = F + 'appearance/Fork.kt'
+        incoming = self.incoming({path: 'upstream collision\n'})
+        report = self.plan(incoming)
+        head = sync.prepare_merge(self.repo, self.base, incoming, 'v1.17.0', report=report)
+        sync.candidate_review(self.repo, report, head)
+        self.assertEqual((self.repo / path).read_text(), 'fork implementation\n')
+        self.assertEqual(report['conflicts'], [])
+        self.assertEqual(report['auto_resolutions'][0]['strategy'], 'KEEP_FORK_OWNED')
+        self.assertFalse(report['review_required'])
+
+    def test_additive_kotlin_import_conflict_combines_both_sides(self):
+        path = SHARED
+        prefix = 'package fixture\n\n'
+        body = '\nfun value() = 1\n'
+        self.write(path, prefix + 'import fixture.A\n' + body)
+        self.prior = self.commit('common import base')
+        self.git('branch', '-f', 'incoming', self.prior)
+        self.write(sync.PROVENANCE, json.dumps(self.provenance(self.prior, 'v1.16.0')))
+        self.write(path, prefix + 'import fixture.A\nimport fixture.B\n' + body)
+        self.base = self.commit('fork import')
+        incoming = self.incoming({path: prefix + 'import fixture.A\nimport fixture.C\n' + body})
+        report = self.plan(incoming)
+        head = sync.prepare_merge(self.repo, self.base, incoming, 'v1.17.0', report=report)
+        sync.candidate_review(self.repo, report, head)
+        self.assertEqual((self.repo / path).read_text(),
+                         prefix + 'import fixture.A\nimport fixture.B\nimport fixture.C\n' + body)
+        self.assertEqual(report['auto_resolutions'][0]['strategy'], 'ADDITIVE_KOTLIN_IMPORTS')
+        self.assertFalse(report['review_required'])
+
+    def test_mixed_conflicts_retain_evidence_and_abort(self):
+        fork_path = F + 'appearance/Fork.kt'
+        self.write(SHARED, 'fork behavior\n')
+        self.base = self.commit('fork behavior')
+        incoming = self.incoming({fork_path: 'upstream collision\n', SHARED: 'upstream behavior\n'})
+        report = self.plan(incoming)
+        with self.assertRaisesRegex(sync.SyncError, 'conflict'):
+            sync.prepare_merge(self.repo, self.base, incoming, 'v1.17.0', report=report)
+        self.assertEqual([row['path'] for row in report['auto_resolutions']], [fork_path])
+        self.assertEqual([row['path'] for row in report['conflicts']], [SHARED])
+        self.assertTrue(report['review_required'])
+        self.clean()
+
+    def test_import_collision_and_body_changes_remain_unresolved(self):
+        base = b'package fixture\n\nimport fixture.A\n\nfun value() = 1\n'
+        fork = base.replace(b'import fixture.A\n', b'import fixture.A\nimport fork.B\n')
+        incoming = base.replace(b'import fixture.A\n', b'import fixture.A\nimport upstream.B\n')
+        self.assertIsNone(sync.additive_kotlin_imports(base, fork, incoming))
+        incoming = incoming.replace(b'upstream.B', b'upstream.C').replace(b'value() = 1', b'value() = 2')
+        self.assertIsNone(sync.additive_kotlin_imports(base, fork, incoming))
+        self.assertIsNone(sync.additive_kotlin_imports(base, fork, base.replace(b'fixture.A', b'upstream.C')))
+
+    def test_protected_add_add_is_not_automatically_resolved(self):
+        path = '.github/workflows/ci.yml'
+        self.write(path, 'fork workflow\n')
+        self.base = self.commit('fork workflow')
+        incoming = self.incoming({path: 'upstream workflow\n'})
+        report = self.plan(incoming)
+        with self.assertRaisesRegex(sync.SyncError, 'conflict'):
+            sync.prepare_merge(self.repo, self.base, incoming, 'v1.17.0', report=report)
+        self.assertEqual(report['auto_resolutions'], [])
+        self.assertEqual(report['conflicts'][0]['owner'], 'protected')
+        self.clean()
+
     def test_delete_modify_conflict_preserves_missing_stage(self):
         self.write(SAFE,'fork edit\n');self.base=self.commit('fork edit')
         incoming=self.incoming({SAFE:None});report=self.plan(incoming)

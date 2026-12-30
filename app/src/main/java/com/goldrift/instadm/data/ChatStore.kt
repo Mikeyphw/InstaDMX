@@ -7,6 +7,7 @@ import io.github.mikeyphw.instadmx.media.restrictedNotice
 import androidx.room.withTransaction
 import com.goldrift.instadm.data.db.AppMetaEntity
 import com.goldrift.instadm.data.db.AttachmentEntity
+import com.goldrift.instadm.data.db.BlockedUserEntity
 import com.goldrift.instadm.data.db.InstaDmDatabase
 import com.goldrift.instadm.data.db.MessageEntity
 import com.goldrift.instadm.data.db.MessageStatus
@@ -110,6 +111,7 @@ class ChatStore(
     private val messageDao = db.messages()
     private val pinnedMessageDao = db.pinnedMessages()
     private val readReceiptDao = db.readReceipts()
+    private val blockedUserDao = db.blockedUsers()
     private val metaDao = db.appMeta()
 
     @Volatile
@@ -199,6 +201,9 @@ class ChatStore(
     /** Per-participant read watermarks, used for the group seen avatars. */
     fun observeReadReceipts(threadId: String): Flow<List<ReadReceiptEntity>> =
         readReceiptDao.observeThread(threadId)
+
+    /** Accounts blocked from this app, newest first. */
+    fun observeBlockedUsers(): Flow<List<BlockedUserEntity>> = blockedUserDao.observeAll()
 
     fun observeThreadMeta(threadId: String): Flow<ThreadWithParticipants?> =
         threadDao.observeThread(threadId)
@@ -591,6 +596,26 @@ class ChatStore(
         }
     }
 
+    /** Returns the short thread FBID used by web GraphQL queries, or empty if unknown. */
+    suspend fun threadFbid(threadId: String): String {
+        if (threadId.isBlank()) return ""
+        return threadDao.thread(threadId)?.let { it.threadFbid.ifBlank { it.id } }.orEmpty()
+    }
+
+    /** Caches the active chat theme for a conversation; an empty ID clears it. */
+    suspend fun updateChatTheme(threadId: String, themeId: String, themeJson: String) {
+        if (threadId.isBlank()) return
+        val normalizedId = themeId.trim()
+        val now = clock()
+        db.withTransaction {
+            val existing = threadDao.thread(threadId) ?: return@withTransaction
+            if (existing.chatThemeId == normalizedId && existing.chatThemeJson == themeJson) {
+                return@withTransaction
+            }
+            threadDao.updateChatTheme(threadId, normalizedId, themeJson, now)
+        }
+    }
+
     /** Moves a thread between system folders (`INBOX`, `PENDING`, `SPAM`). */
     suspend fun updateFolder(threadId: String, systemFolder: String, folder: String = "") {
         val normalized = systemFolder.trim().uppercase()
@@ -648,6 +673,16 @@ class ChatStore(
             db.outbox().deleteForThread(threadId)
             threadDao.deleteThread(threadId)
         }
+    }
+
+    suspend fun saveBlockedUser(user: BlockedUserEntity) {
+        if (user.igId.isBlank()) return
+        blockedUserDao.upsert(user.copy(blockedAt = user.blockedAt.takeIf { it > 0 } ?: clock()))
+    }
+
+    suspend fun removeBlockedUser(igId: String) {
+        if (igId.isBlank()) return
+        blockedUserDao.delete(igId)
     }
 
     /** Applies a `message.new` realtime event. */
@@ -1557,6 +1592,8 @@ private data class ParsedThreadFields(
             },
             adminUserIds = previous?.adminUserIds.orEmpty(),
             viewerIsAdmin = previous?.viewerIsAdmin ?: false,
+            chatThemeId = previous?.chatThemeId.orEmpty(),
+            chatThemeJson = previous?.chatThemeJson.orEmpty(),
             updatedAt = now,
         )
     }

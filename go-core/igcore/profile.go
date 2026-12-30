@@ -55,6 +55,7 @@ func (c *Client) GetProfile(ctx context.Context, igid string) (*ProfileView, err
 }
 
 func newProfileView(user *slidetypes.User) *ProfileView {
+	blocking := user.FriendshipStatus.Blocking != nil && *user.FriendshipStatus.Blocking
 	return &ProfileView{
 		ProtocolVersion: ProtocolVersion,
 		IGID:            strings.TrimSpace(user.ID),
@@ -64,7 +65,7 @@ func newProfileView(user *slidetypes.User) *ProfileView {
 		AvatarURL:       strings.TrimSpace(user.ProfilePicURL),
 		IsVerified:      user.IsVerified,
 		Following:       user.FriendshipStatus.Following,
-		Blocking:        user.FriendshipStatus.Blocking,
+		Blocking:        blocking,
 		IsRestricted:    user.FriendshipStatus.IsRestricted,
 	}
 }

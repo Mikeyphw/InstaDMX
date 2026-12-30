@@ -3,6 +3,7 @@ package igcore
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"image"
 	"image/color"
@@ -411,7 +412,7 @@ func TestResolveMediaItem(t *testing.T) {
 			CarouselMedia: []*responses.Items{
 				{
 					ID: "111_999",
-					Pk: "111",
+					Pk: json.Number("111"),
 					ImageVersions2: responses.ImageVersions2{
 						Candidates: []responses.Candidates{
 							{URL: "https://cdn.example/slide1.jpg", Width: 1080, Height: 1080},
@@ -420,7 +421,7 @@ func TestResolveMediaItem(t *testing.T) {
 				},
 				{
 					ID: "222_999",
-					Pk: "222",
+					Pk: json.Number("222"),
 					VideoVersions: []responses.VideoVersions{
 						{URL: "https://cdn.example/slide2.mp4", Width: 720, Height: 900},
 					},
@@ -466,8 +467,8 @@ func TestResolveMediaItem(t *testing.T) {
 }
 
 func TestSelectStoryItem(t *testing.T) {
-	first := &responses.ReelItem{Items: responses.Items{Pk: "100", ID: "100_42"}}
-	second := &responses.ReelItem{Items: responses.Items{Pk: "200", ID: "200_42"}}
+	first := &responses.ReelItem{Items: responses.Items{Pk: json.Number("100"), ID: "100_42"}}
+	second := &responses.ReelItem{Items: responses.Items{Pk: json.Number("200"), ID: "200_42"}}
 
 	t.Run("matches story by pk in Reels map", func(t *testing.T) {
 		resp := &responses.ReelInfoResponse{
@@ -479,7 +480,7 @@ func TestSelectStoryItem(t *testing.T) {
 		if err != nil {
 			t.Fatalf("selectStoryItem: %v", err)
 		}
-		if got.Pk != "200" {
+		if got.Pk.String() != "200" {
 			t.Errorf("pk = %q, want 200", got.Pk)
 		}
 	})
@@ -494,7 +495,7 @@ func TestSelectStoryItem(t *testing.T) {
 		if err != nil {
 			t.Fatalf("selectStoryItem: %v", err)
 		}
-		if got.Pk != "200" {
+		if got.Pk.String() != "200" {
 			t.Errorf("pk = %q, want 200", got.Pk)
 		}
 	})
@@ -523,6 +524,14 @@ func TestParseSharedMediaTarget(t *testing.T) {
 		parsed := parseSharedMediaTarget("987", "", "https://www.instagram.com/p/POST_1/?carousel_share_child_media_id=555")
 		if parsed.isStory || parsed.mediaID != "987" || parsed.shortcode != "POST_1" || parsed.carouselMediaID != "555" {
 			t.Errorf("parsed = %+v", parsed)
+		}
+	})
+
+	t.Run("missing media ID derives from reel shortcode", func(t *testing.T) {
+		shortcode, expectedID := randomTestShortcodeAndID(t)
+		parsed := parseSharedMediaTarget("", "", "https://www.instagram.com/reel/"+shortcode+"/")
+		if parsed.isStory || parsed.mediaID != expectedID || parsed.shortcode != shortcode {
+			t.Errorf("parsed = %+v, want media ID %s and shortcode %s", parsed, expectedID, shortcode)
 		}
 	})
 }
@@ -831,6 +840,23 @@ func TestDownloadMediaPartRunsConcurrently(t *testing.T) {
 	close(errs)
 	for err := range errs {
 		t.Fatalf("downloadMediaPart: %v", err)
+	}
+}
+
+func TestReadMediaFileNormalizesM4AVoiceMimeType(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "voice.m4a")
+	// ISO BMFF ftyp box with the M4A brand; mimetype detects this as audio/x-m4a.
+	data := []byte("\x00\x00\x00\x18ftypM4A \x00\x00\x00\x00M4A mp42isom")
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatalf("write m4a: %v", err)
+	}
+
+	file, err := readMediaFile(path)
+	if err != nil {
+		t.Fatalf("readMediaFile: %v", err)
+	}
+	if file.MimeType != "audio/mp4" {
+		t.Errorf("MimeType = %q, want audio/mp4", file.MimeType)
 	}
 }
 

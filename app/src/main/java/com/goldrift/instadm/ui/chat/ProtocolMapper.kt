@@ -88,6 +88,8 @@ fun ThreadWithParticipants.toConversation(
         isMuted = thread.isMuted,
         isPinned = thread.isPinned,
         pinnedMessages = previous?.pinnedMessages.orEmpty(),
+        chatThemeId = thread.chatThemeId,
+        chatTheme = parseStoredChatTheme(thread.chatThemeJson),
     )
 }
 
