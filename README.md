@@ -52,11 +52,12 @@ for your phone. It runs on Android 7.0 and later, and most phones need
   `noBackupFilesDir`, out of backups.
 - Inbox with cached previews, avatars, unread badges, group attribution, and pull
   to refresh. It loads 20 conversations and fetches older ones as you scroll.
-  Long-pressing a conversation lets you pin, mute, or delete the chat from your
-  inbox, and deletions from other clients sync live.
+  Long-pressing a direct chat lets you pin, mute, block, or delete it, and
+  deletions from other clients sync live.
 - Message requests and spam folders live in the account menu. Requests suppress
   read receipts until accepted, and can be accepted into the inbox, deleted, or
-  marked as spam; folder changes from other clients sync live.
+  marked as spam; folder changes from other clients sync live. The same menu lists
+  blocked accounts and lets you unblock them.
 - Search for an account from the inbox and open its chat, even if you have never
   messaged it. Backing out without sending leaves no trace, because the thread
   joins the inbox only after the first message creates it.
@@ -66,6 +67,9 @@ for your phone. It runs on Android 7.0 and later, and most phones need
 - Per-chat nicknames set in Instagram replace the account name in a chat's
   header, member list, sender labels, and notifications. They are read-only
   here; setting or clearing one needs Instagram's own app.
+- Chat themes can be picked per conversation from the chat header. The picker
+  loads Instagram's theme catalog, applies the colors and background to the
+  chat, and can return the chat to the default theme.
 - Instagram Notes sit in a tray at the top of the inbox. Tap a note to reply
   to it, or tap your own bubble to post or delete your note. Turn Notes off
   in Settings to hide the tray completely.
@@ -96,8 +100,10 @@ for your phone. It runs on Android 7.0 and later, and most phones need
   activity status is visible. The app reports your own active status while open
   and stops both sending and polling when backgrounded or when Show online
   status is turned off in Settings.
-- Settings cover appearance, chat behavior, background sync, notification
-  previews, and clearing cached media. They stay on the device across logouts.
+- Settings are grouped into Appearance, Privacy, Chats, Media, Notifications,
+  and About, covering theme, presence, reaction and notes behavior, voice
+  playback, media cache, background sync, previews, updates, and diagnostics.
+  They stay on the device across logouts.
   The fork provides a staged visual editor, profile import/export, adaptive sync
   settings and configurable inbox appearance; changes apply only after confirmation.
 - Read receipts can stay off while you read; sending a message still marks the
@@ -113,9 +119,11 @@ for your phone. It runs on Android 7.0 and later, and most phones need
   or demote admins, add accounts, remove members if you are an admin, and leave.
   Name, photo, membership, and admin changes from other clients update live.
 - Share cards for posts, stories, reels, and pages: the preview sits on top and a
-  tracking-free link underneath. Instagram links read `/reel/…`, `/p/…`, or
-  `/stories/…`, and tapping the link strip still opens the full URL. Tapping a
-  reel, post, or story cover resolves and opens its image or video in the viewer.
+  tracking-free link underneath. A reel shared from a comment shows the commenter
+  and comment between the cover and the link. Instagram links read `/reel/…`,
+  `/p/…`, or `/stories/…`, and tapping the link strip still opens the full URL.
+  Tapping a reel, post, or story cover resolves and opens its image or video in
+  the viewer.
 - Realtime delivery through a foreground `dataSync`/`remoteMessaging` service, so
   messages, edits, deletes, reactions, receipts, and typing arrive with the app in
   the background. The sync cursor and reconnection state persist encrypted across
@@ -147,7 +155,8 @@ for your phone. It runs on Android 7.0 and later, and most phones need
 - Validates and normalizes cookies, and exports rotated session cookies after a
   successful call.
 - `mailbox`, `thread` (with older-page cursors), `send`, `send-media`, `send-new`,
-  `media`, `mark-read`, `react`, `edit`, `unsend`, `mute`, `pin`, `add-members`,
+  `media`, `mark-read`, `react`, `edit`, `unsend`, `mute`, `block`, `pin`,
+  `add-members`,
   `remove-member`, `leave`, `create-group`, `edit-title`, `edit-avatar`,
   `remove-avatar`, `add-admins`, `remove-admins`, and `watch`.
 - A durable CLI outbox (`outbox list/retry/remove`) that reuses the original OTID.

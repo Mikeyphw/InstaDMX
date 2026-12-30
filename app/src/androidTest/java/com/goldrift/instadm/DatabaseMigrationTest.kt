@@ -670,6 +670,40 @@ class DatabaseMigrationTest {
         }
     }
 
+    @Test
+    fun createsBlockedUsersTableOnV18ToV19() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        context.deleteDatabase(TEST_DB)
+        val helper = FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(context)
+                .name(TEST_DB)
+                .callback(object : SupportSQLiteOpenHelper.Callback(18) {
+                    override fun onCreate(db: SupportSQLiteDatabase) = Unit
+
+                    override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+                })
+                .build(),
+        )
+        try {
+            val db = helper.writableDatabase
+            InstaDmDatabase.MIGRATION_18_19.migrate(db)
+            db.execSQL(
+                "INSERT INTO blocked_users (ig_id, fbid, name, username, avatar_url, blocked_at) " +
+                    "VALUES ('ig-maya', 100, 'Maya Chen', 'maya.chen', '', 1700000000000)",
+            )
+            db.query(
+                "SELECT name, username FROM blocked_users WHERE ig_id = 'ig-maya'",
+            ).use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals("Maya Chen", cursor.getString(0))
+                assertEquals("maya.chen", cursor.getString(1))
+            }
+        } finally {
+            helper.close()
+            context.deleteDatabase(TEST_DB)
+        }
+    }
+
     private companion object {
         const val TEST_DB = "instadm-migration-test"
         const val V13_MESSAGES =

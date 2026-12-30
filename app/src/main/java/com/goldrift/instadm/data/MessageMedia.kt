@@ -49,9 +49,9 @@ data class MessageMedia(
     val targetUrl: String = "",
     /** Instagram's accessibility description for a sticker. */
     val altText: String = "",
-    /** Track title of a music share. */
+    /** Music track title, or the commenter when a reel is shared from a comment. */
     val title: String = "",
-    /** Artist line of a music share. */
+    /** Music artist, or the comment text when a reel is shared from a comment. */
     val subtitle: String = "",
 ) {
     internal val limitedPolicy: LimitedMediaPolicy
@@ -94,6 +94,16 @@ data class MessageMedia(
     val isPost: Boolean get() = !isRestricted && type == "post"
     val isStory: Boolean get() = !isRestricted && type == "story"
     val isSharedMedia: Boolean get() = isReel || isPost || isStory
+
+    /** Comment carried by a shared reel, unavailable for restricted attachments. */
+    val shareComment: ShareComment?
+        get() {
+            if (!isSharedMedia) return null
+            val author = title.trim()
+            val text = subtitle.trim()
+            if (author.isEmpty() && text.isEmpty()) return null
+            return ShareComment(author, text)
+        }
 
     /** An external or unresolvable XMA share rendered as a link card. */
     val isLink: Boolean
@@ -181,6 +191,9 @@ data class MessageMedia(
         const val MAX_ASPECT_RATIO = 1.8f
     }
 }
+
+/** Author and text of a reel shared from a comment. */
+data class ShareComment(val author: String, val text: String)
 
 /** Coordinates of an Instagram live-location share. */
 data class LiveLocation(val latitude: Double, val longitude: Double)

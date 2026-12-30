@@ -1,0 +1,1499 @@
+diff --git a/go-core/README.md b/go-core/README.md
+index 101ac52e39173567e914dbd36ea0d38348b4443d..14ed0ca128038a8423f1feb9f0a0ca237ee736b4 100644
+--- a/go-core/README.md
++++ b/go-core/README.md
+@@ -4,7 +4,7 @@ The desktop protocol lab for the Instagram DM implementation: a CLI that validat
+ exported Instagram cookies, lists DM threads, reads recent messages, sends text and
+ images/files,
+ adds/removes reactions, edits and unsends messages, marks threads read, downloads
+-attachments, mutes/pins/deletes threads, manages group members and admins, creates groups,
++attachments, mutes/pins/deletes threads, sets chat themes, manages group members and admins, creates groups,
+ renames them, sets or removes group photos, starts new DMs by recipient FBID, persists
+ pending sends in a local outbox, and watches the DGW realtime stream.
+ 
+@@ -15,10 +15,10 @@ The Android app embeds this core through the gomobile wrapper in `mobile/`, whic
+ 
+ The protocol implementation comes from
+ [`go.mau.fi/mautrix-meta`](https://github.com/mautrix/meta), pinned to a specific
+-upstream commit:
++upstream release:
+ 
+ ```text
+-v0.2609.1-0.20261002183013-0e6bf6c054c0
++v0.2612.0
+ ```
+ 
+ `mautrix-meta` is AGPL-3.0. If this code is distributed, the corresponding source and
+@@ -169,6 +169,10 @@ go run ./cmd/igcli mute <thread-id> --seconds 0 --cookies ~/.config/instadm/cook
+ go run ./cmd/igcli pin <thread-id> --cookies ~/.config/instadm/cookies.json
+ go run ./cmd/igcli pin <thread-id> --off --cookies ~/.config/instadm/cookies.json
+ 
++# Block and unblock an account by IG user ID
++go run ./cmd/igcli block <user-ig-id> --cookies ~/.config/instadm/cookies.json
++go run ./cmd/igcli block <user-ig-id> --unblock --cookies ~/.config/instadm/cookies.json
++
+ # Notes: list the tray, post a note (replaces your active one), delete by tray item ID
+ go run ./cmd/igcli notes --cookies ~/.config/instadm/cookies.json
+ go run ./cmd/igcli note-create "hello" --cookies ~/.config/instadm/cookies.json
+@@ -236,6 +240,7 @@ Flags:
+ | `--message-id <id>` | `mark-read`: mark read up to this message, default newest |
+ | `--remove` | `react`: remove the reaction instead of adding it |
+ | `--seconds <n>` | `mute`: -1 forever, 0 unmute, or a positive duration, default `-1` |
++| `--unblock` | `block`: unblock the account instead of blocking it |
+ | `--off` | `pin`: unpin instead of pin; `typing`: send stopped typing |
+ | `--spam` | `delete-thread`: move future message requests from this sender to spam |
+ | `--save <path>` | `media`: download the selected attachment to this file |
+@@ -285,9 +290,11 @@ never produces a `seen` flag. Media messages also get a `media` array with attac
+ FBIDs, full and preview CDN URLs, dimensions, and duration where available. Native reel,
+ post, and story shares are normalized as `kind=reel`, `kind=post`, and `kind=story` with
+ matching media items carrying `target_id`, `target_url`, and `shortcode` (when present)
+-so clients can resolve the underlying image or video on demand; shares without a
+-resolvable media ID and external-page shares stay as a `link` media item whose `url` is
+-the target. A share with no URL (for example Instagram's expired-story
++so clients can resolve the underlying image or video on demand. When the payload
++omits `target_id`, the numeric media ID is decoded from the public URL shortcode; a
++reel shared from a comment also carries the commenter in `title` and the comment in
++`subtitle`. External-page shares and shares with no resolvable media ID stay as a
++`link` media item whose `url` is the target. A share with no URL (for example Instagram's expired-story
+ placeholder) keeps its kind with an `-unavailable` suffix (`kind=story-unavailable`) and
+ uses the XMA eyebrow/caption text (`"Shared X's story"`, `"Story unavailable"`) as the
+ message body, so clients can render a notice instead of an empty bubble; `media_count`
+@@ -386,8 +393,8 @@ through `FetchMedia` (`/api/v1/media/<id>/info/`, selecting the shared slide whe
+ (`/api/v1/feed/reels_media/`, falling back to `FetchMedia` when no `reel_id` is present).
+ For video, the largest rendition up to 1080p is preferred, with a smaller fallback when
+ every rendition is larger; photo posts and photo stories pick the largest image candidate.
+-External link shares (and shares without a media ID) are listed with their target URL but
+-cannot be downloaded as media; `--save` returns an error. The source bytes may be
++External link shares and shares with no resolvable media ID or shortcode are listed
++with their target URL but cannot be downloaded as media; `--save` returns an error. The source bytes may be
+ recompressed by the CDN, so compare decoded pixels rather than file hashes. Both listing
+ and downloading search the newest 100 messages unless a recently loaded thread page
+ already contains the message; older media messages need a paginated lookup in a later
+@@ -429,6 +436,10 @@ report the state returned by the server. The mailbox output exposes mute and pin
+ `is_muted` and `is_pinned`, and `watch` emits `thread.mute`, `thread.pin`, and
+ `thread.delete` deltas when another client changes them.
+ 
++`block` blocks or unblocks an account using its Instagram user ID (`ig_id` from `search`
++output, not a thread ID or FBID). `--unblock` reverses a block. It reports `ig_id` and
++the resulting `blocked` state; the CLI keeps no local blocked-user list.
++
+ `add-members`, `remove-member`, and `leave` manage group thread membership using the
+ short thread ID. `add-members` and `remove-member` take Instagram user IDs (`ig_id`
+ from `search --json` or `thread --json`), not FBIDs. Instagram requires group admin
+@@ -521,7 +532,11 @@ defer client.StopWatch()
+ | `EditJSON(threadID, messageID, text, otid, timeoutSeconds)` | Edit result JSON |
+ | `UnsendJSON(threadID, messageID, timeoutSeconds)` | Unsend result JSON |
+ | `MuteJSON(threadID, muteSeconds, timeoutSeconds)` | Mute/unmute result JSON |
++| `BlockUserJSON(igID, blocked, timeoutSeconds)` | Block/unblock result JSON |
+ | `PinJSON(threadID, pin, timeoutSeconds)` | Pin/unpin result JSON |
++| `ChatThemesJSON(threadFBID, timeoutSeconds)` | Theme catalog and active theme data JSON for a conversation |
++| `SetChatThemeJSON(threadIGID, themeID, timeoutSeconds)` | Set a conversation's chat theme |
++| `ClearChatThemeJSON(threadIGID, timeoutSeconds)` | Return a conversation to the default chat theme |
+ | `DeleteThreadJSON(threadID, markAsSpam, timeoutSeconds)` | Delete thread result JSON |
+ | `AcceptMessageRequestJSON(threadID, timeoutSeconds)` | Accept message request result JSON |
+ | `AddMembersJSON(threadID, userIGIDsJSON, timeoutSeconds)` | Add one or more accounts (JSON array of IG user IDs) to a group |
+diff --git a/go-core/cmd/igcli/main.go b/go-core/cmd/igcli/main.go
+index 328091d813298b83ff0529d5cf8a2b2b84f6945a..6146f4670cbd99c4c9dae13ac37de8e29cf517c6 100644
+--- a/go-core/cmd/igcli/main.go
++++ b/go-core/cmd/igcli/main.go
+@@ -42,6 +42,7 @@ Usage:
+   igcli outbox retry --path <outbox.json> [--id <otid>] [flags]
+   igcli outbox remove --path <outbox.json> --id <otid> [flags]
+   igcli mute <thread-id> --cookies <path> [flags]
++  igcli block <user-ig-id> --cookies <path> [flags]
+   igcli pin <thread-id> --cookies <path> [flags]
+   igcli delete-thread <thread-id> --cookies <path> [flags]
+   igcli accept-request <thread-id> --cookies <path> [flags]
+@@ -75,6 +76,7 @@ Commands:
+   media         List or download media attachments from a message
+   outbox        List, retry, or remove pending sends
+   mute          Mute or unmute a thread
++  block         Block or unblock an account by IG user ID
+   pin           Pin or unpin a thread
+   delete-thread Delete a thread from your inbox
+   add-members   Add one or more accounts (by IG user ID) to a group thread
+@@ -213,6 +215,8 @@ func run(args []string, stdout, stderr io.Writer) error {
+ 		return runOutbox(args[1:], stdout, stderr)
+ 	case "mute":
+ 		return runMute(args[1:], stdout, stderr)
++	case "block":
++		return runBlock(args[1:], stdout, stderr)
+ 	case "pin":
+ 		return runPin(args[1:], stdout, stderr)
+ 	case "delete-thread":
+@@ -1288,6 +1292,54 @@ func runMedia(args []string, stdout, stderr io.Writer) error {
+ 	return nil
+ }
+ 
++func runBlock(args []string, stdout, stderr io.Writer) error {
++	if len(args) > 1 && !strings.HasPrefix(args[0], "-") {
++		args = append(append([]string{}, args[1:]...), args[0])
++	}
++
++	flags := flag.NewFlagSet("block", flag.ContinueOnError)
++	flags.SetOutput(stderr)
++	var options commonOptions
++	addCommonFlags(flags, &options)
++	unblock := flags.Bool("unblock", false, "unblock instead of block")
++	flags.Usage = func() {
++		fmt.Fprint(stderr, usage)
++	}
++
++	if err := flags.Parse(args); err != nil {
++		if errors.Is(err, flag.ErrHelp) {
++			return nil
++		}
++		return err
++	}
++	if flags.NArg() != 1 {
++		return errors.New("usage: igcli block <user-ig-id> --cookies <path> [--unblock]")
++	}
++	igid := strings.TrimSpace(flags.Arg(0))
++	if igid == "" {
++		return errors.New("target IG ID is required")
++	}
++
++	client, err := newClient(options, stderr, nil)
++	if err != nil {
++		return err
++	}
++	defer client.Close()
++
++	ctx, cancel := commandContext(options.timeout)
++	defer cancel()
++
++	result, err := client.SetUserBlocked(ctx, igid, !*unblock)
++	if err != nil {
++		return describeError(err)
++	}
++	if options.jsonOutput {
++		return encodeJSON(stdout, result)
++	}
++	printBlockResult(stdout, result)
++	return nil
++}
++
+ func runMute(args []string, stdout, stderr io.Writer) error {
+ 	if len(args) > 1 && !strings.HasPrefix(args[0], "-") {
+ 		args = append(append([]string{}, args[1:]...), args[0])
+@@ -2515,6 +2567,12 @@ func printSearchResults(w io.Writer, result *igcore.SearchView) {
+ 	}
+ }
+ 
++func printBlockResult(w io.Writer, result *igcore.BlockResult) {
++	fmt.Fprintln(w, "Account block status updated")
++	fmt.Fprintf(w, "  ig id: %s\n", valueOrDash(result.IGID))
++	fmt.Fprintf(w, "  blocked: %t\n", result.Blocked)
++}
++
+ func printMuteResult(w io.Writer, result *igcore.MuteResult) {
+ 	fmt.Fprintln(w, "Thread mute updated")
+ 	fmt.Fprintf(w, "  thread: %s\n", valueOrDash(result.ThreadID))
+diff --git a/go-core/go.mod b/go-core/go.mod
+index 133d07766389c9625cfea59e45679480f80b13c4..4aa5ba12a66b6917d4adf2cb487e2e0232edee30 100644
+--- a/go-core/go.mod
++++ b/go-core/go.mod
+@@ -3,18 +3,18 @@ module github.com/goldrift/instadm/go-core
+ go 1.27.1
+ 
+ require (
+-	github.com/gabriel-vasile/mimetype v1.4.15
++	github.com/gabriel-vasile/mimetype v1.4.16
+ 	github.com/rs/zerolog v1.35.1
+-	go.mau.fi/mautrix-meta v0.2609.1-0.20261002183013-0e6bf6c054c0
+-	go.mau.fi/util v0.10.2-0.20260918225449-a4c0d5b86aa8
++	go.mau.fi/mautrix-meta v0.2612.0
++	go.mau.fi/util v0.12.0
+ )
+ 
+ require (
+ 	filippo.io/edwards25519 v1.2.0 // indirect
+ 	github.com/andybalholm/brotli v1.2.4 // indirect
+-	github.com/apache/thrift v0.24.0 // indirect
++	github.com/apache/thrift v0.25.0 // indirect
+ 	github.com/beeper/poly1305 v0.0.0-20250815183548-d4eede7bbf3c // indirect
+-	github.com/coder/websocket v1.8.15 // indirect
++	github.com/coder/websocket v1.8.16 // indirect
+ 	github.com/coreos/go-systemd/v22 v22.7.0 // indirect
+ 	github.com/google/flatbuffers v25.12.19+incompatible // indirect
+ 	github.com/google/go-querystring v1.2.0 // indirect
+@@ -24,34 +24,34 @@ require (
+ 	github.com/klauspost/compress v1.20.0 // indirect
+ 	github.com/mattn/go-colorable v0.1.15 // indirect
+ 	github.com/mattn/go-isatty v0.0.20 // indirect
+-	github.com/petermattis/goid v0.0.0-20260918085751-abfca077860b // indirect
++	github.com/petermattis/goid v0.0.0-20261216001037-62aa10022a66 // indirect
+ 	github.com/quic-go/qpack v0.6.0 // indirect
+-	github.com/quic-go/quic-go v0.61.0 // indirect
++	github.com/quic-go/quic-go v0.64.1 // indirect
+ 	github.com/refraction-networking/utls v1.8.2 // indirect
+ 	github.com/rs/xid v1.6.0 // indirect
+-	github.com/tidwall/gjson v1.20.0 // indirect
+-	github.com/tidwall/match v1.1.1 // indirect
+-	github.com/tidwall/pretty v1.2.1 // indirect
+-	github.com/tidwall/sjson v1.2.5 // indirect
+-	github.com/yuin/goldmark v1.8.6 // indirect
++	github.com/tidwall/gjson v1.21.3 // indirect
++	github.com/tidwall/match v1.2.0 // indirect
++	github.com/tidwall/pretty v1.3.1 // indirect
++	github.com/tidwall/sjson v1.2.12 // indirect
++	github.com/yuin/goldmark v1.8.8 // indirect
+ 	go.mau.fi/zeroconfig v0.2.0 // indirect
+-	golang.org/x/crypto v0.58.0 // indirect
+-	golang.org/x/exp v0.0.0-20261014143641-f0251eb4aa3e // indirect
++	golang.org/x/crypto v0.62.0 // indirect
++	golang.org/x/exp v0.0.0-20261214193729-c46b427933ef // indirect
+ 	golang.org/x/mobile v0.0.0-20261011034528-197770444867 // indirect
+-	golang.org/x/mod v0.42.0 // indirect
+-	golang.org/x/net v0.61.0 // indirect
+-	golang.org/x/sync v0.24.0 // indirect
+-	golang.org/x/sys v0.49.0 // indirect
+-	golang.org/x/text v0.43.0 // indirect
+-	golang.org/x/tools v0.52.0 // indirect
++	golang.org/x/mod v0.44.0 // indirect
++	golang.org/x/net v0.65.0 // indirect
++	golang.org/x/sync v0.25.0 // indirect
++	golang.org/x/sys v0.51.0 // indirect
++	golang.org/x/text v0.45.0 // indirect
++	golang.org/x/tools v0.54.0 // indirect
+ 	google.golang.org/protobuf v1.36.12 // indirect
+ 	gopkg.in/natefinch/lumberjack.v2 v2.2.1 // indirect
+ 	gopkg.in/yaml.v3 v3.0.1 // indirect
+-	maunium.net/go/mautrix v0.31.1-0.20260925133620-c6024bacd2e6 // indirect
++	maunium.net/go/mautrix v0.34.0 // indirect
+ )
+ 
+ // mautrix-meta pins a patched req fork. Replace directives in a dependency
+ // module are ignored, so the core must repeat it here.
+-replace github.com/imroc/req/v3 => github.com/beeper/req/v3 v3.0.0-20260925135712-b49593750e56
++replace github.com/imroc/req/v3 => github.com/beeper/req/v3 v3.0.0-20261112020631-42bebc180e13
+ 
+ tool golang.org/x/mobile/cmd/gobind
+diff --git a/go-core/go.sum b/go-core/go.sum
+index 19e0ef1023f7f4a00d177a6c5d1ccc004e96b4a5..a8b3f080e0fccdf9939c2abc042a5b44815a07ef 100644
+--- a/go-core/go.sum
++++ b/go-core/go.sum
+@@ -4,18 +4,18 @@ github.com/DATA-DOG/go-sqlmock v1.5.2 h1:OcvFkGmslmlZibjAjaHm3L//6LiuBgolP7Oputl
+ github.com/DATA-DOG/go-sqlmock v1.5.2/go.mod h1:88MAG/4G7SMwSE3CeA0ZKzrT5CiOU3OJ+JlNzwDqpNU=
+ github.com/andybalholm/brotli v1.2.4 h1:649LN6qF+/7JJYNN3Wdu4Dt5PS6eC/yP/Go3Bb0/AHI=
+ github.com/andybalholm/brotli v1.2.4/go.mod h1:rzTDkvFWvIrjDXZHkuS16NPggd91W3kUSvPlQ1pLaKY=
+-github.com/apache/thrift v0.24.0 h1:zy31L1a49QTNB2bG1BBfMXol3yJrTH975G3pPubQVLQ=
+-github.com/apache/thrift v0.24.0/go.mod h1:zPt6WxgvTOM6hF92y8C+MkEM5LMxZuk4JcQOiU4Esvs=
++github.com/apache/thrift v0.25.0 h1:6LLlvoPjy8Cc/0b5TYRcTR3RZa2W0at3WQRcOkDwVGs=
++github.com/apache/thrift v0.25.0/go.mod h1:4lwyToijD9T70w7GlevFk7FnpY60Wv8I8krMkF6FkAo=
+ github.com/beeper/poly1305 v0.0.0-20250815183548-d4eede7bbf3c h1:Axyrzr6L42CLNJIQq0S87UhgK0Hq+4hCed4rc6sDdao=
+ github.com/beeper/poly1305 v0.0.0-20250815183548-d4eede7bbf3c/go.mod h1:mo9x0FBxrMo75mAnk1ALdXrHfe8NG3C25CFDf4RSRpc=
+-github.com/beeper/req/v3 v3.0.0-20260925135712-b49593750e56 h1:VQTcNnqViZfzYJtDue7HUF9Y979KdafTdJkX/DPasSQ=
+-github.com/beeper/req/v3 v3.0.0-20260925135712-b49593750e56/go.mod h1:1nX+ECJqEyUXbQHlubo2nKckcfIF7L8+xrG4k4gx1F4=
+-github.com/coder/websocket v1.8.15 h1:6B2JPeOGlpff2Uz6vOEH1Vzpi0iUz20A+lPVhPHtNUA=
+-github.com/coder/websocket v1.8.15/go.mod h1:NX3SzP+inril6yawo5CQXx8+fk145lPDC6pumgx0mVg=
++github.com/beeper/req/v3 v3.0.0-20261112020631-42bebc180e13 h1:7A5E9Uz5uORbuYPnTagsL2aiDmA5Xb54Db33/3RT6hg=
++github.com/beeper/req/v3 v3.0.0-20261112020631-42bebc180e13/go.mod h1:1nX+ECJqEyUXbQHlubo2nKckcfIF7L8+xrG4k4gx1F4=
++github.com/coder/websocket v1.8.16 h1:3u7G2/C4IF5ncN2CgWFzJDxi6r2YcAkrH4iuhW9Ufwo=
++github.com/coder/websocket v1.8.16/go.mod h1:slZlZ2RCpBuY7SoXP2ua+STdhFHqyi8S9HbNrP06H18=
+ github.com/coreos/go-systemd/v22 v22.7.0 h1:LAEzFkke61DFROc7zNLX/WA2i5J8gYqe0rSj9KI28KA=
+ github.com/coreos/go-systemd/v22 v22.7.0/go.mod h1:xNUYtjHu2EDXbsxz1i41wouACIwT7Ybq9o0BQhMwD0w=
+-github.com/gabriel-vasile/mimetype v1.4.15 h1:05iP/CYtZ/w455R/KZM6rZ5ieAdh99UPtd+d3YzLmaI=
+-github.com/gabriel-vasile/mimetype v1.4.15/go.mod h1:azpTcoLcDZRNgFou5j+APrqQx9HqVPWa6ijYQIIVswQ=
++github.com/gabriel-vasile/mimetype v1.4.16 h1:5izNFuvA37st1dDRAcA7TtmngBmRgiIPDmTtiEvjx1E=
++github.com/gabriel-vasile/mimetype v1.4.16/go.mod h1:3oFFwxX8kTklZwzIl2aQEDZT0lKY8xH92ST88bAwba4=
+ github.com/google/flatbuffers v25.12.19+incompatible h1:haMV2JRRJCe1998HeW/p0X9UaMTK6SDo0ffLn2+DbLs=
+ github.com/google/flatbuffers v25.12.19+incompatible/go.mod h1:1AeVuKshWv4vARoZatz6mlQ0JxURH0Kv5+zNeJKJCa8=
+ github.com/google/go-cmp v0.6.0/go.mod h1:17dUlkBOakJ0+DkrSSNjCkIjxS6bF9zb3elmeNGIjoY=
+@@ -29,85 +29,82 @@ github.com/icholy/digest v1.2.0 h1:oTbG4IsNOmidJ+421ehG7Ty93yt1yotq13kFMG569yw=
+ github.com/icholy/digest v1.2.0/go.mod h1:1P1+LzUv48ybX7bu8tVpZ2QWdd+xRuePNuGawHjwRUE=
+ github.com/klauspost/compress v1.20.0 h1:a3C1ke2ohxFymNlb2HWAHjDeKCI90scRskErZkR0ezA=
+ github.com/klauspost/compress v1.20.0/go.mod h1:LUdAzn7YLVvxLpc7y3V1m40wESHTgc1422pwwBSKYuI=
+-github.com/kr/pretty v0.3.1 h1:flRD4NNwYAUpkphVc1HcthR4KEIFJ65n8Mw5qdRn3LE=
+-github.com/kr/pretty v0.3.1/go.mod h1:hoEshYVHaxMs3cyo3Yncou5ZscifuDolrwPKZanG3xk=
+-github.com/kr/text v0.2.0 h1:5Nx0Ya0ZqY2ygV366QzturHI13Jq95ApcVaJBhpS+AY=
+-github.com/kr/text v0.2.0/go.mod h1:eLer722TekiGuMkidMxC/pM04lWEeraHUUmBw8l2grE=
+ github.com/mattn/go-colorable v0.1.15 h1:+u9SLTRGnXv73cEsnsmoZBom+dMU88B2M0aDcWy0/jY=
+ github.com/mattn/go-colorable v0.1.15/go.mod h1:6LmQG8QLFO4G5z1gPvYEzlUgJ2wF+stgPZH1UqBm1s8=
+ github.com/mattn/go-isatty v0.0.20 h1:xfD0iDuEKnDkl03q4limB+vH+GxLEtL/jb4xVJSWWEY=
+ github.com/mattn/go-isatty v0.0.20/go.mod h1:W+V8PltTTMOvKvAeJH7IuucS94S2C6jfK/D7dTCTo3Y=
+-github.com/mattn/go-sqlite3 v1.14.52 h1:wVbm2Qnf4OXkqhBTSPuCRZDRnxfbVrrmiCEroVdog8U=
+-github.com/mattn/go-sqlite3 v1.14.52/go.mod h1:6JTjA44L93a0QCyJef5YvlPoKXntQPjzWv5gtm9sB6w=
+-github.com/petermattis/goid v0.0.0-20260918085751-abfca077860b h1:OzNsuVdSWGwXvWKTtChx9ve89k4cFJ6NxYM4Aw4/f+E=
+-github.com/petermattis/goid v0.0.0-20260918085751-abfca077860b/go.mod h1:pxMtw7cyUw6B2bRH0ZBANSPg+AoSud1I1iyJHI69jH4=
++github.com/mattn/go-sqlite3 v1.14.55 h1:U2ipyCnQu8LPVzG8ukhA10DbSje3G/Dr9NOV4oGd31g=
++github.com/mattn/go-sqlite3 v1.14.55/go.mod h1:6JTjA44L93a0QCyJef5YvlPoKXntQPjzWv5gtm9sB6w=
++github.com/petermattis/goid v0.0.0-20261216001037-62aa10022a66 h1:PMqLVhK/BLnA7N5AJX+d1IiCR5p5wCScSQALYKBIfUs=
++github.com/petermattis/goid v0.0.0-20261216001037-62aa10022a66/go.mod h1:pxMtw7cyUw6B2bRH0ZBANSPg+AoSud1I1iyJHI69jH4=
+ github.com/quic-go/go-ossfuzz-seeds v0.1.0 h1:APacT+iIaNF6fd8AGEiN3bT/Jtkd2jz4v4TzM7MFjy0=
+ github.com/quic-go/go-ossfuzz-seeds v0.1.0/go.mod h1:3IOHRbJIc+L6YKMwfDtJAM9Vj9k0YY4muhuyUYk5tbk=
+ github.com/quic-go/qpack v0.6.0 h1:g7W+BMYynC1LbYLSqRt8PBg5Tgwxn214ZZR34VIOjz8=
+ github.com/quic-go/qpack v0.6.0/go.mod h1:lUpLKChi8njB4ty2bFLX2x4gzDqXwUpaO1DP9qMDZII=
+-github.com/quic-go/quic-go v0.61.0 h1:ui88A53s8MSVYLC56en0KQ17HARk+9986Dn0SBfKNvA=
+-github.com/quic-go/quic-go v0.61.0/go.mod h1:9So2anK4Tp22URSQq00k+Vo2PNkle96ycDPDHL4s9vs=
++github.com/quic-go/quic-go v0.64.1 h1:BCNTP+6x6++OPKrGST2FR3f1tycx8O3QOA3QQv09g70=
++github.com/quic-go/quic-go v0.64.1/go.mod h1:RAro2j2yN9a9EiPACLHT9IB2NXCvGQmmo/alT0yYI0w=
+ github.com/refraction-networking/utls v1.8.2 h1:j4Q1gJj0xngdeH+Ox/qND11aEfhpgoEvV+S9iJ2IdQo=
+ github.com/refraction-networking/utls v1.8.2/go.mod h1:jkSOEkLqn+S/jtpEHPOsVv/4V4EVnelwbMQl4vCWXAM=
+-github.com/rogpeppe/go-internal v1.10.0 h1:TMyTOH3F/DB16zRVcYyreMH6GnZZrwQVAoYjRBZyWFQ=
+-github.com/rogpeppe/go-internal v1.10.0/go.mod h1:UQnix2H7Ngw/k4C5ijL5+65zddjncjaFoBhdsK/akog=
+ github.com/rs/xid v1.6.0 h1:fV591PaemRlL6JfRxGDEPl69wICngIQ3shQtzfy2gxU=
+ github.com/rs/xid v1.6.0/go.mod h1:7XoLgs4eV+QndskICGsho+ADou8ySMSjJKDIan90Nz0=
+ github.com/rs/zerolog v1.35.1 h1:m7xQeoiLIiV0BCEY4Hs+j2NG4Gp2o2KPKmhnnLiazKI=
+ github.com/rs/zerolog v1.35.1/go.mod h1:EjML9kdfa/RMA7h/6z6pYmq1ykOuA8/mjWaEvGI+jcw=
+-github.com/stretchr/testify v1.12.0 h1:K6Mr6jO9JICuend/5xzTM03ydSV3vdNRYAdPSukj8uI=
+-github.com/stretchr/testify v1.12.0/go.mod h1:bOYBZb5qJ00vPzWfIqBUZPaxK8jWiXc6d3ErP4Ca9Gw=
+-github.com/tidwall/gjson v1.14.2/go.mod h1:/wbyibRr2FHMks5tjHJ5F8dMZh3AcwJEMf5vlfC0lxk=
+-github.com/tidwall/gjson v1.20.0 h1:+agJ3rEzKcCXKDKo0ml26UROcpcAlnZyjq+TjbY5Fto=
+-github.com/tidwall/gjson v1.20.0/go.mod h1:V37/opeE/JbLUOfH0QTXiNez2l0RUjYUhpT4szFQAfc=
+-github.com/tidwall/match v1.1.1 h1:+Ho715JplO36QYgwN9PGYNhgZvoUSc9X2c80KVTi+GA=
+-github.com/tidwall/match v1.1.1/go.mod h1:eRSPERbgtNPcGhD8UCthc6PmLEQXEWd3PRB5JTxsfmM=
+-github.com/tidwall/pretty v1.2.0/go.mod h1:ITEVvHYasfjBbM0u2Pg8T2nJnzm8xPwvNhhsoaGGjNU=
+-github.com/tidwall/pretty v1.2.1 h1:qjsOFOWWQl+N3RsoF5/ssm1pHmJJwhjlSbZ51I6wMl4=
+-github.com/tidwall/pretty v1.2.1/go.mod h1:ITEVvHYasfjBbM0u2Pg8T2nJnzm8xPwvNhhsoaGGjNU=
+-github.com/tidwall/sjson v1.2.5 h1:kLy8mja+1c9jlljvWTlSazM7cKDRfJuR/bOJhcY5NcY=
+-github.com/tidwall/sjson v1.2.5/go.mod h1:Fvgq9kS/6ociJEDnK0Fk1cpYF4FIW6ZF7LAe+6jwd28=
++github.com/stretchr/testify v1.12.1 h1:EuwCh5fleGS7H32xRwO3wRGT7DxrDhLAT6FF8MpWDWE=
++github.com/stretchr/testify v1.12.1/go.mod h1:MDEgiDPPsNp5cuIrHPPCyornHKgEVbtFUmoNlxoYthg=
++github.com/tidwall/gjson v1.21.3 h1:bYKfzcNCbYJyQCX44C/UlsyOWjKG4rg9hYh91T7ciyk=
++github.com/tidwall/gjson v1.21.3/go.mod h1:2lzFEfO3s+sujI1DYgqJRVT9q7qPeyGqJR4dB42gOO4=
++github.com/tidwall/match v1.2.0 h1:0pt8FlkOwjN2fPt4bIl4BoNxb98gGHN2ObFEDkrfZnM=
++github.com/tidwall/match v1.2.0/go.mod h1:eRSPERbgtNPcGhD8UCthc6PmLEQXEWd3PRB5JTxsfmM=
++github.com/tidwall/pretty v1.3.1 h1:TBuZXNmU9DsDuXrAiC6bro5cHyfNTkcEkyJSbX7tsxs=
++github.com/tidwall/pretty v1.3.1/go.mod h1:ITEVvHYasfjBbM0u2Pg8T2nJnzm8xPwvNhhsoaGGjNU=
++github.com/tidwall/sjson v1.2.12 h1:dVct2XWMDYK1TgqPZgzd1GRzY5j1U7CRprkfN/S3mpA=
++github.com/tidwall/sjson v1.2.12/go.mod h1:Rjd5WmpXlnNRQIo3+dy75gFJGiBMhW0bdnCvLIZYr44=
+ github.com/xyproto/randomstring v1.2.0 h1:y7PXAEBM3XlwJjPG2JQg4voxBYZ4+hPgRdGKCfU8wik=
+ github.com/xyproto/randomstring v1.2.0/go.mod h1:rgmS5DeNXLivK7YprL0pY+lTuhNQW3iGxZ18UQApw/E=
+-github.com/yuin/goldmark v1.8.6 h1:d0VcaP1sx9GkFVkoW+KtggpGi2KZ965i14b0+bDQST4=
+-github.com/yuin/goldmark v1.8.6/go.mod h1:ip/1k0VRfGynBgxOz0yCqHrbZXhcjxyuS66Brc7iBKg=
+-go.mau.fi/mautrix-meta v0.2609.1-0.20261002183013-0e6bf6c054c0 h1:UspUzqkiDV3FPy4ZGedmAkoAQ3Q3Tm6VcCyyJWAl1M0=
+-go.mau.fi/mautrix-meta v0.2609.1-0.20261002183013-0e6bf6c054c0/go.mod h1:YU60VKGQOKd2/7JBpggHHjdaMPrtI66HB9TB2ONtUJo=
+-go.mau.fi/util v0.10.2-0.20260918225449-a4c0d5b86aa8 h1:PxaO4u8ti7Eef1WKPAINXrcUkqKshE+n239UtbbJOn4=
+-go.mau.fi/util v0.10.2-0.20260918225449-a4c0d5b86aa8/go.mod h1:40TDo7/ekSeOjgr8KAmX31Yf4zrOF94j83WQB+u5ZPc=
++github.com/yuin/goldmark v1.8.8 h1:3d904NfCeRD2QNSLf6VB0NRJlQTiYQZG5rBdaiaA5CI=
++github.com/yuin/goldmark v1.8.8/go.mod h1:ip/1k0VRfGynBgxOz0yCqHrbZXhcjxyuS66Brc7iBKg=
++go.mau.fi/mautrix-meta v0.2612.0 h1:+m1KYiRe14XtSsQCAqnD/pDdWQA7MDNmdXxBgZSudUs=
++go.mau.fi/mautrix-meta v0.2612.0/go.mod h1:NzMTyK4if5qvhOMPmJAKpJdGSz0a/S5V+i8xUgjRVro=
++go.mau.fi/util v0.12.0 h1:SJ25LGT2bpPzQoEnUtiDfDetX4jecQnXTMKtSSFHM/s=
++go.mau.fi/util v0.12.0/go.mod h1:vTMsJgSmfkF4nGZv8J/J+i4d+T5DfODM0ny/h2APgJ8=
+ go.mau.fi/zeroconfig v0.2.0 h1:e/OGEERqVRRKlgaro7E6bh8xXiKFSXB3eNNIud7FUjU=
+ go.mau.fi/zeroconfig v0.2.0/go.mod h1:J0Vn0prHNOm493oZoQ84kq83ZaNCYZnq+noI1b1eN8w=
+ go.uber.org/mock v0.6.0 h1:hyF9dfmbgIX5EfOdasqLsWD6xqpNZlXblLB/Dbnwv3Y=
+ go.uber.org/mock v0.6.0/go.mod h1:KiVJ4BqZJaMj4svdfmHM0AUx4NJYO8ZNpPnZn1Z+BBU=
+-golang.org/x/crypto v0.58.0 h1:COkYLr4k7nDI4r6QtMML2AfzeIswWHAJthLS6K/M/54=
+-golang.org/x/crypto v0.58.0/go.mod h1:Xh+kl5A+M0gMiWDytH2Hhr5Z7WbNCpv/eB/EFgfSk+w=
+-golang.org/x/exp v0.0.0-20261014143641-f0251eb4aa3e h1:HgI6W1OolKK6tcV74is+rl9SMT0njsHlp0TbQiGXI/A=
+-golang.org/x/exp v0.0.0-20261014143641-f0251eb4aa3e/go.mod h1:DBoxwWhjaW8DJJw/YeM4zpeOKMC1FMXSblsYy+1mFSw=
++go.yaml.in/yaml/v3 v3.0.5 h1:N6y/pJk8buWs9NY5ERU2HSMfm+IuD/OtfdAnq6kESPw=
++go.yaml.in/yaml/v3 v3.0.5/go.mod h1:HVTZu1O7/Vkt2N+BFy8Zza+lnLsABggaTM2ZpNIGuKg=
++golang.org/x/crypto v0.62.0 h1:fnfBGeDTM7ALeYoo88VbAksoKfWscObCOiUvImAbwZo=
++golang.org/x/crypto v0.62.0/go.mod h1:qywgRrkk8CUzHAezvsBJWGQjrBXHTAgebh8POubonFg=
++golang.org/x/exp v0.0.0-20261214193729-c46b427933ef h1:lIpDzNkfs0p31r/ptfVr5C+tBx/pyio4ZwxcKZgmCFI=
++golang.org/x/exp v0.0.0-20261214193729-c46b427933ef/go.mod h1:yQNWZSf4gBbOR5JnOhNe004XISHw2NlzKE9YD4krasM=
+ golang.org/x/mobile v0.0.0-20261011034528-197770444867 h1:rav73cdd7OQUPgt1aIFbZQTiPNnjfueKXvfOiLCY0Ss=
+ golang.org/x/mobile v0.0.0-20261011034528-197770444867/go.mod h1:HR/iBzuQmVTl/us733QPwrqHp43a8m9ZLgyKXD3ST6U=
+-golang.org/x/mod v0.42.0 h1:ICeL3t2L30ljSPHHxDnR4fqVcBt/zR2zJAb9juavmQg=
+-golang.org/x/mod v0.42.0/go.mod h1:u5fzIrRInkL8MaO1cbRkUHT64v303YIT5KEqpNr7jRs=
+-golang.org/x/net v0.61.0 h1:RR+6j/BTBCrggOLugxa+66R8FvoN6MHlzDlZIbN9YFw=
+-golang.org/x/net v0.61.0/go.mod h1:WgDCOTH8iwtB66T4/GfI94AHo/hhdb7Hah9NDseQfiI=
+-golang.org/x/sync v0.24.0 h1:iqiDrGoDgyuvAKrhLQthUEzU/R378N78gXbBjxed7oA=
+-golang.org/x/sync v0.24.0/go.mod h1:sUUOizhqBxiL6pEWpqNLUiaJn1ShEbZ6BBqskPbjZm0=
++golang.org/x/mod v0.44.0 h1:hg0fDBZ88WVX4qybWUskhnZCKlW/QT+FsC6RL0a8DhQ=
++golang.org/x/mod v0.44.0/go.mod h1:xvLutBHi5/CniiRvjdOQFmiqkA+6W75eqB/YrRpUnVo=
++golang.org/x/net v0.65.0 h1:NiZK95UyWpPSIeZVsl5H2z+a8qIkbdgqW0FklA2Bpmw=
++golang.org/x/net v0.65.0/go.mod h1:ZX1VKpGHFtZWlJzoohc4zR6CQMLvEsAdDFWxAOLWRwQ=
++golang.org/x/sync v0.25.0 h1:dJnifr0nMV8/SBnBvdo4eSGGnrc3O4FFx6IqvtLcmRs=
++golang.org/x/sync v0.25.0/go.mod h1:sUUOizhqBxiL6pEWpqNLUiaJn1ShEbZ6BBqskPbjZm0=
+ golang.org/x/sys v0.6.0/go.mod h1:oPkhp1MJrh7nUepCBck5+mAzfO9JrbApNNgaTdGDITg=
+-golang.org/x/sys v0.49.0 h1:XbzkgYJHdqh/8m2Uu0W/dQv8nktxx4BFHp1M0gROTXA=
+-golang.org/x/sys v0.49.0/go.mod h1:hNLxWAXmnKAxqDtdwIYC4bM9oQPEecfsnNMuSxOs3og=
+-golang.org/x/text v0.43.0 h1:1QivrlhwAsnMOcqgOdl9my7s9OyZl8O5/UGUTJVXoWc=
+-golang.org/x/text v0.43.0/go.mod h1:hbSIYA/amXcRXTFSZqh8tWHEoqRvvbKPJ2uz/KU+a+s=
+-golang.org/x/tools v0.52.0 h1:ryxg4U63oaUYk7uOLTF37n43f4qgtGvqV4Ioit1BaEs=
+-golang.org/x/tools v0.52.0/go.mod h1:ItcP5UNaVGG+Yc4eIYmaFLNJ4soEopkx5Y2d4lcEurs=
++golang.org/x/sys v0.51.0 h1:GiQbI5SIsPK6ijvHbEJTccHfVpu1NeUOzk2I0ojkU/s=
++golang.org/x/sys v0.51.0/go.mod h1:hNLxWAXmnKAxqDtdwIYC4bM9oQPEecfsnNMuSxOs3og=
++golang.org/x/text v0.45.0 h1:cld7bVBlRl50y3P0xk8sJHwwJGrV9w1Nl2dBJV9SHvs=
++golang.org/x/text v0.45.0/go.mod h1:HyjXI45nxFL2/k49Jgo8aVuS9htpab6JRFtRaNntmaU=
++golang.org/x/tools v0.54.0 h1:tT+OZzQ57B3lzu8qJEP7Wuw9EENlPGHJp/r5wQk2JYY=
++golang.org/x/tools v0.54.0/go.mod h1:yM00D0osYal/XCryfZXls84vNTsvWhi1iUF433evBo8=
++golang.org/x/tools/go/expect v0.1.1-deprecated h1:jpBZDwmgPhXsKZC6WhL20P4b/wmnpsEAGHaNy0n/rJM=
++golang.org/x/tools/go/expect v0.1.1-deprecated/go.mod h1:eihoPOH+FgIqa3FpoTwguz/bVUSGBlGQU67vpBeOrBY=
++golang.org/x/tools/go/packages/packagestest v0.1.1-deprecated h1:1h2MnaIAIXISqTFKdENegdpAgUXz6NrPEsbIeWaBRvM=
++golang.org/x/tools/go/packages/packagestest v0.1.1-deprecated/go.mod h1:RVAQXBGNv1ib0J382/DPCRS/BPnsGebyM1Gj5VSDpG8=
+ google.golang.org/protobuf v1.36.12 h1:pJOKDDOyeXErUroCihFAd5LQuwXBSpVnKGrj5o/fwxc=
+ google.golang.org/protobuf v1.36.12/go.mod h1:HTf+CrKn2C3g5S8VImy6tdcUvCska2kB7j23XfzDpco=
++gopkg.in/check.v1 v0.0.0-20161208181325-20d25e280405 h1:yhCVgyC4o1eVCa2tZl7eS0r+SDo693bJlVdllGtEeKM=
+ gopkg.in/check.v1 v0.0.0-20161208181325-20d25e280405/go.mod h1:Co6ibVJAznAaIkqp8huTwlJQCZ016jof/cbN4VW5Yz0=
+-gopkg.in/check.v1 v1.0.0-20201130134442-10cb98267c6c h1:Hei/4ADfdWqJk1ZMxUNpqntNwaWcugrBjAiHlqqRiVk=
+-gopkg.in/check.v1 v1.0.0-20201130134442-10cb98267c6c/go.mod h1:JHkPIbrfpd72SG/EVd6muEfDQjcINNoR0C8j2r3qZ4Q=
+ gopkg.in/natefinch/lumberjack.v2 v2.2.1 h1:bBRl1b0OH9s/DuPhuXpNl+VtCaJXFZ5/uEFST95x9zc=
+ gopkg.in/natefinch/lumberjack.v2 v2.2.1/go.mod h1:YD8tP3GAjkrDg1eZH7EGmyESg/lsYskCTPBJVb9jqSc=
+ gopkg.in/yaml.v3 v3.0.1 h1:fxVm/GzAzEWqLHuvctI91KS9hhNmmWOoWu0XTYJS7CA=
+ gopkg.in/yaml.v3 v3.0.1/go.mod h1:K4uyk7z7BCEPqu6E+C64Yfv1cQ7kz7rIZviUmN+EgEM=
+ gotest.tools/v3 v3.5.2 h1:7koQfIKdy+I8UTetycgUqXWSDwpgv193Ka+qRsmBY8Q=
+ gotest.tools/v3 v3.5.2/go.mod h1:LtdLGcnqToBH83WByAAi/wiwSFCArdFIUV/xxN4pcjA=
+-maunium.net/go/mautrix v0.31.1-0.20260925133620-c6024bacd2e6 h1:mjCnQvFDtCJQ4mdXMmZ11Z4GG0OtL7fnbOhv8vDQHn4=
+-maunium.net/go/mautrix v0.31.1-0.20260925133620-c6024bacd2e6/go.mod h1:t97J+6KmbmeoepWOunBgpu1xIvuBpI36ebBqIbYT8Jk=
++maunium.net/go/mautrix v0.34.0 h1:T5UPC+Vly9A3yD/yr+P7QuNDyk29j+HBu/YCHDdfYVQ=
++maunium.net/go/mautrix v0.34.0/go.mod h1:mwb4fsncvMSZA6zga5LdL3YLHJ7YoXQ2gDsmeW1g8jo=
+diff --git a/go-core/igcore/block.go b/go-core/igcore/block.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..167f34226a1a5b3d4abe8997e8eadd200acf069f
+--- /dev/null
++++ b/go-core/igcore/block.go
+@@ -0,0 +1,44 @@
++package igcore
++
++import (
++	"context"
++	"errors"
++	"strings"
++)
++
++// BlockResult is the normalized result of blocking or unblocking an account.
++type BlockResult struct {
++	ProtocolVersion string `json:"protocol_version"`
++	IGID            string `json:"ig_id"`
++	Blocked         bool   `json:"blocked"`
++}
++
++// SetUserBlocked blocks or unblocks the account identified by its Instagram
++// profile ID through the pinned web GraphQL mutations.
++func (c *Client) SetUserBlocked(ctx context.Context, igid string, blocked bool) (*BlockResult, error) {
++	if c == nil || c.inner == nil {
++		return nil, errors.New("client is not initialized")
++	}
++
++	igid = strings.TrimSpace(igid)
++	if igid == "" {
++		return nil, errors.New("target IG ID is required")
++	}
++
++	if _, err := c.bootstrap(ctx); err != nil {
++		return nil, err
++	}
++
++	c.rpcMu.Lock()
++	err := c.inner.SetUserBlocked(ctx, igid, blocked)
++	c.rpcMu.Unlock()
++	if err != nil {
++		return nil, err
++	}
++
++	return &BlockResult{
++		ProtocolVersion: ProtocolVersion,
++		IGID:            igid,
++		Blocked:         blocked,
++	}, nil
++}
+diff --git a/go-core/igcore/block_test.go b/go-core/igcore/block_test.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..5b3cad5903b4c1337e8490daff746ab507c25858
+--- /dev/null
++++ b/go-core/igcore/block_test.go
+@@ -0,0 +1,83 @@
++package igcore
++
++import (
++	"context"
++	"encoding/json"
++	"io"
++	"net/http"
++	"strings"
++	"testing"
++)
++
++func TestSetUserBlockedSendsBlockMutationsAndNormalizesResult(t *testing.T) {
++	cases := []struct {
++		name        string
++		blocked     bool
++		operation   string
++		responseKey string
++	}{
++		{name: "block", blocked: true, operation: "IGDBlockUserDialogOffMsysMutation", responseKey: "xdt_block_v2"},
++		{name: "unblock", blocked: false, operation: "IGDBlockUserDialogOffMsysUnblockMutation", responseKey: "xdt_unblock"},
++	}
++	for _, tc := range cases {
++		t.Run(tc.name, func(t *testing.T) {
++			client := newProfileTestClient(t)
++			client.inner.GetHTTP().SetTransportOverride(profileRoundTrip(func(request *http.Request) (*http.Response, error) {
++				if err := request.ParseForm(); err != nil {
++					t.Fatalf("parse form: %v", err)
++				}
++				if got := request.Header.Get("x-fb-friendly-name"); got != tc.operation {
++					t.Errorf("x-fb-friendly-name = %q, want %q", got, tc.operation)
++				}
++				var variables map[string]any
++				if err := json.Unmarshal([]byte(request.Form.Get("variables")), &variables); err != nil {
++					t.Fatalf("decode variables: %v", err)
++				}
++				if got := variables["target_user_id"]; got != "17841400000000001" {
++					t.Errorf("target_user_id = %v, want 17841400000000001", got)
++				}
++				if tc.blocked && variables["surface"] != "direct_thread_info" {
++					t.Errorf("surface = %v, want direct_thread_info", variables["surface"])
++				}
++				if !tc.blocked {
++					if _, ok := variables["surface"]; ok {
++						t.Errorf("unblock should not set surface, got %v", variables)
++					}
++				}
++				return &http.Response{
++					StatusCode: http.StatusOK,
++					Header:     http.Header{"Content-Type": []string{"application/json"}},
++					Body:       io.NopCloser(strings.NewReader(`{"data":{"` + tc.responseKey + `":true}}`)),
++				}, nil
++			}))
++
++			result, err := client.SetUserBlocked(context.Background(), " 17841400000000001 ", tc.blocked)
++			if err != nil {
++				t.Fatalf("SetUserBlocked: %v", err)
++			}
++			if result.ProtocolVersion != ProtocolVersion {
++				t.Errorf("protocol_version = %q, want %q", result.ProtocolVersion, ProtocolVersion)
++			}
++			if result.IGID != "17841400000000001" {
++				t.Errorf("ig_id = %q, want 17841400000000001", result.IGID)
++			}
++			if result.Blocked != tc.blocked {
++				t.Errorf("blocked = %v, want %v", result.Blocked, tc.blocked)
++			}
++		})
++	}
++}
++
++func TestSetUserBlockedValidation(t *testing.T) {
++	var nilClient *Client
++	if _, err := nilClient.SetUserBlocked(context.Background(), "42", true); err == nil ||
++		!strings.Contains(err.Error(), "client is not initialized") {
++		t.Errorf("nil client error = %v", err)
++	}
++
++	client := newProfileTestClient(t)
++	if _, err := client.SetUserBlocked(context.Background(), "  ", true); err == nil ||
++		!strings.Contains(err.Error(), "target IG ID is required") {
++		t.Errorf("blank target IG ID error = %v", err)
++	}
++}
+diff --git a/go-core/igcore/media.go b/go-core/igcore/media.go
+index ced0b4a5b031cc9dd951afd6e335e50bc49cc761..390029f4a92d939afe3bfa1421c1320f539fc3ea 100644
+--- a/go-core/igcore/media.go
++++ b/go-core/igcore/media.go
+@@ -433,6 +433,7 @@ func newMediaData(filename, mimeType string, data []byte) (*mediaFile, error) {
+ 	if mimeType == "" {
+ 		mimeType = "application/octet-stream"
+ 	}
++	mimeType = normalizeMediaMimeType(mimeType)
+ 	if err := validateMediaType(mimeType); err != nil {
+ 		return nil, err
+ 	}
+@@ -454,6 +455,16 @@ func newMediaData(filename, mimeType string, data []byte) (*mediaFile, error) {
+ 	}, nil
+ }
+ 
++// Instagram voice notes use audio/mp4, while mimetype reports M4A files as
++// audio/x-m4a. Normalize the alias before validation so .m4a uploads reach the
++// voice path with the MIME type Instagram expects.
++func normalizeMediaMimeType(mimeType string) string {
++	if strings.EqualFold(mimeType, "audio/x-m4a") || strings.EqualFold(mimeType, "audio/m4a") {
++		return "audio/mp4"
++	}
++	return mimeType
++}
++
+ func validateMediaType(mimeType string) error {
+ 	switch mimeType {
+ 	case "image/jpeg", "image/png", "image/gif", "image/webp",
+@@ -676,6 +687,11 @@ func parseSharedMediaTarget(mediaID, shortcode, targetURL string) sharedMediaTar
+ 			target.shortcode = match[1]
+ 		}
+ 	}
++	if target.mediaID == "" {
++		if decoded, ok := decodeInstagramShortcode(target.shortcode); ok {
++			target.mediaID = decoded
++		}
++	}
+ 	return target
+ }
+ 
+@@ -745,7 +761,7 @@ func selectStoryItem(response *responses.ReelInfoResponse, reelID, mediaID strin
+ 		if item == nil {
+ 			continue
+ 		}
+-		if item.Pk == mediaID || item.ID == mediaID || strings.HasPrefix(item.ID, mediaID+"_") {
++		if item.Pk.String() == mediaID || item.ID == mediaID || strings.HasPrefix(item.ID, mediaID+"_") {
+ 			return item, nil
+ 		}
+ 	}
+@@ -761,7 +777,7 @@ func resolveMediaItem(item *responses.Items, carouselMediaID string) (*sharedMed
+ 			if subitem == nil {
+ 				continue
+ 			}
+-			if subitem.Pk == carouselMediaID || subitem.ID == carouselMediaID || strings.Contains(subitem.ID, carouselMediaID) {
++			if subitem.Pk.String() == carouselMediaID || subitem.ID == carouselMediaID || strings.Contains(subitem.ID, carouselMediaID) {
+ 				item = subitem
+ 				break
+ 			}
+diff --git a/go-core/igcore/media_test.go b/go-core/igcore/media_test.go
+index c79ef955da950c9523dc68bcb3c561c91a766d70..220658376ad42133ea9d06634a7b35cd06d31a50 100644
+--- a/go-core/igcore/media_test.go
++++ b/go-core/igcore/media_test.go
+@@ -3,6 +3,7 @@ package igcore
+ import (
+ 	"bytes"
+ 	"context"
++	"encoding/json"
+ 	"errors"
+ 	"image"
+ 	"image/color"
+@@ -411,7 +412,7 @@ func TestResolveMediaItem(t *testing.T) {
+ 			CarouselMedia: []*responses.Items{
+ 				{
+ 					ID: "111_999",
+-					Pk: "111",
++					Pk: json.Number("111"),
+ 					ImageVersions2: responses.ImageVersions2{
+ 						Candidates: []responses.Candidates{
+ 							{URL: "https://cdn.example/slide1.jpg", Width: 1080, Height: 1080},
+@@ -420,7 +421,7 @@ func TestResolveMediaItem(t *testing.T) {
+ 				},
+ 				{
+ 					ID: "222_999",
+-					Pk: "222",
++					Pk: json.Number("222"),
+ 					VideoVersions: []responses.VideoVersions{
+ 						{URL: "https://cdn.example/slide2.mp4", Width: 720, Height: 900},
+ 					},
+@@ -466,8 +467,8 @@ func TestResolveMediaItem(t *testing.T) {
+ }
+ 
+ func TestSelectStoryItem(t *testing.T) {
+-	first := &responses.ReelItem{Items: responses.Items{Pk: "100", ID: "100_42"}}
+-	second := &responses.ReelItem{Items: responses.Items{Pk: "200", ID: "200_42"}}
++	first := &responses.ReelItem{Items: responses.Items{Pk: json.Number("100"), ID: "100_42"}}
++	second := &responses.ReelItem{Items: responses.Items{Pk: json.Number("200"), ID: "200_42"}}
+ 
+ 	t.Run("matches story by pk in Reels map", func(t *testing.T) {
+ 		resp := &responses.ReelInfoResponse{
+@@ -479,7 +480,7 @@ func TestSelectStoryItem(t *testing.T) {
+ 		if err != nil {
+ 			t.Fatalf("selectStoryItem: %v", err)
+ 		}
+-		if got.Pk != "200" {
++		if got.Pk.String() != "200" {
+ 			t.Errorf("pk = %q, want 200", got.Pk)
+ 		}
+ 	})
+@@ -494,7 +495,7 @@ func TestSelectStoryItem(t *testing.T) {
+ 		if err != nil {
+ 			t.Fatalf("selectStoryItem: %v", err)
+ 		}
+-		if got.Pk != "200" {
++		if got.Pk.String() != "200" {
+ 			t.Errorf("pk = %q, want 200", got.Pk)
+ 		}
+ 	})
+@@ -525,6 +526,14 @@ func TestParseSharedMediaTarget(t *testing.T) {
+ 			t.Errorf("parsed = %+v", parsed)
+ 		}
+ 	})
++
++	t.Run("missing media ID derives from reel shortcode", func(t *testing.T) {
++		shortcode, expectedID := randomTestShortcodeAndID(t)
++		parsed := parseSharedMediaTarget("", "", "https://www.instagram.com/reel/"+shortcode+"/")
++		if parsed.isStory || parsed.mediaID != expectedID || parsed.shortcode != shortcode {
++			t.Errorf("parsed = %+v, want media ID %s and shortcode %s", parsed, expectedID, shortcode)
++		}
++	})
+ }
+ 
+ func TestDownloadMediaURL(t *testing.T) {
+@@ -834,6 +843,23 @@ func TestDownloadMediaPartRunsConcurrently(t *testing.T) {
+ 	}
+ }
+ 
++func TestReadMediaFileNormalizesM4AVoiceMimeType(t *testing.T) {
++	path := filepath.Join(t.TempDir(), "voice.m4a")
++	// ISO BMFF ftyp box with the M4A brand; mimetype detects this as audio/x-m4a.
++	data := []byte("\x00\x00\x00\x18ftypM4A \x00\x00\x00\x00M4A mp42isom")
++	if err := os.WriteFile(path, data, 0o600); err != nil {
++		t.Fatalf("write m4a: %v", err)
++	}
++
++	file, err := readMediaFile(path)
++	if err != nil {
++		t.Fatalf("readMediaFile: %v", err)
++	}
++	if file.MimeType != "audio/mp4" {
++		t.Errorf("MimeType = %q, want audio/mp4", file.MimeType)
++	}
++}
++
+ func TestReadMediaFileWithOverrides(t *testing.T) {
+ 	dir := t.TempDir()
+ 	path := filepath.Join(dir, "12345.m4a")
+diff --git a/go-core/igcore/presence.go b/go-core/igcore/presence.go
+index e835edc3d9e4ff2cd27c16a596f96ffdc4fbda16..2d784ecf5a3a2cccaaf15dce98a400df8f99bd9d 100644
+--- a/go-core/igcore/presence.go
++++ b/go-core/igcore/presence.go
+@@ -361,8 +361,8 @@ func (c *Client) runPresence(ctx context.Context) {
+ 			AppID:          presenceAppID,
+ 			UserID:         ownIGID,
+ 			DeviceID:       state.deviceID,
+-			OnConnect: func(ctx context.Context, _ func(error)) error {
+-				return c.establishPresence(ctx, state, sock)
++			OnConnect: func(ctx context.Context, s *dgw.Socket, _ func(error)) error {
++				return c.establishPresence(ctx, state, s)
+ 			},
+ 		})
+ 		connectedAt := time.Now()
+diff --git a/go-core/igcore/profile.go b/go-core/igcore/profile.go
+index 20c1a446d8aeb000143d40e5a9c14f86b525169b..f0004876c0a06d48bfa177b93c2a6caf8b4ead43 100644
+--- a/go-core/igcore/profile.go
++++ b/go-core/igcore/profile.go
+@@ -55,6 +55,7 @@ func (c *Client) GetProfile(ctx context.Context, igid string) (*ProfileView, err
+ }
+ 
+ func newProfileView(user *slidetypes.User) *ProfileView {
++	blocking := user.FriendshipStatus.Blocking != nil && *user.FriendshipStatus.Blocking
+ 	return &ProfileView{
+ 		ProtocolVersion: ProtocolVersion,
+ 		IGID:            strings.TrimSpace(user.ID),
+@@ -64,7 +65,7 @@ func newProfileView(user *slidetypes.User) *ProfileView {
+ 		AvatarURL:       strings.TrimSpace(user.ProfilePicURL),
+ 		IsVerified:      user.IsVerified,
+ 		Following:       user.FriendshipStatus.Following,
+-		Blocking:        user.FriendshipStatus.Blocking,
++		Blocking:        blocking,
+ 		IsRestricted:    user.FriendshipStatus.IsRestricted,
+ 	}
+ }
+diff --git a/go-core/igcore/themes.go b/go-core/igcore/themes.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..46353ae5c169ec1cf3a5c1ec34cb54f0d661b260
+--- /dev/null
++++ b/go-core/igcore/themes.go
+@@ -0,0 +1,372 @@
++package igcore
++
++import (
++	"context"
++	"errors"
++	"strings"
++
++	"go.mau.fi/mautrix-meta/pkg/messagix/graphql"
++)
++
++// Web GraphQL docs for Instagram chat themes. These are web-pinned doc IDs;
++// recapture from the logged-in web client and update here if they rotate.
++//
++// Captured 2026-12-25 from a logged-in instagram.com session.
++const (
++	chatThemesOperation  = "IGDInboxInfoThemesDialogQuery"
++	chatThemesDocID      = "28642704502069764"
++	chatThemeUpdateOp    = "useIGDUpdateChatThemeOffMsysMutation"
++	chatThemeUpdateDocID = "40992701023654377"
++	DefaultChatThemeID   = "3259963564026002"
++)
++
++var chatThemeGraphQLDocs = map[string]graphql.GraphQLDoc{
++	chatThemesOperation: {DocID: chatThemesDocID, FriendlyName: chatThemesOperation},
++	chatThemeUpdateOp:   {DocID: chatThemeUpdateDocID, FriendlyName: chatThemeUpdateOp},
++}
++
++func init() {
++	registerChatThemeDocs()
++}
++
++func registerChatThemeDocs() {
++	for name, doc := range chatThemeGraphQLDocs {
++		if _, exists := graphql.GraphQLDocs[name]; !exists {
++			graphql.GraphQLDocs[name] = doc
++		}
++	}
++}
++
++// ChatThemeAssetView holds signed CDN URLs for a theme background.
++type ChatThemeAssetView struct {
++	URL1024 string `json:"url_1024,omitempty"`
++	URL480  string `json:"url_480,omitempty"`
++}
++
++// ChatThemeEntryView is one selectable theme in the catalog.
++type ChatThemeEntryView struct {
++	ID                string                            `json:"id"`
++	Name              string                            `json:"name"`
++	Subtitle          string                            `json:"subtitle,omitempty"`
++	IsDeprecated      bool                              `json:"is_deprecated,omitempty"`
++	GradientColors    []string                          `json:"gradient_colors,omitempty"`
++	IconURL           string                            `json:"icon_url,omitempty"`
++	BackgroundAsset   *ChatThemeAssetView               `json:"background_asset,omitempty"`
++	AlternativeThemes []ChatThemeCatalogAlternativeView `json:"alternative_themes,omitempty"`
++}
++
++// ChatThemeCatalogAlternativeView is the compact alternate variant returned
++// alongside each catalog entry.
++type ChatThemeCatalogAlternativeView struct {
++	GradientColors  []string            `json:"gradient_colors,omitempty"`
++	IconURL         string              `json:"icon_url,omitempty"`
++	BackgroundAsset *ChatThemeAssetView `json:"background_asset,omitempty"`
++}
++
++// ChatThemeDataView is the resolved theme applied to a conversation, including
++// colors and background assets for rendering the chat.
++type ChatThemeDataView struct {
++	ThemeID                               string              `json:"theme_id"`
++	AppColorMode                          string              `json:"app_color_mode,omitempty"`
++	FallbackColor                         string              `json:"fallback_color,omitempty"`
++	GradientColors                        []string            `json:"gradient_colors,omitempty"`
++	BottomGradientColor                   string              `json:"bottom_gradient_color,omitempty"`
++	ThreadBackgroundColor                 string              `json:"thread_background_color,omitempty"`
++	ThreadBackgroundAsset                 *ChatThemeAssetView `json:"thread_background_asset,omitempty"`
++	IncomingMessageBubbleColor            string              `json:"incoming_message_bubble_color,omitempty"`
++	InboundMessageTextColor               string              `json:"inbound_message_text_color,omitempty"`
++	OutboundMessageTextColor              string              `json:"outbound_message_text_color,omitempty"`
++	SecondaryTextColor                    string              `json:"secondary_text_color,omitempty"`
++	NavigationBarColor                    string              `json:"navigation_bar_color,omitempty"`
++	NavigationBarIconColor                string              `json:"navigation_bar_icon_color,omitempty"`
++	NavigationBarTitleColor               string              `json:"navigation_bar_title_color,omitempty"`
++	NavigationBarSubtitleColor            string              `json:"navigation_bar_subtitle_color,omitempty"`
++	ComposerInputBackgroundColor          string              `json:"composer_input_background_color,omitempty"`
++	ComposerPlaceholderTextColor          string              `json:"composer_placeholder_text_color,omitempty"`
++	ComposerSecondaryButtonColor          string              `json:"composer_secondary_button_color,omitempty"`
++	ComposerSendButtonColors              []string            `json:"composer_send_button_colors,omitempty"`
++	SolidComposerBackgroundColor          string              `json:"solid_composer_background_color,omitempty"`
++	SolidComposerBorderColor              string              `json:"solid_composer_border_color,omitempty"`
++	EmphasisColors                        []string            `json:"emphasis_colors,omitempty"`
++	EmphasizedActionColor                 string              `json:"emphasized_action_color,omitempty"`
++	ReactionPillColor                     string              `json:"reaction_pill_color,omitempty"`
++	QuotedIncomingMessageBubbleColor      string              `json:"quoted_incoming_message_bubble_color,omitempty"`
++	ShouldShowIncomingMessageBubbleBorder bool                `json:"should_show_incoming_message_bubble_border,omitempty"`
++	SolidSeparatorColor                   string              `json:"solid_separator_color,omitempty"`
++	CornerRadius                          int                 `json:"corner_radius"`
++	CustomizedThemeAsset                  any                 `json:"customized_theme_asset,omitempty"`
++	AlternativeThemes                     []ChatThemeDataView `json:"alternative_themes,omitempty"`
++}
++
++// ChatThemesView is the catalog plus the conversation's active theme.
++type ChatThemesView struct {
++	ProtocolVersion string               `json:"protocol_version"`
++	ThreadFBID      string               `json:"thread_fbid,omitempty"`
++	Themes          []ChatThemeEntryView `json:"themes"`
++	ThemeData       *ChatThemeDataView   `json:"theme_data,omitempty"`
++}
++
++// ChatThemeUpdateResult confirms a theme set or clear. ThemeData is nil when
++// the conversation was returned to the Default (unset) theme.
++type ChatThemeUpdateResult struct {
++	ProtocolVersion string             `json:"protocol_version"`
++	ThreadFBID      string             `json:"thread_fbid,omitempty"`
++	ThemeData       *ChatThemeDataView `json:"theme_data,omitempty"`
++}
++
++// GetChatThemes fetches the selectable theme catalog and the active theme for
++// a conversation. threadFBID is the short thread ID used by the web client.
++func (c *Client) GetChatThemes(ctx context.Context, threadFBID string) (*ChatThemesView, error) {
++	if c == nil || c.inner == nil {
++		return nil, errors.New("client is not initialized")
++	}
++	threadFBID = strings.TrimSpace(threadFBID)
++	if threadFBID == "" {
++		return nil, errors.New("thread ID is required")
++	}
++	if _, err := c.bootstrap(ctx); err != nil {
++		return nil, err
++	}
++
++	variables := chatThemesVariables{ThreadID: threadFBID}
++	data, err := makeWebGraphQLRequest[*chatThemesData](ctx, c, chatThemesOperation, variables)
++	if err != nil {
++		return nil, err
++	}
++	if data == nil || data.Thread == nil {
++		return nil, errors.New("Instagram returned an empty chat themes response")
++	}
++
++	view := &ChatThemesView{
++		ProtocolVersion: ProtocolVersion,
++		ThreadFBID:      threadFBID,
++		Themes:          make([]ChatThemeEntryView, 0, len(data.Themes)),
++	}
++	if id := strings.TrimSpace(data.Thread.ID); id != "" {
++		view.ThreadFBID = id
++	}
++	for _, entry := range data.Themes {
++		view.Themes = append(view.Themes, normalizeChatThemeEntry(entry))
++	}
++	if data.Thread.ThemeData != nil {
++		view.ThemeData = normalizeChatThemeData(data.Thread.ThemeData)
++	}
++	return view, nil
++}
++
++// SetChatTheme applies themeID to the conversation. threadIGID is the numeric
++// thread IGID from ThreadView. Use ClearChatTheme (or DefaultChatThemeID) to
++// unset the theme.
++func (c *Client) SetChatTheme(ctx context.Context, threadIGID, themeID string) (*ChatThemeUpdateResult, error) {
++	if c == nil || c.inner == nil {
++		return nil, errors.New("client is not initialized")
++	}
++	threadIGID = strings.TrimSpace(threadIGID)
++	themeID = strings.TrimSpace(themeID)
++	if threadIGID == "" {
++		return nil, errors.New("thread IGID is required")
++	}
++	if themeID == "" {
++		return nil, errors.New("theme ID is required")
++	}
++	if _, err := c.bootstrap(ctx); err != nil {
++		return nil, err
++	}
++
++	variables := chatThemeUpdateVariables{ThreadIGID: threadIGID, ThemeID: themeID}
++	data, err := makeWebGraphQLRequest[*chatThemeUpdateData](ctx, c, chatThemeUpdateOp, variables)
++	if err != nil {
++		return nil, err
++	}
++	if data == nil || data.Updated == nil {
++		return nil, errors.New("Instagram returned an empty chat theme update response")
++	}
++
++	result := &ChatThemeUpdateResult{
++		ProtocolVersion: ProtocolVersion,
++		ThreadFBID:      strings.TrimSpace(data.Updated.ID),
++	}
++	if data.Updated.ThemeData != nil {
++		result.ThemeData = normalizeChatThemeData(data.Updated.ThemeData)
++	}
++	return result, nil
++}
++
++// ClearChatTheme removes the conversation's active theme by applying the
++// Default theme ID.
++func (c *Client) ClearChatTheme(ctx context.Context, threadIGID string) (*ChatThemeUpdateResult, error) {
++	return c.SetChatTheme(ctx, threadIGID, DefaultChatThemeID)
++}
++
++type chatThemesVariables struct {
++	ThreadID string `json:"threadId"`
++}
++
++type chatThemeUpdateVariables struct {
++	ThreadIGID string `json:"ig_thread_igid"`
++	ThemeID    string `json:"theme_id"`
++}
++
++type chatThemesData struct {
++	Themes []chatThemeEntryWire `json:"direct_selectable_themes"`
++	Thread *struct {
++		ID        string             `json:"id"`
++		ThemeData *chatThemeDataWire `json:"theme_data"`
++	} `json:"ig_direct_viewer_thread_from_fbid"`
++}
++
++type chatThemeUpdateData struct {
++	Updated *struct {
++		ID        string             `json:"id"`
++		ThemeData *chatThemeDataWire `json:"theme_data"`
++	} `json:"direct_update_chat_theme"`
++}
++
++type chatThemeEntryWire struct {
++	ID                string                            `json:"id"`
++	IsDeprecated      bool                              `json:"is_deprecated"`
++	Name              string                            `json:"name"`
++	Subtitle          string                            `json:"subtitle"`
++	GradientColors    []string                          `json:"gradient_colors"`
++	IconURL           string                            `json:"icon_url"`
++	BackgroundAsset   *chatThemeAssetWire               `json:"background_asset"`
++	AlternativeThemes []chatThemeCatalogAlternativeWire `json:"alternative_themes"`
++}
++
++type chatThemeCatalogAlternativeWire struct {
++	GradientColors  []string            `json:"gradient_colors"`
++	IconURL         string              `json:"icon_url"`
++	BackgroundAsset *chatThemeAssetWire `json:"background_asset"`
++}
++
++type chatThemeAssetWire struct {
++	URL1024 string `json:"url_1024"`
++	URL480  string `json:"url_480"`
++}
++
++type chatThemeDataWire struct {
++	ThemeID                               string              `json:"theme_id"`
++	AppColorMode                          string              `json:"app_color_mode"`
++	FallbackColor                         string              `json:"fallback_color"`
++	GradientColors                        []string            `json:"gradient_colors"`
++	BottomGradientColor                   string              `json:"bottom_gradient_color"`
++	ThreadBackgroundColor                 string              `json:"thread_background_color"`
++	ThreadBackgroundAsset                 *chatThemeAssetWire `json:"thread_background_asset"`
++	IncomingMessageBubbleColor            string              `json:"incoming_message_bubble_color"`
++	InboundMessageTextColor               string              `json:"inbound_message_text_color"`
++	OutboundMessageTextColor              string              `json:"outbound_message_text_color"`
++	SecondaryTextColor                    string              `json:"secondary_text_color"`
++	NavigationBarColor                    string              `json:"navigation_bar_color"`
++	NavigationBarIconColor                string              `json:"navigation_bar_icon_color"`
++	NavigationBarTitleColor               string              `json:"navigation_bar_title_color"`
++	NavigationBarSubtitleColor            string              `json:"navigation_bar_subtitle_color"`
++	ComposerInputBackgroundColor          string              `json:"composer_input_background_color"`
++	ComposerPlaceholderTextColor          string              `json:"composer_placeholder_text_color"`
++	ComposerSecondaryButtonColor          string              `json:"composer_secondary_button_color"`
++	ComposerSendButtonColors              []string            `json:"composer_send_button_colors"`
++	SolidComposerBackgroundColor          string              `json:"solid_composer_background_color"`
++	SolidComposerBorderColor              string              `json:"solid_composer_border_color"`
++	EmphasisColors                        []string            `json:"emphasis_colors"`
++	EmphasizedActionColor                 string              `json:"emphasized_action_color"`
++	ReactionPillColor                     string              `json:"reaction_pill_color"`
++	QuotedIncomingMessageBubbleColor      string              `json:"quoted_incoming_message_bubble_color"`
++	ShouldShowIncomingMessageBubbleBorder bool                `json:"should_show_incoming_message_bubble_border"`
++	SolidSeparatorColor                   string              `json:"solid_separator_color"`
++	CornerRadius                          int                 `json:"corner_radius"`
++	CustomizedThemeAsset                  any                 `json:"customized_theme_asset"`
++	AlternativeThemes                     []chatThemeDataWire `json:"alternative_themes"`
++}
++
++func normalizeChatThemeEntry(entry chatThemeEntryWire) ChatThemeEntryView {
++	view := ChatThemeEntryView{
++		ID:              strings.TrimSpace(entry.ID),
++		Name:            strings.TrimSpace(entry.Name),
++		Subtitle:        strings.TrimSpace(entry.Subtitle),
++		IsDeprecated:    entry.IsDeprecated,
++		GradientColors:  cleanChatThemeStrings(entry.GradientColors),
++		IconURL:         strings.TrimSpace(entry.IconURL),
++		BackgroundAsset: normalizeChatThemeAsset(entry.BackgroundAsset),
++	}
++	if len(entry.AlternativeThemes) > 0 {
++		view.AlternativeThemes = make([]ChatThemeCatalogAlternativeView, 0, len(entry.AlternativeThemes))
++		for _, alt := range entry.AlternativeThemes {
++			view.AlternativeThemes = append(view.AlternativeThemes, ChatThemeCatalogAlternativeView{
++				GradientColors:  cleanChatThemeStrings(alt.GradientColors),
++				IconURL:         strings.TrimSpace(alt.IconURL),
++				BackgroundAsset: normalizeChatThemeAsset(alt.BackgroundAsset),
++			})
++		}
++	}
++	return view
++}
++
++func normalizeChatThemeData(data *chatThemeDataWire) *ChatThemeDataView {
++	if data == nil {
++		return nil
++	}
++	view := &ChatThemeDataView{
++		ThemeID:                               strings.TrimSpace(data.ThemeID),
++		AppColorMode:                          strings.TrimSpace(data.AppColorMode),
++		FallbackColor:                         strings.TrimSpace(data.FallbackColor),
++		GradientColors:                        cleanChatThemeStrings(data.GradientColors),
++		BottomGradientColor:                   strings.TrimSpace(data.BottomGradientColor),
++		ThreadBackgroundColor:                 strings.TrimSpace(data.ThreadBackgroundColor),
++		ThreadBackgroundAsset:                 normalizeChatThemeAsset(data.ThreadBackgroundAsset),
++		IncomingMessageBubbleColor:            strings.TrimSpace(data.IncomingMessageBubbleColor),
++		InboundMessageTextColor:               strings.TrimSpace(data.InboundMessageTextColor),
++		OutboundMessageTextColor:              strings.TrimSpace(data.OutboundMessageTextColor),
++		SecondaryTextColor:                    strings.TrimSpace(data.SecondaryTextColor),
++		NavigationBarColor:                    strings.TrimSpace(data.NavigationBarColor),
++		NavigationBarIconColor:                strings.TrimSpace(data.NavigationBarIconColor),
++		NavigationBarTitleColor:               strings.TrimSpace(data.NavigationBarTitleColor),
++		NavigationBarSubtitleColor:            strings.TrimSpace(data.NavigationBarSubtitleColor),
++		ComposerInputBackgroundColor:          strings.TrimSpace(data.ComposerInputBackgroundColor),
++		ComposerPlaceholderTextColor:          strings.TrimSpace(data.ComposerPlaceholderTextColor),
++		ComposerSecondaryButtonColor:          strings.TrimSpace(data.ComposerSecondaryButtonColor),
++		ComposerSendButtonColors:              cleanChatThemeStrings(data.ComposerSendButtonColors),
++		SolidComposerBackgroundColor:          strings.TrimSpace(data.SolidComposerBackgroundColor),
++		SolidComposerBorderColor:              strings.TrimSpace(data.SolidComposerBorderColor),
++		EmphasisColors:                        cleanChatThemeStrings(data.EmphasisColors),
++		EmphasizedActionColor:                 strings.TrimSpace(data.EmphasizedActionColor),
++		ReactionPillColor:                     strings.TrimSpace(data.ReactionPillColor),
++		QuotedIncomingMessageBubbleColor:      strings.TrimSpace(data.QuotedIncomingMessageBubbleColor),
++		ShouldShowIncomingMessageBubbleBorder: data.ShouldShowIncomingMessageBubbleBorder,
++		SolidSeparatorColor:                   strings.TrimSpace(data.SolidSeparatorColor),
++		CornerRadius:                          data.CornerRadius,
++		CustomizedThemeAsset:                  data.CustomizedThemeAsset,
++	}
++	if len(data.AlternativeThemes) > 0 {
++		view.AlternativeThemes = make([]ChatThemeDataView, 0, len(data.AlternativeThemes))
++		for i := range data.AlternativeThemes {
++			if alt := normalizeChatThemeData(&data.AlternativeThemes[i]); alt != nil {
++				view.AlternativeThemes = append(view.AlternativeThemes, *alt)
++			}
++		}
++	}
++	return view
++}
++
++func normalizeChatThemeAsset(asset *chatThemeAssetWire) *ChatThemeAssetView {
++	if asset == nil {
++		return nil
++	}
++	view := &ChatThemeAssetView{
++		URL1024: strings.TrimSpace(asset.URL1024),
++		URL480:  strings.TrimSpace(asset.URL480),
++	}
++	if view.URL1024 == "" && view.URL480 == "" {
++		return nil
++	}
++	return view
++}
++
++func cleanChatThemeStrings(values []string) []string {
++	if len(values) == 0 {
++		return nil
++	}
++	cleaned := make([]string, len(values))
++	for i, value := range values {
++		cleaned[i] = strings.TrimSpace(value)
++	}
++	return cleaned
++}
+diff --git a/go-core/igcore/themes_test.go b/go-core/igcore/themes_test.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..420e0ea439681c66158a5fb180c0deadad9c08e1
+--- /dev/null
++++ b/go-core/igcore/themes_test.go
+@@ -0,0 +1,348 @@
++package igcore
++
++import (
++	"context"
++	"encoding/json"
++	"net/http"
++	"strings"
++	"testing"
++)
++
++const themesTestThreadFBID = "1120343610962924"
++const themesTestThreadIGID = "340282366841710301281152783508607153132"
++
++func TestGetChatThemesNormalizesCatalogAndActiveTheme(t *testing.T) {
++	const responseBody = `{
++		"data": {
++			"direct_selectable_themes": [
++				{
++					"id": "2611746739279802",
++					"is_deprecated": false,
++					"name": "Glow Pup",
++					"subtitle": "Art by Rafaela Mascaro",
++					"gradient_colors": ["FF2000B3"],
++					"icon_url": "https://cdn.example.invalid/glow-icon.jpg",
++					"background_asset": {"url_1024": "https://cdn.example.invalid/glow-bg.jpg"},
++					"alternative_themes": [{
++						"gradient_colors": ["FFBEAFFF"],
++						"icon_url": "https://cdn.example.invalid/glow-icon-dark.jpg",
++						"background_asset": {"url_1024": "https://cdn.example.invalid/glow-bg-dark.jpg"}
++					}]
++				},
++				{
++					"id": "3259963564026002",
++					"is_deprecated": false,
++					"name": "Default",
++					"subtitle": null,
++					"gradient_colors": ["FFAA00FF", "FF00AAFF"],
++					"icon_url": "",
++					"background_asset": null,
++					"alternative_themes": [{
++						"gradient_colors": ["FFFFFFFF"],
++						"icon_url": "",
++						"background_asset": null
++					}]
++				}
++			],
++			"ig_direct_viewer_thread_from_fbid": {
++				"id": "1120343610962924",
++				"theme_data": {
++					"theme_id": "2611746739279802",
++					"app_color_mode": "NORMAL",
++					"bottom_gradient_color": null,
++					"corner_radius": -1,
++					"customized_theme_asset": null,
++					"fallback_color": "FF2000B3",
++					"gradient_colors": ["FF2000B3"],
++					"inbound_message_text_color": "FF000000",
++					"incoming_message_bubble_color": "FFF5F5F5",
++					"navigation_bar_color": "FFF0E5F5",
++					"navigation_bar_icon_color": "FF000000",
++					"navigation_bar_title_color": "FF000000",
++					"navigation_bar_subtitle_color": "FF78737B",
++					"outbound_message_text_color": "FFFFFFFF",
++					"secondary_text_color": "FF000000",
++					"should_show_incoming_message_bubble_border": false,
++					"solid_separator_color": "40000000",
++					"thread_background_asset": {
++						"url_1024": "https://cdn.example.invalid/glow-bg.jpg",
++						"url_480": "https://cdn.example.invalid/glow-bg-480.jpg"
++					},
++					"thread_background_color": "FFF2E0F8",
++					"composer_input_background_color": "FFDDC0E8",
++					"composer_placeholder_text_color": "FF2000B3",
++					"composer_secondary_button_color": "FF000000",
++					"composer_send_button_colors": [],
++					"emphasis_colors": ["FF2000B3"],
++					"emphasized_action_color": "FF2000B3",
++					"quoted_incoming_message_bubble_color": "FFFAFAFA",
++					"reaction_pill_color": "FFF5F5F5",
++					"solid_composer_background_color": "FFF2E0F8",
++					"solid_composer_border_color": null,
++					"alternative_themes": [{
++						"app_color_mode": "DARK",
++						"fallback_color": "FF15FF00",
++						"gradient_colors": ["FFBEAFFF"],
++						"inbound_message_text_color": "FFFFFFFF",
++						"incoming_message_bubble_color": "FF1F284A",
++						"navigation_bar_color": "FF01010A",
++						"navigation_bar_icon_color": "FFFFFFFF",
++						"navigation_bar_title_color": "FFFFFFFF",
++						"outbound_message_text_color": "FF000000",
++						"secondary_text_color": "FFFFFFFF",
++						"should_show_incoming_message_bubble_border": false,
++						"solid_separator_color": "47FFFFFF",
++						"thread_background_asset": {
++							"url_1024": "https://cdn.example.invalid/glow-bg-dark.jpg",
++							"url_480": "https://cdn.example.invalid/glow-bg-dark-480.jpg"
++						},
++						"thread_background_color": "FF12028F",
++						"composer_input_background_color": "FF2A18CA",
++						"composer_placeholder_text_color": "FFBEAFFF",
++						"composer_secondary_button_color": "FFFFFFFF",
++						"composer_send_button_colors": [],
++						"emphasis_colors": ["FF15FF00"],
++						"emphasized_action_color": "FF15FF00",
++						"navigation_bar_subtitle_color": "FF808084",
++						"quoted_incoming_message_bubble_color": "FF101425",
++						"reaction_pill_color": "FF1F284A",
++						"solid_composer_background_color": "FF12028F",
++						"solid_composer_border_color": null
++					}]
++				}
++			}
++		}
++	}`
++
++	client := newNotesTestClient(t)
++	client.inner.GetHTTP().SetTransportOverride(notesRoundTrip(func(request *http.Request) (*http.Response, error) {
++		form := notesFormVariables(t, request)
++		if got := form.Get("doc_id"); got != "28642704502069764" {
++			t.Errorf("doc_id = %q, want 28642704502069764", got)
++		}
++		if got := form.Get("fb_api_req_friendly_name"); got != "IGDInboxInfoThemesDialogQuery" {
++			t.Errorf("friendly name = %q, want IGDInboxInfoThemesDialogQuery", got)
++		}
++		var variables struct {
++			ThreadID string `json:"threadId"`
++		}
++		if err := json.Unmarshal([]byte(form.Get("variables")), &variables); err != nil {
++			t.Fatalf("variables %q: %v", form.Get("variables"), err)
++		}
++		if variables.ThreadID != themesTestThreadFBID {
++			t.Errorf("threadId = %q, want %q", variables.ThreadID, themesTestThreadFBID)
++		}
++		return notesJSONResponse(responseBody), nil
++	}))
++
++	view, err := client.GetChatThemes(context.Background(), themesTestThreadFBID)
++	if err != nil {
++		t.Fatalf("GetChatThemes: %v", err)
++	}
++	if view.ProtocolVersion != ProtocolVersion {
++		t.Errorf("protocol_version = %q, want %q", view.ProtocolVersion, ProtocolVersion)
++	}
++	if view.ThreadFBID != themesTestThreadFBID {
++		t.Errorf("thread_fbid = %q, want %q", view.ThreadFBID, themesTestThreadFBID)
++	}
++	if len(view.Themes) != 2 {
++		t.Fatalf("themes = %d, want 2", len(view.Themes))
++	}
++
++	glow := view.Themes[0]
++	if glow.ID != "2611746739279802" || glow.Name != "Glow Pup" || glow.Subtitle != "Art by Rafaela Mascaro" {
++		t.Errorf("glow = %+v, want Glow Pup with subtitle", glow)
++	}
++	if glow.IsDeprecated {
++		t.Error("glow is_deprecated = true, want false")
++	}
++	if len(glow.GradientColors) != 1 || glow.GradientColors[0] != "FF2000B3" {
++		t.Errorf("glow gradient_colors = %v, want [FF2000B3]", glow.GradientColors)
++	}
++	if glow.IconURL != "https://cdn.example.invalid/glow-icon.jpg" {
++		t.Errorf("glow icon_url = %q", glow.IconURL)
++	}
++	if glow.BackgroundAsset == nil || glow.BackgroundAsset.URL1024 != "https://cdn.example.invalid/glow-bg.jpg" {
++		t.Errorf("glow background_asset = %+v", glow.BackgroundAsset)
++	}
++	if len(glow.AlternativeThemes) != 1 {
++		t.Fatalf("glow alternative_themes = %d, want 1", len(glow.AlternativeThemes))
++	}
++	if alt := glow.AlternativeThemes[0]; alt.IconURL != "https://cdn.example.invalid/glow-icon-dark.jpg" ||
++		alt.BackgroundAsset == nil || alt.BackgroundAsset.URL1024 != "https://cdn.example.invalid/glow-bg-dark.jpg" {
++		t.Errorf("glow alternative = %+v", alt)
++	}
++
++	def := view.Themes[1]
++	if def.ID != "3259963564026002" || def.Name != "Default" || def.Subtitle != "" || def.IconURL != "" {
++		t.Errorf("default theme = %+v, want no subtitle/icon", def)
++	}
++	if def.BackgroundAsset != nil {
++		t.Errorf("default background_asset = %+v, want nil", def.BackgroundAsset)
++	}
++	if len(def.GradientColors) != 2 || def.GradientColors[0] != "FFAA00FF" || def.GradientColors[1] != "FF00AAFF" {
++		t.Errorf("default gradient_colors = %v", def.GradientColors)
++	}
++
++	active := view.ThemeData
++	if active == nil {
++		t.Fatal("theme_data = nil, want active theme")
++	}
++	if active.ThemeID != "2611746739279802" || active.AppColorMode != "NORMAL" {
++		t.Errorf("active = %+v, want Glow Pup NORMAL", active)
++	}
++	if active.CornerRadius != -1 || active.FallbackColor != "FF2000B3" {
++		t.Errorf("active corner/fallback = %d/%q", active.CornerRadius, active.FallbackColor)
++	}
++	if active.BottomGradientColor != "" || active.SolidComposerBorderColor != "" {
++		t.Errorf("nullable colors = %q/%q, want empty", active.BottomGradientColor, active.SolidComposerBorderColor)
++	}
++	if active.IncomingMessageBubbleColor != "FFF5F5F5" || active.OutboundMessageTextColor != "FFFFFFFF" {
++		t.Errorf("bubble/text colors = %q/%q", active.IncomingMessageBubbleColor, active.OutboundMessageTextColor)
++	}
++	if active.NavigationBarColor != "FFF0E5F5" || active.NavigationBarSubtitleColor != "FF78737B" {
++		t.Errorf("nav colors = %q/%q", active.NavigationBarColor, active.NavigationBarSubtitleColor)
++	}
++	if active.ComposerInputBackgroundColor != "FFDDC0E8" || active.ReactionPillColor != "FFF5F5F5" {
++		t.Errorf("composer/reaction colors = %q/%q", active.ComposerInputBackgroundColor, active.ReactionPillColor)
++	}
++	if active.ThreadBackgroundAsset == nil ||
++		active.ThreadBackgroundAsset.URL1024 != "https://cdn.example.invalid/glow-bg.jpg" ||
++		active.ThreadBackgroundAsset.URL480 != "https://cdn.example.invalid/glow-bg-480.jpg" {
++		t.Errorf("thread_background_asset = %+v", active.ThreadBackgroundAsset)
++	}
++	if len(active.AlternativeThemes) != 1 || active.AlternativeThemes[0].AppColorMode != "DARK" {
++		t.Fatalf("active alternative_themes = %+v, want one DARK", active.AlternativeThemes)
++	}
++	dark := active.AlternativeThemes[0]
++	if dark.IncomingMessageBubbleColor != "FF1F284A" || dark.ThreadBackgroundColor != "FF12028F" {
++		t.Errorf("dark theme colors = %+v", dark)
++	}
++	if dark.ThreadBackgroundAsset == nil || dark.ThreadBackgroundAsset.URL480 != "https://cdn.example.invalid/glow-bg-dark-480.jpg" {
++		t.Errorf("dark thread_background_asset = %+v", dark.ThreadBackgroundAsset)
++	}
++}
++
++func TestGetChatThemesNullThemeData(t *testing.T) {
++	client := newNotesTestClient(t)
++	client.inner.GetHTTP().SetTransportOverride(notesRoundTrip(func(*http.Request) (*http.Response, error) {
++		return notesJSONResponse(`{
++			"data": {
++				"direct_selectable_themes": [],
++				"ig_direct_viewer_thread_from_fbid": {"id": "1120343610962924", "theme_data": null}
++			}
++		}`), nil
++	}))
++
++	view, err := client.GetChatThemes(context.Background(), themesTestThreadFBID)
++	if err != nil {
++		t.Fatalf("GetChatThemes: %v", err)
++	}
++	if view.ThemeData != nil {
++		t.Errorf("theme_data = %+v, want nil", view.ThemeData)
++	}
++	if view.Themes == nil || len(view.Themes) != 0 {
++		t.Errorf("themes = %#v, want empty slice", view.Themes)
++	}
++}
++
++func TestSetChatThemeSendsVariablesAndNormalizes(t *testing.T) {
++	const responseBody = `{
++		"data": {
++			"direct_update_chat_theme": {
++				"id": "1120343610962924",
++				"theme_data": {
++					"theme_id": "2611746739279802",
++					"app_color_mode": "NORMAL",
++					"corner_radius": -1,
++					"fallback_color": "FF2000B3",
++					"gradient_colors": ["FF2000B3"],
++					"thread_background_color": "FFF2E0F8",
++					"thread_background_asset": {"url_1024": "https://cdn.example.invalid/glow-bg.jpg"},
++					"alternative_themes": []
++				}
++			}
++		}
++	}`
++
++	client := newNotesTestClient(t)
++	client.inner.GetHTTP().SetTransportOverride(notesRoundTrip(func(request *http.Request) (*http.Response, error) {
++		form := notesFormVariables(t, request)
++		if got := form.Get("doc_id"); got != "40992701023654377" {
++			t.Errorf("doc_id = %q, want 40992701023654377", got)
++		}
++		if got := form.Get("fb_api_req_friendly_name"); got != "useIGDUpdateChatThemeOffMsysMutation" {
++			t.Errorf("friendly name = %q, want useIGDUpdateChatThemeOffMsysMutation", got)
++		}
++		var variables struct {
++			ThreadIGID string `json:"ig_thread_igid"`
++			ThemeID    string `json:"theme_id"`
++		}
++		if err := json.Unmarshal([]byte(form.Get("variables")), &variables); err != nil {
++			t.Fatalf("variables %q: %v", form.Get("variables"), err)
++		}
++		if variables.ThreadIGID != themesTestThreadIGID || variables.ThemeID != "2611746739279802" {
++			t.Errorf("variables = %+v", variables)
++		}
++		return notesJSONResponse(responseBody), nil
++	}))
++
++	result, err := client.SetChatTheme(context.Background(), themesTestThreadIGID, "2611746739279802")
++	if err != nil {
++		t.Fatalf("SetChatTheme: %v", err)
++	}
++	if result.ProtocolVersion != ProtocolVersion {
++		t.Errorf("protocol_version = %q", result.ProtocolVersion)
++	}
++	if result.ThreadFBID != themesTestThreadFBID {
++		t.Errorf("thread_fbid = %q, want %q", result.ThreadFBID, themesTestThreadFBID)
++	}
++	if result.ThemeData == nil || result.ThemeData.ThemeID != "2611746739279802" {
++		t.Fatalf("theme_data = %+v, want Glow Pup", result.ThemeData)
++	}
++	if result.ThemeData.ThreadBackgroundAsset == nil || result.ThemeData.ThreadBackgroundAsset.URL1024 != "https://cdn.example.invalid/glow-bg.jpg" {
++		t.Errorf("theme background = %+v", result.ThemeData.ThreadBackgroundAsset)
++	}
++}
++
++func TestClearChatThemeUsesDefaultTheme(t *testing.T) {
++	client := newNotesTestClient(t)
++	client.inner.GetHTTP().SetTransportOverride(notesRoundTrip(func(request *http.Request) (*http.Response, error) {
++		form := notesFormVariables(t, request)
++		var variables struct {
++			ThreadIGID string `json:"ig_thread_igid"`
++			ThemeID    string `json:"theme_id"`
++		}
++		if err := json.Unmarshal([]byte(form.Get("variables")), &variables); err != nil {
++			t.Fatalf("variables %q: %v", form.Get("variables"), err)
++		}
++		if variables.ThreadIGID != themesTestThreadIGID || variables.ThemeID != DefaultChatThemeID {
++			t.Errorf("variables = %+v, want Default theme %s", variables, DefaultChatThemeID)
++		}
++		return notesJSONResponse(`{"data":{"direct_update_chat_theme":{"id":"1120343610962924","theme_data":null}}}`), nil
++	}))
++
++	result, err := client.ClearChatTheme(context.Background(), themesTestThreadIGID)
++	if err != nil {
++		t.Fatalf("ClearChatTheme: %v", err)
++	}
++	if result.ThemeData != nil {
++		t.Errorf("theme_data = %+v, want nil", result.ThemeData)
++	}
++	if result.ThreadFBID != themesTestThreadFBID {
++		t.Errorf("thread_fbid = %q, want %q", result.ThreadFBID, themesTestThreadFBID)
++	}
++}
++
++func TestSetChatThemeValidation(t *testing.T) {
++	client := newNotesTestClient(t)
++	if _, err := client.SetChatTheme(context.Background(), "", "2611746739279802"); err == nil || !strings.Contains(err.Error(), "thread IGID") {
++		t.Errorf("empty thread IGID error = %v", err)
++	}
++	if _, err := client.SetChatTheme(context.Background(), themesTestThreadIGID, ""); err == nil || !strings.Contains(err.Error(), "theme ID") {
++		t.Errorf("empty theme ID error = %v", err)
++	}
++	if _, err := client.GetChatThemes(context.Background(), ""); err == nil || !strings.Contains(err.Error(), "thread ID") {
++		t.Errorf("empty thread ID error = %v", err)
++	}
++}

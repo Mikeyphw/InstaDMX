@@ -40,9 +40,22 @@ data class RealtimeEvent(
     /** Secondary inbox folder from `thread.folder` (e.g. `PRIMARY`, `GENERAL`). */
     val igInboxFolder: String = "",
 ) {
+    /**
+     * True when a realtime delta may have changed the thread's chat theme,
+     * either via a theme delta (`thread.theme` or an unrecognized `*Theme*`
+     * delta) or a general `admin` notice (localized theme-change banners).
+     */
+    val mayChangeChatTheme: Boolean
+        get() = threadId.isNotBlank() && when {
+            type == "thread.theme" -> true
+            type == "unknown" && rawType.contains("theme", ignoreCase = true) -> true
+            type == "message.admin" && message?.kind == "admin" -> true
+            else -> false
+        }
+
     /** True when the watch bridge should forward this event onto [RealtimeBus]. */
     val shouldPublishToBus: Boolean
-        get() = type in PUBLISHED_EVENT_TYPES
+        get() = type in PUBLISHED_EVENT_TYPES || mayChangeChatTheme
 
     companion object {
         private val PUBLISHED_EVENT_TYPES = setOf(

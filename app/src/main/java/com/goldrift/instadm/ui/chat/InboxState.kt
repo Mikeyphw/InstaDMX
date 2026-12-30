@@ -27,6 +27,7 @@ import com.goldrift.instadm.data.RecordedVoice
 import com.goldrift.instadm.data.ReplySnapshot
 import com.goldrift.instadm.data.SettingsStore
 import com.goldrift.instadm.data.ShareEnqueueResult
+import com.goldrift.instadm.data.db.BlockedUserEntity
 import com.goldrift.instadm.data.db.ParticipantEntity
 import io.github.mikeyphw.instadmx.media.currentSentCacheFile
 import io.github.mikeyphw.instadmx.media.usableCacheFile
@@ -247,6 +248,8 @@ class InboxState(
         private set
     var selectedFolder by mutableStateOf(InboxFolder.Inbox)
         private set
+    var blockedUsers by mutableStateOf<List<BlockedUser>>(emptyList())
+        private set
     var requestsPaging by mutableStateOf(FolderPagingState())
         private set
     var spamPaging by mutableStateOf(FolderPagingState())
@@ -293,42 +296,52 @@ class InboxState(
 
     /** Conversations for the currently selected folder. */
     val visibleConversations: List<Conversation>
-        get() = when (selectedFolder) {
-            InboxFolder.Inbox -> conversations
-            InboxFolder.Requests -> requestConversations
-            InboxFolder.Spam -> spamConversations
-        }
+        get() = conversationsFor(selectedFolder)
+
+    fun conversationsFor(folder: InboxFolder): List<Conversation> = when (folder) {
+        InboxFolder.Inbox -> conversations
+        InboxFolder.Requests -> requestConversations
+        InboxFolder.Spam -> spamConversations
+    }
 
     val pendingRequestCount: Int get() = requestConversations.size
     val spamRequestCount: Int get() = spamConversations.size
 
     val activeFolderStatus: InboxStatus
-        get() = when (selectedFolder) {
-            InboxFolder.Inbox -> status
-            InboxFolder.Requests -> folderStatus(requestsPaging, requestConversations)
-            InboxFolder.Spam -> folderStatus(spamPaging, spamConversations)
-        }
+        get() = statusFor(selectedFolder)
+
+    fun statusFor(folder: InboxFolder): InboxStatus = when (folder) {
+        InboxFolder.Inbox -> status
+        InboxFolder.Requests -> folderStatus(requestsPaging, requestConversations)
+        InboxFolder.Spam -> folderStatus(spamPaging, spamConversations)
+    }
 
     val activeHasMoreConversations: Boolean
-        get() = when (selectedFolder) {
-            InboxFolder.Inbox -> hasMoreConversations
-            InboxFolder.Requests -> requestsPaging.hasMore
-            InboxFolder.Spam -> spamPaging.hasMore
-        }
+        get() = hasMoreConversationsFor(selectedFolder)
+
+    fun hasMoreConversationsFor(folder: InboxFolder): Boolean = when (folder) {
+        InboxFolder.Inbox -> hasMoreConversations
+        InboxFolder.Requests -> requestsPaging.hasMore
+        InboxFolder.Spam -> spamPaging.hasMore
+    }
 
     val activeIsLoadingMore: Boolean
-        get() = when (selectedFolder) {
-            InboxFolder.Inbox -> isLoadingMoreConversations
-            InboxFolder.Requests -> requestsPaging.isLoadingMore
-            InboxFolder.Spam -> spamPaging.isLoadingMore
-        }
+        get() = isLoadingMoreConversationsFor(selectedFolder)
+
+    fun isLoadingMoreConversationsFor(folder: InboxFolder): Boolean = when (folder) {
+        InboxFolder.Inbox -> isLoadingMoreConversations
+        InboxFolder.Requests -> requestsPaging.isLoadingMore
+        InboxFolder.Spam -> spamPaging.isLoadingMore
+    }
 
     val activeMoreError: Boolean
-        get() = when (selectedFolder) {
-            InboxFolder.Inbox -> moreConversationsError
-            InboxFolder.Requests -> requestsPaging.moreError
-            InboxFolder.Spam -> spamPaging.moreError
-        }
+        get() = moreConversationsErrorFor(selectedFolder)
+
+    fun moreConversationsErrorFor(folder: InboxFolder): Boolean = when (folder) {
+        InboxFolder.Inbox -> moreConversationsError
+        InboxFolder.Requests -> requestsPaging.moreError
+        InboxFolder.Spam -> spamPaging.moreError
+    }
 
     private fun folderStatus(
         paging: FolderPagingState,
@@ -342,6 +355,23 @@ class InboxState(
 
     init {
         scope.launch { loadViewer() }
+        scope.launch {
+            chatStore.observeBlockedUsers()
+                .map { rows ->
+                    rows.map { row ->
+                        BlockedUser(
+                            igId = row.igId,
+                            fbid = row.fbid,
+                            name = row.name,
+                            username = row.username,
+                            avatarUrl = row.avatarUrl,
+                            blockedAt = row.blockedAt,
+                        )
+                    }
+                }
+                .flowOn(Dispatchers.Default)
+                .collect { blockedUsers = it }
+        }
         scope.launch {
             RealtimeBus.events.collect { event ->
                 if (event.type == "typing") applyTyping(event)
@@ -899,9 +929,12 @@ class InboxState(
         )
     }
 
+    private val themeSyncedAt = mutableMapOf<String, Long>()
+
     fun loadThread(threadId: String) {
         val conversation = conversation(threadId) ?: return
         openThread(threadId)
+        syncChatTheme(threadId)
         if (isLoading(threadId)) return
 
         val now = System.currentTimeMillis()
@@ -1845,6 +1878,85 @@ class InboxState(
     }
 
     /**
+     * Fetches the thread's live chat theme from Instagram when stale so theme
+     * changes made on other clients or by other participants appear in InstaDM.
+     */
+    private fun syncChatTheme(threadId: String) {
+        val conversation = conversation(threadId) ?: return
+        if (!conversation.canCustomizeTheme() || conversation.isMessageRequest) return
+        val now = System.currentTimeMillis()
+        val lastSynced = themeSyncedAt[threadId] ?: 0L
+        if (lastSynced > 0L && now - lastSynced < THREAD_STALE_MS) return
+        themeSyncedAt[threadId] = now
+        scope.launch {
+            runCatching {
+                val catalog = parseChatThemeCatalog(
+                    repository.loadChatThemes(conversation.threadFbid),
+                )
+                persistChatTheme(threadId, catalog.activeTheme)
+            }.onFailure { error ->
+                if (error is CancellationException) throw error
+                // Allow retry on next open when offline or transient failure.
+                themeSyncedAt.remove(threadId)
+            }
+        }
+    }
+
+    private suspend fun persistChatTheme(threadId: String, rawTheme: ChatTheme?) {
+        val theme = rawTheme?.takeUnless { it.themeId == DefaultChatThemeID }
+        val storedId = theme?.themeId.orEmpty()
+        chatStore.updateChatTheme(threadId, storedId, storedChatThemeJson(theme))
+        updateConversationSummary(threadId) {
+            if (it.chatThemeId == storedId && it.chatTheme == theme) {
+                it
+            } else {
+                it.copy(chatThemeId = storedId, chatTheme = theme)
+            }
+        }
+    }
+
+    /**
+     * Loads the global chat theme catalog plus this conversation's active
+     * theme. Returns null when the request fails or the thread is a draft.
+     */
+    suspend fun loadChatThemes(threadId: String): ChatThemeCatalog? {
+        val conversation = conversation(threadId) ?: return null
+        if (!conversation.canCustomizeTheme()) return null
+        return runCatching {
+            val catalog = parseChatThemeCatalog(repository.loadChatThemes(conversation.threadFbid))
+            themeSyncedAt[threadId] = System.currentTimeMillis()
+            persistChatTheme(threadId, catalog.activeTheme)
+            catalog
+        }.getOrNull()
+    }
+
+    /**
+     * Applies a chat theme to a conversation and caches the resolved colors.
+     * Passing [DefaultChatThemeID] removes the theme. Returns null on success
+     * or an error message on failure.
+     */
+    suspend fun setChatTheme(threadId: String, themeId: String): String? {
+        val conversation = conversation(threadId)
+            ?: return appContext.getString(R.string.chat_theme_failed)
+        if (!conversation.canCustomizeTheme()) {
+            return appContext.getString(R.string.chat_theme_failed)
+        }
+        return runCatching {
+            val response = if (themeId == DefaultChatThemeID) {
+                repository.clearChatTheme(conversation.longThreadId)
+            } else {
+                repository.setChatTheme(conversation.longThreadId, themeId)
+            }
+            themeSyncedAt[threadId] = System.currentTimeMillis()
+            persistChatTheme(threadId, parseChatThemeResponse(response))
+            null
+        }.getOrElse { error ->
+            if (error is CancellationException) throw error
+            describeError(error)
+        }
+    }
+
+    /**
      * Leaves a group thread and removes it from local storage. Returns null on
      * success or an error message on failure.
      */
@@ -1859,6 +1971,57 @@ class InboxState(
             if (error is CancellationException) throw error
             describeError(error)
         }
+    }
+
+    /**
+     * Blocks the other account in a direct conversation and removes its DM
+     * from local storage. Returns null on success or an error message.
+     */
+    suspend fun blockUser(threadId: String): String? {
+        return runCatching {
+            val target = resolveBlockTarget(threadId)
+                ?: error("No account to block in this chat")
+            repository.setUserBlocked(target.igId, true)
+            chatStore.saveBlockedUser(
+                BlockedUserEntity(
+                    igId = target.igId,
+                    fbid = target.fbid,
+                    name = target.name,
+                    username = target.username,
+                    avatarUrl = target.avatarUrl,
+                ),
+            )
+            clearThreadLocalState(threadId)
+            chatStore.deleteThread(threadId)
+            removeConversationSummary(threadId)
+            null
+        }.getOrElse { error ->
+            if (error is CancellationException) throw error
+            describeError(error)
+        }
+    }
+
+    /** Unblocks an account from the account menu list. Returns null on success or an error message. */
+    suspend fun unblockUser(igId: String): String? {
+        return runCatching {
+            repository.setUserBlocked(igId, false)
+            chatStore.removeBlockedUser(igId)
+            scope.launch { runCatching { mailboxSync.fetchAndStore() } }
+            null
+        }.getOrElse { error ->
+            if (error is CancellationException) throw error
+            describeError(error)
+        }
+    }
+
+    private suspend fun resolveBlockTarget(threadId: String): BlockTarget? {
+        val current = conversation(threadId) ?: return null
+        if (current.isGroup || current.draftRecipientFbid.isNotBlank()) return null
+        current.blockTarget()?.let { return it }
+        chatStore.ingestThread(repository.loadThread(threadId))
+        return chatStore.threadWithParticipants(threadId)
+            ?.toConversation(previous = current)
+            ?.blockTarget()
     }
 
     /**

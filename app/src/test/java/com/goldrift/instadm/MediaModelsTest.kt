@@ -1,6 +1,7 @@
 package com.goldrift.instadm
 
 import com.goldrift.instadm.data.MessageMedia
+import com.goldrift.instadm.data.ShareComment
 import com.goldrift.instadm.data.parseLiveLocation
 import com.goldrift.instadm.data.parseMedia
 import com.goldrift.instadm.data.waveformJson
@@ -290,6 +291,70 @@ class MediaModelsTest {
     }
 
     @Test
+    fun reelShareExposesItsCommentAndBlankShareHasNone() {
+        val author = randomTestToken("author")
+        val comment = randomTestToken("comment")
+        val targetId = randomTestDigits()
+        val shortcode = randomTestShortcode()
+        val commented = MessageMedia(
+            type = "reel",
+            url = "",
+            targetId = targetId,
+            shortcode = shortcode,
+            title = author,
+            subtitle = comment,
+        )
+        assertEquals(ShareComment(author, comment), commented.shareComment)
+        assertNull(MessageMedia(type = "reel", url = "").shareComment)
+        assertNull(commented.copy(viewOnce = true, viewMode = "viewed").shareComment)
+        assertNull(commented.copy(viewMode = "unknown").shareComment)
+        assertNull(
+            MessageMedia(
+                type = "link",
+                url = "https://" + randomTestToken("example") + ".invalid",
+                title = randomTestToken("page"),
+                subtitle = randomTestToken("summary"),
+            ).shareComment,
+        )
+    }
+
+    @Test
+    fun parseMediaKeepsAReelShareComment() {
+        val author = randomTestToken("author")
+        val comment = randomTestToken("comment")
+        val targetId = randomTestDigits()
+        val shortcode = randomTestShortcode()
+        val previewUrl = "https://cdn.example.invalid/" + randomTestToken("reel") + ".jpg"
+        val targetUrl = "https://www.instagram.com/reel/" + shortcode + "/"
+        val parsed = parseMedia(
+            JSONArray(
+                """
+                [
+                  {
+                    "type": "reel",
+                    "url": "",
+                    "preview_url": "$previewUrl",
+                    "target_id": "$targetId",
+                    "shortcode": "$shortcode",
+                    "target_url": "$targetUrl",
+                    "title": "$author",
+                    "subtitle": "$comment"
+                  }
+                ]
+                """.trimIndent(),
+            ),
+        )
+
+        val reel = parsed.single()
+        assertEquals("reel", reel.type)
+        assertEquals(previewUrl, reel.previewUrl)
+        assertEquals(targetId, reel.targetId)
+        assertEquals(shortcode, reel.shortcode)
+        assertEquals(targetUrl, reel.targetUrl)
+        assertEquals(ShareComment(author, comment), reel.shareComment)
+    }
+
+    @Test
     fun parseMediaKeepsAMusicShareWithItsArtworkTitleAndArtist() {
         val parsed = parseMedia(
             JSONArray(
@@ -436,5 +501,26 @@ class MediaModelsTest {
 
         assertFalse(ordinaryLink.isLiveLocation)
         assertFalse(music.isLiveLocation)
+    }
+}
+
+private fun randomTestToken(prefix: String): String {
+    val alphabet = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+    val suffix = buildString {
+        repeat(12) { append(alphabet[kotlin.random.Random.nextInt(alphabet.length)]) }
+    }
+    return "$prefix-$suffix"
+}
+
+private fun randomTestDigits(): String =
+    buildString {
+        append(kotlin.random.Random.nextInt(1, 10))
+        repeat(15) { append(kotlin.random.Random.nextInt(10)) }
+    }
+
+private fun randomTestShortcode(): String {
+    val alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+    return buildString {
+        repeat(11) { append(alphabet[kotlin.random.Random.nextInt(alphabet.length)]) }
     }
 }

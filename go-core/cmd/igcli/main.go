@@ -42,6 +42,7 @@ Usage:
   igcli outbox retry --path <outbox.json> [--id <otid>] [flags]
   igcli outbox remove --path <outbox.json> --id <otid> [flags]
   igcli mute <thread-id> --cookies <path> [flags]
+  igcli block <user-ig-id> --cookies <path> [flags]
   igcli pin <thread-id> --cookies <path> [flags]
   igcli delete-thread <thread-id> --cookies <path> [flags]
   igcli accept-request <thread-id> --cookies <path> [flags]
@@ -75,6 +76,7 @@ Commands:
   media         List or download media attachments from a message
   outbox        List, retry, or remove pending sends
   mute          Mute or unmute a thread
+  block         Block or unblock an account by IG user ID
   pin           Pin or unpin a thread
   delete-thread Delete a thread from your inbox
   add-members   Add one or more accounts (by IG user ID) to a group thread
@@ -213,6 +215,8 @@ func run(args []string, stdout, stderr io.Writer) error {
 		return runOutbox(args[1:], stdout, stderr)
 	case "mute":
 		return runMute(args[1:], stdout, stderr)
+	case "block":
+		return runBlock(args[1:], stdout, stderr)
 	case "pin":
 		return runPin(args[1:], stdout, stderr)
 	case "delete-thread":
@@ -1285,6 +1289,54 @@ func runMedia(args []string, stdout, stderr io.Writer) error {
 		return encodeJSON(stdout, result)
 	}
 	printDownloadResult(stdout, result)
+	return nil
+}
+
+func runBlock(args []string, stdout, stderr io.Writer) error {
+	if len(args) > 1 && !strings.HasPrefix(args[0], "-") {
+		args = append(append([]string{}, args[1:]...), args[0])
+	}
+
+	flags := flag.NewFlagSet("block", flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	var options commonOptions
+	addCommonFlags(flags, &options)
+	unblock := flags.Bool("unblock", false, "unblock instead of block")
+	flags.Usage = func() {
+		fmt.Fprint(stderr, usage)
+	}
+
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil
+		}
+		return err
+	}
+	if flags.NArg() != 1 {
+		return errors.New("usage: igcli block <user-ig-id> --cookies <path> [--unblock]")
+	}
+	igid := strings.TrimSpace(flags.Arg(0))
+	if igid == "" {
+		return errors.New("target IG ID is required")
+	}
+
+	client, err := newClient(options, stderr, nil)
+	if err != nil {
+		return err
+	}
+	defer client.Close()
+
+	ctx, cancel := commandContext(options.timeout)
+	defer cancel()
+
+	result, err := client.SetUserBlocked(ctx, igid, !*unblock)
+	if err != nil {
+		return describeError(err)
+	}
+	if options.jsonOutput {
+		return encodeJSON(stdout, result)
+	}
+	printBlockResult(stdout, result)
 	return nil
 }
 
@@ -2513,6 +2565,12 @@ func printSearchResults(w io.Writer, result *igcore.SearchView) {
 		fmt.Fprintf(w, "  @%s  %s\n", valueOrDash(user.Username), truncate(name, 60))
 		fmt.Fprintf(w, "    fbid: %d  ig id: %s\n", user.FBID, valueOrDash(user.IGID))
 	}
+}
+
+func printBlockResult(w io.Writer, result *igcore.BlockResult) {
+	fmt.Fprintln(w, "Account block status updated")
+	fmt.Fprintf(w, "  ig id: %s\n", valueOrDash(result.IGID))
+	fmt.Fprintf(w, "  blocked: %t\n", result.Blocked)
 }
 
 func printMuteResult(w io.Writer, result *igcore.MuteResult) {

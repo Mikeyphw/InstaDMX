@@ -15,6 +15,7 @@ import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 
@@ -32,6 +33,9 @@ val InstaDMShapes = Shapes(
     extraLargeIncreased = RoundedCornerShape(36.dp),
     extraExtraLarge = RoundedCornerShape(44.dp),
 )
+
+/** Whether the active [InstaDMTheme] is rendering in dark mode, including in-app overrides. */
+val LocalDarkTheme = staticCompositionLocalOf { false }
 
 /**
  * Dynamic color is on by default: on Android 12+ the OS generates the scheme
@@ -70,6 +74,7 @@ fun InstaDMTheme(
         typography = Typography,
     ) {
         CompositionLocalProvider(
+            LocalDarkTheme provides darkTheme,
             LocalChatAppearance provides chatAppearance,
             LocalMessageBubbleColors provides bubbles,
             content = content,

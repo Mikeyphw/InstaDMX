@@ -241,7 +241,12 @@ class VoicePlayer(context: Context) {
             positionMs >= durationMs - COMPLETION_TOLERANCE_MS
 
     private val focusListener = AudioManager.OnAudioFocusChangeListener { change ->
-        if (change <= AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) pause()
+        when {
+            shouldPauseVoiceForFocusChange(change) -> pause()
+            change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK ->
+                setPlayerVolume(DUCK_VOLUME)
+            change == AudioManager.AUDIOFOCUS_GAIN -> setPlayerVolume(1f)
+        }
     }
 
     /** Starts [file] for [note], or resumes it when it is already active. */
@@ -419,6 +424,11 @@ class VoicePlayer(context: Context) {
         }
     }
 
+    private fun setPlayerVolume(volume: Float) {
+        val current = player ?: return
+        runCatching { current.setVolume(volume, volume) }
+    }
+
     private fun stopInternal() {
         prepareGate.invalidate()
         ticker?.cancel()
@@ -498,8 +508,13 @@ class VoicePlayer(context: Context) {
     private companion object {
         const val PROGRESS_INTERVAL_MS = 80L
         const val COMPLETION_TOLERANCE_MS = 50
+        const val DUCK_VOLUME = 0.2f
     }
 }
+
+/** Notifications and other brief sounds duck rather than pause a voice note. */
+internal fun shouldPauseVoiceForFocusChange(change: Int): Boolean =
+    change == AudioManager.AUDIOFOCUS_LOSS || change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT
 
 /** Music previews take music focus; voice notes keep their speech focus. */
 private fun contentTypeFor(isMusic: Boolean): Int =
@@ -1163,7 +1178,8 @@ fun MusicCard(
     val controlDescription = stringResource(
         if (isPlaying) R.string.chat_music_pause else R.string.chat_music_play,
     )
-    val controlColor = LocalContentColor.current
+    val palette = LocalChatThemePalette.current
+    val controlColor = palette.nestedCardContent
     val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
     val openable = isOpenableLink(media.targetUrl)
@@ -1184,7 +1200,7 @@ fun MusicCard(
                 },
             )
             .clip(shape)
-            .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+            .background(palette.nestedCardContainer)
             .combinedClickable(
                 onClickLabel = if (playable) controlDescription else null,
                 onLongClickLabel = longClickLabel,
@@ -1214,7 +1230,7 @@ fun MusicCard(
                         style = MaterialTheme.typography.titleSmall.copy(
                             fontWeight = FontWeight.Bold,
                         ),
-                        color = MaterialTheme.colorScheme.onSurface,
+                        color = palette.nestedCardContent,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -1223,7 +1239,7 @@ fun MusicCard(
                     Text(
                         text = media.subtitle,
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = palette.nestedCardSecondary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         textDecoration = if (openable) TextDecoration.Underline else null,

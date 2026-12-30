@@ -1,0 +1,517 @@
+diff --git a/app/src/main/java/com/goldrift/instadm/InstaDmApplication.kt b/app/src/main/java/com/goldrift/instadm/InstaDmApplication.kt
+index 3479b9abe05704882cbbdc1af3eef40481430bcd..c3b5ac90f9b5f6058bae4c5cfb9a04b53fdb8cc7 100644
+--- a/app/src/main/java/com/goldrift/instadm/InstaDmApplication.kt
++++ b/app/src/main/java/com/goldrift/instadm/InstaDmApplication.kt
+@@ -29,8 +29,11 @@ import com.goldrift.instadm.data.SettingsStore
+ import com.goldrift.instadm.data.db.InstaDmDatabase
+ import com.goldrift.instadm.service.BackgroundSyncController
+ import com.goldrift.instadm.service.MessageNotifier
++import com.goldrift.instadm.ui.chat.DefaultChatThemeID
+ import com.goldrift.instadm.ui.chat.InboxState
+ import com.goldrift.instadm.ui.chat.VoicePlayer
++import com.goldrift.instadm.ui.chat.parseChatThemeCatalog
++import com.goldrift.instadm.ui.chat.storedChatThemeJson
+ import com.goldrift.instadm.update.UpdateManager
+ import kotlinx.coroutines.CoroutineScope
+ import kotlinx.coroutines.Dispatchers
+@@ -79,6 +82,19 @@ open class InstaDmApplication : Application(), ImageLoaderFactory {
+             syncThread = { threadId ->
+                 chatStore.ingestThread(repository.loadThread(threadId))
+             },
++            syncThreadTheme = { threadId ->
++                val threadFbid = chatStore.threadFbid(threadId)
++                if (threadFbid.isNotBlank()) {
++                    val catalog = parseChatThemeCatalog(repository.loadChatThemes(threadFbid))
++                    val active = catalog.activeTheme
++                        ?.takeUnless { it.themeId == DefaultChatThemeID }
++                    chatStore.updateChatTheme(
++                        threadId = threadId,
++                        themeId = active?.themeId.orEmpty(),
++                        themeJson = storedChatThemeJson(active),
++                    )
++                }
++            },
+         ) { mailboxSync.fetchAndStore() }
+     }
+     val outbox by lazy {
+diff --git a/app/src/main/java/com/goldrift/instadm/data/ChatStore.kt b/app/src/main/java/com/goldrift/instadm/data/ChatStore.kt
+index 4aec956fa8799e1ff04a020c2ab61f7f7d31a3e7..556eebca0d4fe00d089d2f7c6ad149e19a0c3954 100644
+--- a/app/src/main/java/com/goldrift/instadm/data/ChatStore.kt
++++ b/app/src/main/java/com/goldrift/instadm/data/ChatStore.kt
+@@ -7,6 +7,7 @@ import io.github.mikeyphw.instadmx.media.restrictedNotice
+ import androidx.room.withTransaction
+ import com.goldrift.instadm.data.db.AppMetaEntity
+ import com.goldrift.instadm.data.db.AttachmentEntity
++import com.goldrift.instadm.data.db.BlockedUserEntity
+ import com.goldrift.instadm.data.db.InstaDmDatabase
+ import com.goldrift.instadm.data.db.MessageEntity
+ import com.goldrift.instadm.data.db.MessageStatus
+@@ -110,6 +111,7 @@ class ChatStore(
+     private val messageDao = db.messages()
+     private val pinnedMessageDao = db.pinnedMessages()
+     private val readReceiptDao = db.readReceipts()
++    private val blockedUserDao = db.blockedUsers()
+     private val metaDao = db.appMeta()
+ 
+     @Volatile
+@@ -200,6 +202,9 @@ class ChatStore(
+     fun observeReadReceipts(threadId: String): Flow<List<ReadReceiptEntity>> =
+         readReceiptDao.observeThread(threadId)
+ 
++    /** Accounts blocked from this app, newest first. */
++    fun observeBlockedUsers(): Flow<List<BlockedUserEntity>> = blockedUserDao.observeAll()
++
+     fun observeThreadMeta(threadId: String): Flow<ThreadWithParticipants?> =
+         threadDao.observeThread(threadId)
+ 
+@@ -591,6 +596,26 @@ class ChatStore(
+         }
+     }
+ 
++    /** Returns the short thread FBID used by web GraphQL queries, or empty if unknown. */
++    suspend fun threadFbid(threadId: String): String {
++        if (threadId.isBlank()) return ""
++        return threadDao.thread(threadId)?.let { it.threadFbid.ifBlank { it.id } }.orEmpty()
++    }
++
++    /** Caches the active chat theme for a conversation; an empty ID clears it. */
++    suspend fun updateChatTheme(threadId: String, themeId: String, themeJson: String) {
++        if (threadId.isBlank()) return
++        val normalizedId = themeId.trim()
++        val now = clock()
++        db.withTransaction {
++            val existing = threadDao.thread(threadId) ?: return@withTransaction
++            if (existing.chatThemeId == normalizedId && existing.chatThemeJson == themeJson) {
++                return@withTransaction
++            }
++            threadDao.updateChatTheme(threadId, normalizedId, themeJson, now)
++        }
++    }
++
+     /** Moves a thread between system folders (`INBOX`, `PENDING`, `SPAM`). */
+     suspend fun updateFolder(threadId: String, systemFolder: String, folder: String = "") {
+         val normalized = systemFolder.trim().uppercase()
+@@ -650,6 +675,16 @@ class ChatStore(
+         }
+     }
+ 
++    suspend fun saveBlockedUser(user: BlockedUserEntity) {
++        if (user.igId.isBlank()) return
++        blockedUserDao.upsert(user.copy(blockedAt = user.blockedAt.takeIf { it > 0 } ?: clock()))
++    }
++
++    suspend fun removeBlockedUser(igId: String) {
++        if (igId.isBlank()) return
++        blockedUserDao.delete(igId)
++    }
++
+     /** Applies a `message.new` realtime event. */
+     suspend fun ingestRealtimeMessage(threadId: String, message: RealtimeMessage) {
+         if (threadId.isBlank() || message.id.isBlank()) return
+@@ -1557,6 +1592,8 @@ private data class ParsedThreadFields(
+             },
+             adminUserIds = previous?.adminUserIds.orEmpty(),
+             viewerIsAdmin = previous?.viewerIsAdmin ?: false,
++            chatThemeId = previous?.chatThemeId.orEmpty(),
++            chatThemeJson = previous?.chatThemeJson.orEmpty(),
+             updatedAt = now,
+         )
+     }
+diff --git a/app/src/main/java/com/goldrift/instadm/data/GoClient.kt b/app/src/main/java/com/goldrift/instadm/data/GoClient.kt
+index 57cca6b270233cb19d777a2376878af95ec1c77e..3196f8b257cc93a58fe84343d0f4ced206b6f770 100644
+--- a/app/src/main/java/com/goldrift/instadm/data/GoClient.kt
++++ b/app/src/main/java/com/goldrift/instadm/data/GoClient.kt
+@@ -60,6 +60,10 @@ class GoClient(cookiesJson: String) : Closeable {
+     fun profile(igid: String, timeoutSeconds: Int = 90): JSONObject =
+         JSONObject(client.profileJSON(igid, timeoutSeconds))
+ 
++    /** Blocks or unblocks an account by its Instagram profile ID. */
++    fun blockUser(igId: String, blocked: Boolean, timeoutSeconds: Int = 90): JSONObject =
++        JSONObject(client.blockUserJSON(igId, blocked, timeoutSeconds))
++
+     /** Fetches the Instagram Notes tray for the signed-in account. */
+     fun notesTray(timeoutSeconds: Int = 90): JSONObject =
+         JSONObject(client.notesTrayJSON(timeoutSeconds))
+@@ -238,6 +242,23 @@ class GoClient(cookiesJson: String) : Closeable {
+         timeoutSeconds: Int = 90,
+     ): JSONObject = JSONObject(client.pinJSON(threadId, pin, timeoutSeconds))
+ 
++    /** Fetches selectable chat themes plus this thread's active theme. */
++    fun chatThemes(
++        threadFbid: String,
++        timeoutSeconds: Int = 90,
++    ): JSONObject = JSONObject(client.chatThemesJSON(threadFbid, timeoutSeconds))
++
++    fun setChatTheme(
++        threadIgid: String,
++        themeId: String,
++        timeoutSeconds: Int = 90,
++    ): JSONObject = JSONObject(client.setChatThemeJSON(threadIgid, themeId, timeoutSeconds))
++
++    fun clearChatTheme(
++        threadIgid: String,
++        timeoutSeconds: Int = 90,
++    ): JSONObject = JSONObject(client.clearChatThemeJSON(threadIgid, timeoutSeconds))
++
+     fun pinMessage(
+         threadId: String,
+         messageId: String,
+diff --git a/app/src/main/java/com/goldrift/instadm/data/MessageMedia.kt b/app/src/main/java/com/goldrift/instadm/data/MessageMedia.kt
+index b1477dc2381d8a5149ad8c6bffda2c4a2df198a2..1c07edfa3aba44ad154fd7d1bb9391ff10d72330 100644
+--- a/app/src/main/java/com/goldrift/instadm/data/MessageMedia.kt
++++ b/app/src/main/java/com/goldrift/instadm/data/MessageMedia.kt
+@@ -49,9 +49,9 @@ data class MessageMedia(
+     val targetUrl: String = "",
+     /** Instagram's accessibility description for a sticker. */
+     val altText: String = "",
+-    /** Track title of a music share. */
++    /** Music track title, or the commenter when a reel is shared from a comment. */
+     val title: String = "",
+-    /** Artist line of a music share. */
++    /** Music artist, or the comment text when a reel is shared from a comment. */
+     val subtitle: String = "",
+ ) {
+     internal val limitedPolicy: LimitedMediaPolicy
+@@ -95,6 +95,16 @@ data class MessageMedia(
+     val isStory: Boolean get() = !isRestricted && type == "story"
+     val isSharedMedia: Boolean get() = isReel || isPost || isStory
+ 
++    /** Comment carried by a shared reel, unavailable for restricted attachments. */
++    val shareComment: ShareComment?
++        get() {
++            if (!isSharedMedia) return null
++            val author = title.trim()
++            val text = subtitle.trim()
++            if (author.isEmpty() && text.isEmpty()) return null
++            return ShareComment(author, text)
++        }
++
+     /** An external or unresolvable XMA share rendered as a link card. */
+     val isLink: Boolean
+         get() = !isRestricted && type == "link"
+@@ -182,6 +192,9 @@ data class MessageMedia(
+     }
+ }
+ 
++/** Author and text of a reel shared from a comment. */
++data class ShareComment(val author: String, val text: String)
++
+ /** Coordinates of an Instagram live-location share. */
+ data class LiveLocation(val latitude: Double, val longitude: Double)
+ 
+diff --git a/app/src/main/java/com/goldrift/instadm/data/ProtocolApi.kt b/app/src/main/java/com/goldrift/instadm/data/ProtocolApi.kt
+index 80032f57e876929911528d1c14be69ef55924888..df240b57a08ec21860bc7b08dafc26894be1b293 100644
+--- a/app/src/main/java/com/goldrift/instadm/data/ProtocolApi.kt
++++ b/app/src/main/java/com/goldrift/instadm/data/ProtocolApi.kt
+@@ -31,6 +31,9 @@ interface ProtocolApi {
+     /** Fetches an account profile by its Instagram profile ID. */
+     suspend fun profile(igid: String): JSONObject
+ 
++    /** Blocks or unblocks an account by its Instagram profile ID. */
++    suspend fun setUserBlocked(igId: String, blocked: Boolean): JSONObject
++
+     /** Fetches the Instagram Notes tray for the signed-in account. */
+     suspend fun loadNotesTray(): JSONObject
+ 
+@@ -133,6 +136,15 @@ interface ProtocolApi {
+     /** Pins or unpins a thread in the inbox. */
+     suspend fun setPinned(threadId: String, pinned: Boolean): JSONObject
+ 
++    /** Fetches the selectable chat themes and this conversation's active theme. */
++    suspend fun loadChatThemes(threadFbid: String): JSONObject
++
++    /** Applies a chat theme to a conversation by its numeric thread IGID. */
++    suspend fun setChatTheme(threadIgid: String, themeId: String): JSONObject
++
++    /** Restores a conversation's default chat appearance. */
++    suspend fun clearChatTheme(threadIgid: String): JSONObject
++
+     /** Deletes a thread from the viewer's inbox. */
+     suspend fun deleteThread(threadId: String, markAsSpam: Boolean = false): JSONObject
+ 
+diff --git a/app/src/main/java/com/goldrift/instadm/data/ProtocolRepository.kt b/app/src/main/java/com/goldrift/instadm/data/ProtocolRepository.kt
+index d182af7fc34db81700f2a5144f5eb5625f600fb5..5f6d2aa3cdd02374259573c5e7ffa9b9577ddba2 100644
+--- a/app/src/main/java/com/goldrift/instadm/data/ProtocolRepository.kt
++++ b/app/src/main/java/com/goldrift/instadm/data/ProtocolRepository.kt
+@@ -42,6 +42,7 @@ internal interface ProtocolBackend : Closeable {
+     fun thread(threadId: String, limit: Int, afterCursor: String = ""): JSONObject
+     fun searchUsers(query: String): JSONObject
+     fun profile(igid: String): JSONObject
++    fun blockUser(igId: String, blocked: Boolean): JSONObject
+     fun notesTray(): JSONObject
+     fun createNote(text: String): JSONObject
+     fun deleteNote(trayItemId: String): JSONObject
+@@ -91,6 +92,9 @@ internal interface ProtocolBackend : Closeable {
+     fun removeAdmins(threadId: String, userIgIds: List<String>): JSONObject
+     fun mute(threadId: String, muteSeconds: Int): JSONObject
+     fun pin(threadId: String, pinned: Boolean): JSONObject
++    fun chatThemes(threadFbid: String): JSONObject = JSONObject()
++    fun setChatTheme(threadIgid: String, themeId: String): JSONObject = JSONObject()
++    fun clearChatTheme(threadIgid: String): JSONObject = JSONObject()
+     fun deleteThread(threadId: String, markAsSpam: Boolean): JSONObject
+     fun acceptMessageRequest(threadId: String): JSONObject
+     fun downloadMedia(
+@@ -117,6 +121,8 @@ private class GoClientBackend(private val inner: GoClient) : ProtocolBackend {
+         inner.thread(threadId, limit, afterCursor)
+     override fun searchUsers(query: String): JSONObject = inner.searchUsers(query)
+     override fun profile(igid: String): JSONObject = inner.profile(igid)
++    override fun blockUser(igId: String, blocked: Boolean): JSONObject =
++        inner.blockUser(igId, blocked)
+     override fun notesTray(): JSONObject = inner.notesTray()
+     override fun createNote(text: String): JSONObject = inner.createNote(text)
+     override fun deleteNote(trayItemId: String): JSONObject = inner.deleteNote(trayItemId)
+@@ -204,6 +210,11 @@ private class GoClientBackend(private val inner: GoClient) : ProtocolBackend {
+         inner.mute(threadId, muteSeconds)
+     override fun pin(threadId: String, pinned: Boolean): JSONObject =
+         inner.pin(threadId, pinned)
++    override fun chatThemes(threadFbid: String): JSONObject = inner.chatThemes(threadFbid)
++    override fun setChatTheme(threadIgid: String, themeId: String): JSONObject =
++        inner.setChatTheme(threadIgid, themeId)
++    override fun clearChatTheme(threadIgid: String): JSONObject =
++        inner.clearChatTheme(threadIgid)
+     override fun deleteThread(threadId: String, markAsSpam: Boolean): JSONObject =
+         inner.deleteThread(threadId, markAsSpam)
+     override fun acceptMessageRequest(threadId: String): JSONObject =
+@@ -350,6 +361,10 @@ class ProtocolRepository internal constructor(
+         it.profile(igid)
+     }
+ 
++    override suspend fun setUserBlocked(igId: String, blocked: Boolean): JSONObject = withRpcClient {
++        it.blockUser(igId, blocked)
++    }
++
+     override suspend fun loadNotesTray(): JSONObject = withRpcClient { it.notesTray() }
+ 
+     override suspend fun createNote(text: String): JSONObject = withRpcClient {
+@@ -511,6 +526,15 @@ class ProtocolRepository internal constructor(
+     override suspend fun setPinned(threadId: String, pinned: Boolean): JSONObject =
+         withRpcClient { it.pin(threadId, pinned) }
+ 
++    override suspend fun loadChatThemes(threadFbid: String): JSONObject =
++        withRpcClient { it.chatThemes(threadFbid) }
++
++    override suspend fun setChatTheme(threadIgid: String, themeId: String): JSONObject =
++        withRpcClient { it.setChatTheme(threadIgid, themeId) }
++
++    override suspend fun clearChatTheme(threadIgid: String): JSONObject =
++        withRpcClient { it.clearChatTheme(threadIgid) }
++
+     override suspend fun deleteThread(threadId: String, markAsSpam: Boolean): JSONObject =
+         withRpcClient { it.deleteThread(threadId, markAsSpam) }
+ 
+diff --git a/app/src/main/java/com/goldrift/instadm/data/RealtimeEvent.kt b/app/src/main/java/com/goldrift/instadm/data/RealtimeEvent.kt
+index 930d382079b8558481660d212439ba90ed903cef..e359733975b4b00444fa248636517cac8c2a1ee3 100644
+--- a/app/src/main/java/com/goldrift/instadm/data/RealtimeEvent.kt
++++ b/app/src/main/java/com/goldrift/instadm/data/RealtimeEvent.kt
+@@ -40,9 +40,22 @@ data class RealtimeEvent(
+     /** Secondary inbox folder from `thread.folder` (e.g. `PRIMARY`, `GENERAL`). */
+     val igInboxFolder: String = "",
+ ) {
++    /**
++     * True when a realtime delta may have changed the thread's chat theme,
++     * either via a theme delta (`thread.theme` or an unrecognized `*Theme*`
++     * delta) or a general `admin` notice (localized theme-change banners).
++     */
++    val mayChangeChatTheme: Boolean
++        get() = threadId.isNotBlank() && when {
++            type == "thread.theme" -> true
++            type == "unknown" && rawType.contains("theme", ignoreCase = true) -> true
++            type == "message.admin" && message?.kind == "admin" -> true
++            else -> false
++        }
++
+     /** True when the watch bridge should forward this event onto [RealtimeBus]. */
+     val shouldPublishToBus: Boolean
+-        get() = type in PUBLISHED_EVENT_TYPES
++        get() = type in PUBLISHED_EVENT_TYPES || mayChangeChatTheme
+ 
+     companion object {
+         private val PUBLISHED_EVENT_TYPES = setOf(
+diff --git a/app/src/main/java/com/goldrift/instadm/data/RealtimeRecorder.kt b/app/src/main/java/com/goldrift/instadm/data/RealtimeRecorder.kt
+index ea9d5ce54ff20522a36bcde159918f50c278dd25..a746bb12fadf03d5f1c5d978977153bf13fea05c 100644
+--- a/app/src/main/java/com/goldrift/instadm/data/RealtimeRecorder.kt
++++ b/app/src/main/java/com/goldrift/instadm/data/RealtimeRecorder.kt
+@@ -9,6 +9,9 @@ import java.util.concurrent.atomic.AtomicBoolean
+ /** Avoid a mailbox refresh per message for a thread outside the first page. */
+ private const val UNKNOWN_THREAD_REFRESH_MS = 60_000L
+ 
++/** Coalesce a theme delta and its paired admin notice into one GraphQL fetch. */
++private const val THEME_SYNC_COALESCE_MS = 1_500L
++
+ /**
+  * Applies DGW events to Room. It is process-scoped (not tied to the UI), so a
+  * message that arrives while the foreground service is running is stored even
+@@ -19,9 +22,11 @@ class RealtimeRecorder(
+     private val scope: CoroutineScope,
+     private val onIncomingMessage: (RealtimeEvent) -> Unit = {},
+     private val syncThread: suspend (String) -> Unit = {},
++    private val syncThreadTheme: suspend (String) -> Unit = {},
+     private val refreshMailbox: suspend () -> Unit,
+ ) {
+     private val unknownThreadRefreshAt = mutableMapOf<String, Long>()
++    private val themeSyncAt = mutableMapOf<String, Long>()
+     private val reactionSyncLocks = mutableMapOf<String, Mutex>()
+     private val started = AtomicBoolean(false)
+ 
+@@ -52,6 +57,22 @@ class RealtimeRecorder(
+             "thread.folder" -> threadFolder(event)
+             "resnapshot" -> scope.launch { runCatching { refreshMailbox() } }
+         }
++        if (event.mayChangeChatTheme) {
++            scheduleThemeSync(event.threadId)
++        }
++    }
++
++    private fun scheduleThemeSync(threadId: String) {
++        if (threadId.isBlank()) return
++        scope.launch {
++            reactionLock(threadId).withLock {
++                val now = System.currentTimeMillis()
++                val last = themeSyncAt[threadId] ?: 0L
++                if (now - last < THEME_SYNC_COALESCE_MS) return@withLock
++                themeSyncAt[threadId] = now
++                runCatching { syncThreadTheme(threadId) }
++            }
++        }
+     }
+ 
+     private suspend fun threadName(event: RealtimeEvent) {
+diff --git a/app/src/main/java/com/goldrift/instadm/data/db/BlockedUserEntity.kt b/app/src/main/java/com/goldrift/instadm/data/db/BlockedUserEntity.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..09586ad3c855d5a0d7d8015170f84fe0044c970a
+--- /dev/null
++++ b/app/src/main/java/com/goldrift/instadm/data/db/BlockedUserEntity.kt
+@@ -0,0 +1,35 @@
++package com.goldrift.instadm.data.db
++
++import androidx.room.ColumnInfo
++import androidx.room.Dao
++import androidx.room.Entity
++import androidx.room.PrimaryKey
++import androidx.room.Query
++import androidx.room.Upsert
++import kotlinx.coroutines.flow.Flow
++
++/** An account blocked from this app, kept so the account menu can list it. */
++@Entity(tableName = "blocked_users")
++data class BlockedUserEntity(
++    @PrimaryKey @ColumnInfo(name = "ig_id") val igId: String,
++    val fbid: Long = 0,
++    val name: String = "",
++    val username: String = "",
++    @ColumnInfo(name = "avatar_url") val avatarUrl: String = "",
++    @ColumnInfo(name = "blocked_at") val blockedAt: Long = 0,
++)
++
++@Dao
++interface BlockedUserDao {
++    @Query("SELECT * FROM blocked_users ORDER BY blocked_at DESC")
++    fun observeAll(): Flow<List<BlockedUserEntity>>
++
++    @Query("SELECT * FROM blocked_users WHERE ig_id = :igId LIMIT 1")
++    suspend fun get(igId: String): BlockedUserEntity?
++
++    @Upsert
++    suspend fun upsert(user: BlockedUserEntity)
++
++    @Query("DELETE FROM blocked_users WHERE ig_id = :igId")
++    suspend fun delete(igId: String)
++}
+diff --git a/app/src/main/java/com/goldrift/instadm/data/db/InstaDmDatabase.kt b/app/src/main/java/com/goldrift/instadm/data/db/InstaDmDatabase.kt
+index 2842c9e99c4cfafc449927a52dc1e917431caba5..460bf8a9f9036da200271faa6f389f6aa6d149b5 100644
+--- a/app/src/main/java/com/goldrift/instadm/data/db/InstaDmDatabase.kt
++++ b/app/src/main/java/com/goldrift/instadm/data/db/InstaDmDatabase.kt
+@@ -26,8 +26,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
+         OutboxEntity::class,
+         MessageFtsEntity::class,
+         ReadReceiptEntity::class,
++        BlockedUserEntity::class,
+     ],
+-    version = 18,
++    version = 20,
+     exportSchema = true,
+ )
+ abstract class InstaDmDatabase : RoomDatabase() {
+@@ -37,6 +38,7 @@ abstract class InstaDmDatabase : RoomDatabase() {
+     abstract fun pinnedMessages(): PinnedMessageDao
+     abstract fun outbox(): OutboxDao
+     abstract fun readReceipts(): ReadReceiptDao
++    abstract fun blockedUsers(): BlockedUserDao
+ 
+     companion object {
+         const val NAME = "instadm.db"
+@@ -271,6 +273,34 @@ abstract class InstaDmDatabase : RoomDatabase() {
+             }
+         }
+ 
++        /** v19 stores accounts blocked from the app for the account menu list. */
++        val MIGRATION_18_19 = object : Migration(18, 19) {
++            override fun migrate(db: SupportSQLiteDatabase) {
++                db.execSQL(
++                    "CREATE TABLE IF NOT EXISTS `blocked_users` (" +
++                        "`ig_id` TEXT NOT NULL, " +
++                        "`fbid` INTEGER NOT NULL, " +
++                        "`name` TEXT NOT NULL, " +
++                        "`username` TEXT NOT NULL, " +
++                        "`avatar_url` TEXT NOT NULL, " +
++                        "`blocked_at` INTEGER NOT NULL, " +
++                        "PRIMARY KEY(`ig_id`))",
++                )
++            }
++        }
++
++        /** v20 caches each thread's active chat theme for offline rendering. */
++        val MIGRATION_19_20 = object : Migration(19, 20) {
++            override fun migrate(db: SupportSQLiteDatabase) {
++                db.execSQL(
++                    "ALTER TABLE threads ADD COLUMN chat_theme_id TEXT NOT NULL DEFAULT ''",
++                )
++                db.execSQL(
++                    "ALTER TABLE threads ADD COLUMN chat_theme_json TEXT NOT NULL DEFAULT ''",
++                )
++            }
++        }
++
+         fun build(context: Context): InstaDmDatabase =
+             Room.databaseBuilder(context, InstaDmDatabase::class.java, NAME)
+                 .addMigrations(
+@@ -291,6 +321,8 @@ abstract class InstaDmDatabase : RoomDatabase() {
+                     MIGRATION_15_16,
+                     MIGRATION_16_17,
+                     MIGRATION_17_18,
++                    MIGRATION_18_19,
++                    MIGRATION_19_20,
+                 )
+                 .addCallback(object : RoomDatabase.Callback() {
+                     override fun onOpen(db: SupportSQLiteDatabase) {
+diff --git a/app/src/main/java/com/goldrift/instadm/data/db/ThreadDao.kt b/app/src/main/java/com/goldrift/instadm/data/db/ThreadDao.kt
+index 4f190e6d37a12d6d1123c205eb6f7e647f3f4ea7..1164bd305fe08249afb19fcc55f3862fbe555a76 100644
+--- a/app/src/main/java/com/goldrift/instadm/data/db/ThreadDao.kt
++++ b/app/src/main/java/com/goldrift/instadm/data/db/ThreadDao.kt
+@@ -164,6 +164,12 @@ interface ThreadDao {
+     @Query("UPDATE threads SET is_pinned = :isPinned, updated_at = :now WHERE id = :threadId")
+     suspend fun updatePinned(threadId: String, isPinned: Boolean, now: Long)
+ 
++    @Query(
++        "UPDATE threads SET chat_theme_id = :themeId, chat_theme_json = :themeJson, " +
++            "updated_at = :now WHERE id = :threadId",
++    )
++    suspend fun updateChatTheme(threadId: String, themeId: String, themeJson: String, now: Long)
++
+     @Query(
+         "UPDATE threads SET system_folder = :systemFolder, " +
+             "folder = CASE WHEN :folder != '' THEN :folder ELSE folder END, " +
+diff --git a/app/src/main/java/com/goldrift/instadm/data/db/ThreadEntity.kt b/app/src/main/java/com/goldrift/instadm/data/db/ThreadEntity.kt
+index 4dc9db86d43a96658c6706d3b2e32309f8c2b338..c0c570b0a2f5a6bb18ece6e6a85193de738e1d43 100644
+--- a/app/src/main/java/com/goldrift/instadm/data/db/ThreadEntity.kt
++++ b/app/src/main/java/com/goldrift/instadm/data/db/ThreadEntity.kt
+@@ -52,5 +52,9 @@ data class ThreadEntity(
+     @ColumnInfo(name = "admin_user_ids") val adminUserIds: String = "",
+     /** True when the logged-in account holds admin permissions in this group. */
+     @ColumnInfo(name = "viewer_is_admin") val viewerIsAdmin: Boolean = false,
++    /** Instagram's active chat theme ID; empty when no theme is set. */
++    @ColumnInfo(name = "chat_theme_id") val chatThemeId: String = "",
++    /** Raw theme_data JSON cached for rendering the chat theme offline. */
++    @ColumnInfo(name = "chat_theme_json") val chatThemeJson: String = "",
+     @ColumnInfo(name = "updated_at") val updatedAt: Long = 0,
+ )

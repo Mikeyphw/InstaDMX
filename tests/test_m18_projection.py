@@ -19,7 +19,7 @@ class M18ProjectionTests(unittest.TestCase):
         active.git(cls.tmp, 'init', '--template=', str(cls.fixture))
         objects = active.text(ROOT, 'rev-parse', '--path-format=absolute', '--git-path', 'objects')
         (cls.fixture / '.git/objects/info/alternates').write_text(objects + '\n')
-        cls.head = active.text(ROOT, 'rev-parse', 'HEAD')
+        cls.head = 'bbeed7f71fa4812dcc363510d37f0d8559eab354'
         active.git(cls.fixture, 'checkout', '--detach', cls.head)
 
     def gate(self, **kwargs):

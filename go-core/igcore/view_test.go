@@ -2,6 +2,8 @@ package igcore
 
 import (
 	"encoding/json"
+	"math/rand/v2"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -1226,6 +1228,56 @@ func TestNewMessageViewNormalizesSharedReel(t *testing.T) {
 	}
 }
 
+func TestNewMessageViewNormalizesReelCommentShare(t *testing.T) {
+	shortcode, expectedID := randomTestShortcodeAndID(t)
+	author := randomTestToken("author")
+	comment := randomTestToken("comment")
+	previewURL := "https://cdn.example.invalid/" + randomTestToken("reel") + ".jpg"
+	width := 1 + rand.IntN(2000)
+	height := 1 + rand.IntN(2000)
+	message := &slidetypes.Message{
+		MessageID:  randomTestToken("mid.reel-comment"),
+		SenderFBID: 222,
+		Content: slidetypes.MessageContentWrapper{
+			TypeName: "SlideMessageXMAContent",
+			Content: &slidetypes.MessageContentXMA{
+				XMA: &slidetypes.XMAContent{
+					Typename:     "SlideMessageLayeredXMA",
+					TargetURL:    "https://www.instagram.com/reel/" + shortcode + "/",
+					XMATitle:     author,
+					SubtitleText: comment,
+					PreviewImage: &slidetypes.XMAPreviewImage{
+						URL:    previewURL,
+						Width:  width,
+						Height: height,
+					},
+				},
+			},
+		},
+	}
+
+	view := newMessageView(message, 111, nil)
+	if view.Kind != "reel" || view.MediaCount != 1 {
+		t.Fatalf("kind/media_count = %q/%d, want reel/1", view.Kind, view.MediaCount)
+	}
+	if len(view.Media) != 1 {
+		t.Fatalf("media = %+v, want one reel", view.Media)
+	}
+	media := view.Media[0]
+	if media.Type != "reel" || media.TargetID != expectedID || media.Shortcode != shortcode {
+		t.Errorf("reel media = %+v, want decoded target ID %s and shortcode %s", media, expectedID, shortcode)
+	}
+	if media.TargetURL != "https://www.instagram.com/reel/"+shortcode+"/" {
+		t.Errorf("target_url = %q, want reel URL for %s", media.TargetURL, shortcode)
+	}
+	if media.PreviewURL != previewURL || media.Width != width || media.Height != height {
+		t.Errorf("preview = %+v, want %s %dx%d", media, previewURL, width, height)
+	}
+	if media.Title != author || media.Subtitle != comment {
+		t.Errorf("comment = %q/%q, want %q/%q", media.Title, media.Subtitle, author, comment)
+	}
+}
+
 func TestNewMessageViewNormalizesSharedPost(t *testing.T) {
 	timestamp := jsontime.UnixMilliString{Time: time.UnixMilli(1_700_000_000_000)}
 	message := &slidetypes.Message{
@@ -1268,16 +1320,17 @@ func TestNewMessageViewNormalizesSharedPost(t *testing.T) {
 	}
 }
 
-func TestXMAPostWithoutTargetIDFallsBackToLink(t *testing.T) {
+func TestXMAPostWithoutTargetIDDerivesMediaIDFromShortcode(t *testing.T) {
+	shortcode, expectedID := randomTestShortcodeAndID(t)
 	message := &slidetypes.Message{
-		MessageID:  "mid.post-no-id",
+		MessageID:  randomTestToken("mid.post-no-id"),
 		SenderFBID: 222,
 		Content: slidetypes.MessageContentWrapper{
 			TypeName: "SlideMessageXMAContent",
 			Content: &slidetypes.MessageContentXMA{
 				XMA: &slidetypes.XMAContent{
 					Typename:  "XDTMediaShare",
-					TargetURL: "https://www.instagram.com/p/POST123/",
+					TargetURL: "https://www.instagram.com/p/" + shortcode + "/",
 				},
 			},
 		},
@@ -1287,8 +1340,12 @@ func TestXMAPostWithoutTargetIDFallsBackToLink(t *testing.T) {
 	if view.Kind != "post" || view.MediaCount != 1 {
 		t.Errorf("kind/media_count = %q/%d, want post/1", view.Kind, view.MediaCount)
 	}
-	if len(view.Media) != 1 || view.Media[0].Type != "link" || view.Media[0].URL != "https://www.instagram.com/p/POST123/" {
-		t.Fatalf("media = %+v, want a link fallback", view.Media)
+	if len(view.Media) != 1 {
+		t.Fatalf("media = %+v, want one post", view.Media)
+	}
+	media := view.Media[0]
+	if media.Type != "post" || media.TargetID != expectedID || media.Shortcode != shortcode {
+		t.Errorf("media = %+v, want post with derived target ID %s and shortcode %s", media, expectedID, shortcode)
 	}
 }
 
@@ -1578,16 +1635,17 @@ func TestXMAStoryWithoutNumericIDFallsBackToLink(t *testing.T) {
 	}
 }
 
-func TestXMAReelWithoutTargetIDFallsBackToLink(t *testing.T) {
+func TestXMAReelWithoutTargetIDDerivesMediaIDFromShortcode(t *testing.T) {
+	shortcode, expectedID := randomTestShortcodeAndID(t)
 	message := &slidetypes.Message{
-		MessageID:  "mid.reel-no-id",
+		MessageID:  randomTestToken("mid.reel-no-id"),
 		SenderFBID: 222,
 		Content: slidetypes.MessageContentWrapper{
 			TypeName: "SlideMessageXMAContent",
 			Content: &slidetypes.MessageContentXMA{
 				XMA: &slidetypes.XMAContent{
 					Typename:  "XDTReelShare",
-					TargetURL: "https://www.instagram.com/reel/ABC_123/",
+					TargetURL: "https://www.instagram.com/reel/" + shortcode + "/",
 				},
 			},
 		},
@@ -1597,8 +1655,12 @@ func TestXMAReelWithoutTargetIDFallsBackToLink(t *testing.T) {
 	if view.Kind != "reel" || view.MediaCount != 1 {
 		t.Errorf("kind/media_count = %q/%d, want reel/1", view.Kind, view.MediaCount)
 	}
-	if len(view.Media) != 1 || view.Media[0].Type != "link" || view.Media[0].URL == "" {
-		t.Fatalf("media = %+v, want a link fallback", view.Media)
+	if len(view.Media) != 1 {
+		t.Fatalf("media = %+v, want one reel", view.Media)
+	}
+	media := view.Media[0]
+	if media.Type != "reel" || media.TargetID != expectedID || media.Shortcode != shortcode {
+		t.Errorf("media = %+v, want reel with derived target ID %s and shortcode %s", media, expectedID, shortcode)
 	}
 }
 
@@ -1654,6 +1716,9 @@ func TestXMAWithoutTargetURLUsesSnippet(t *testing.T) {
 }
 
 func TestSharedReelTarget(t *testing.T) {
+	missingIDShortcode, missingIDExpected := randomTestShortcodeAndID(t)
+	nonNumericShortcode, nonNumericExpected := randomTestShortcodeAndID(t)
+	nonNumericTargetID := randomTestToken("bad")
 	cases := []struct {
 		name          string
 		xma           *slidetypes.XMAContent
@@ -1700,14 +1765,18 @@ func TestSharedReelTarget(t *testing.T) {
 			wantOK: false,
 		},
 		{
-			name:   "missing target ID",
-			xma:    &slidetypes.XMAContent{TargetURL: "https://www.instagram.com/reel/ABC/"},
-			wantOK: false,
+			name:          "missing target ID",
+			xma:           &slidetypes.XMAContent{TargetURL: "https://www.instagram.com/reel/" + missingIDShortcode + "/"},
+			wantOK:        true,
+			wantTargetID:  missingIDExpected,
+			wantShortcode: missingIDShortcode,
 		},
 		{
-			name:   "non-numeric target ID",
-			xma:    &slidetypes.XMAContent{TargetID: "abc", TargetURL: "https://www.instagram.com/reel/ABC/"},
-			wantOK: false,
+			name:          "non-numeric target ID",
+			xma:           &slidetypes.XMAContent{TargetID: nonNumericTargetID, TargetURL: "https://www.instagram.com/reel/" + nonNumericShortcode + "/"},
+			wantOK:        true,
+			wantTargetID:  nonNumericExpected,
+			wantShortcode: nonNumericShortcode,
 		},
 		{
 			name:   "nil XMA",
@@ -1924,6 +1993,26 @@ func TestMessageViewNormalizesEditHistory(t *testing.T) {
 	if view.EditedAtMS != 1_700_000_060_000 {
 		t.Errorf("edited_at_ms = %d, want 1700000060000", view.EditedAtMS)
 	}
+}
+
+func randomTestToken(prefix string) string {
+	return prefix + "-" + strconv.FormatUint(rand.Uint64(), 36)
+}
+
+// randomTestShortcodeAndID generates a random numeric ID and encodes it with
+// Instagram's base64 alphabet, so tests do not depend on any fixed shortcode.
+func randomTestShortcodeAndID(t *testing.T) (shortcode, id string) {
+	t.Helper()
+	idValue := uint64(rand.Int64N(1<<62)) + 1
+	const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+	var reversed []byte
+	for value := idValue; value > 0; value /= 64 {
+		reversed = append(reversed, alphabet[value%64])
+	}
+	for left, right := 0, len(reversed)-1; left < right; left, right = left+1, right-1 {
+		reversed[left], reversed[right] = reversed[right], reversed[left]
+	}
+	return string(reversed), strconv.FormatUint(idValue, 10)
 }
 
 func TestMessageViewEmptyEditHistoryOmitted(t *testing.T) {

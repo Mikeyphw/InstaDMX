@@ -4,7 +4,7 @@ The desktop protocol lab for the Instagram DM implementation: a CLI that validat
 exported Instagram cookies, lists DM threads, reads recent messages, sends text and
 images/files,
 adds/removes reactions, edits and unsends messages, marks threads read, downloads
-attachments, mutes/pins/deletes threads, manages group members and admins, creates groups,
+attachments, mutes/pins/deletes threads, sets chat themes, manages group members and admins, creates groups,
 renames them, sets or removes group photos, starts new DMs by recipient FBID, persists
 pending sends in a local outbox, and watches the DGW realtime stream.
 
@@ -15,10 +15,10 @@ The Android app embeds this core through the gomobile wrapper in `mobile/`, whic
 
 The protocol implementation comes from
 [`go.mau.fi/mautrix-meta`](https://github.com/mautrix/meta), pinned to a specific
-upstream commit:
+upstream release:
 
 ```text
-v0.2609.1-0.20261002183013-0e6bf6c054c0
+v0.2612.0
 ```
 
 `mautrix-meta` is AGPL-3.0. If this code is distributed, the corresponding source and
@@ -169,6 +169,10 @@ go run ./cmd/igcli mute <thread-id> --seconds 0 --cookies ~/.config/instadm/cook
 go run ./cmd/igcli pin <thread-id> --cookies ~/.config/instadm/cookies.json
 go run ./cmd/igcli pin <thread-id> --off --cookies ~/.config/instadm/cookies.json
 
+# Block and unblock an account by IG user ID
+go run ./cmd/igcli block <user-ig-id> --cookies ~/.config/instadm/cookies.json
+go run ./cmd/igcli block <user-ig-id> --unblock --cookies ~/.config/instadm/cookies.json
+
 # Notes: list the tray, post a note (replaces your active one), delete by tray item ID
 go run ./cmd/igcli notes --cookies ~/.config/instadm/cookies.json
 go run ./cmd/igcli note-create "hello" --cookies ~/.config/instadm/cookies.json
@@ -236,6 +240,7 @@ Flags:
 | `--message-id <id>` | `mark-read`: mark read up to this message, default newest |
 | `--remove` | `react`: remove the reaction instead of adding it |
 | `--seconds <n>` | `mute`: -1 forever, 0 unmute, or a positive duration, default `-1` |
+| `--unblock` | `block`: unblock the account instead of blocking it |
 | `--off` | `pin`: unpin instead of pin; `typing`: send stopped typing |
 | `--spam` | `delete-thread`: move future message requests from this sender to spam |
 | `--save <path>` | `media`: download the selected attachment to this file |
@@ -285,9 +290,11 @@ never produces a `seen` flag. Media messages also get a `media` array with attac
 FBIDs, full and preview CDN URLs, dimensions, and duration where available. Native reel,
 post, and story shares are normalized as `kind=reel`, `kind=post`, and `kind=story` with
 matching media items carrying `target_id`, `target_url`, and `shortcode` (when present)
-so clients can resolve the underlying image or video on demand; shares without a
-resolvable media ID and external-page shares stay as a `link` media item whose `url` is
-the target. A share with no URL (for example Instagram's expired-story
+so clients can resolve the underlying image or video on demand. When the payload
+omits `target_id`, the numeric media ID is decoded from the public URL shortcode; a
+reel shared from a comment also carries the commenter in `title` and the comment in
+`subtitle`. External-page shares and shares with no resolvable media ID stay as a
+`link` media item whose `url` is the target. A share with no URL (for example Instagram's expired-story
 placeholder) keeps its kind with an `-unavailable` suffix (`kind=story-unavailable`) and
 uses the XMA eyebrow/caption text (`"Shared X's story"`, `"Story unavailable"`) as the
 message body, so clients can render a notice instead of an empty bubble; `media_count`
@@ -386,8 +393,8 @@ through `FetchMedia` (`/api/v1/media/<id>/info/`, selecting the shared slide whe
 (`/api/v1/feed/reels_media/`, falling back to `FetchMedia` when no `reel_id` is present).
 For video, the largest rendition up to 1080p is preferred, with a smaller fallback when
 every rendition is larger; photo posts and photo stories pick the largest image candidate.
-External link shares (and shares without a media ID) are listed with their target URL but
-cannot be downloaded as media; `--save` returns an error. The source bytes may be
+External link shares and shares with no resolvable media ID or shortcode are listed
+with their target URL but cannot be downloaded as media; `--save` returns an error. The source bytes may be
 recompressed by the CDN, so compare decoded pixels rather than file hashes. Both listing
 and downloading search the newest 100 messages unless a recently loaded thread page
 already contains the message; older media messages need a paginated lookup in a later
@@ -428,6 +435,10 @@ route future requests from that sender to spam). All three use the short thread 
 report the state returned by the server. The mailbox output exposes mute and pin state as
 `is_muted` and `is_pinned`, and `watch` emits `thread.mute`, `thread.pin`, and
 `thread.delete` deltas when another client changes them.
+
+`block` blocks or unblocks an account using its Instagram user ID (`ig_id` from `search`
+output, not a thread ID or FBID). `--unblock` reverses a block. It reports `ig_id` and
+the resulting `blocked` state; the CLI keeps no local blocked-user list.
 
 `add-members`, `remove-member`, and `leave` manage group thread membership using the
 short thread ID. `add-members` and `remove-member` take Instagram user IDs (`ig_id`
@@ -521,7 +532,11 @@ defer client.StopWatch()
 | `EditJSON(threadID, messageID, text, otid, timeoutSeconds)` | Edit result JSON |
 | `UnsendJSON(threadID, messageID, timeoutSeconds)` | Unsend result JSON |
 | `MuteJSON(threadID, muteSeconds, timeoutSeconds)` | Mute/unmute result JSON |
+| `BlockUserJSON(igID, blocked, timeoutSeconds)` | Block/unblock result JSON |
 | `PinJSON(threadID, pin, timeoutSeconds)` | Pin/unpin result JSON |
+| `ChatThemesJSON(threadFBID, timeoutSeconds)` | Theme catalog and active theme data JSON for a conversation |
+| `SetChatThemeJSON(threadIGID, themeID, timeoutSeconds)` | Set a conversation's chat theme |
+| `ClearChatThemeJSON(threadIGID, timeoutSeconds)` | Return a conversation to the default chat theme |
 | `DeleteThreadJSON(threadID, markAsSpam, timeoutSeconds)` | Delete thread result JSON |
 | `AcceptMessageRequestJSON(threadID, timeoutSeconds)` | Accept message request result JSON |
 | `AddMembersJSON(threadID, userIGIDsJSON, timeoutSeconds)` | Add one or more accounts (JSON array of IG user IDs) to a group |

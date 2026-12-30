@@ -20,12 +20,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialShapes
@@ -69,6 +71,8 @@ data class ProfileTarget(
     val name: String = "",
     val avatarUrl: String = "",
     val verified: Boolean = false,
+    /** Set when opened from a chat whose theme can be customized. */
+    val chatThreadId: String = "",
 )
 
 internal val ProfileTargetSaver: Saver<ProfileTarget?, Any> = mapSaver(
@@ -82,6 +86,7 @@ internal val ProfileTargetSaver: Saver<ProfileTarget?, Any> = mapSaver(
                 "name" to target.name,
                 "avatar" to target.avatarUrl,
                 "verified" to target.verified,
+                "chat_thread_id" to target.chatThreadId,
             )
         }
     },
@@ -95,6 +100,7 @@ internal val ProfileTargetSaver: Saver<ProfileTarget?, Any> = mapSaver(
                 name = values["name"] as String,
                 avatarUrl = values["avatar"] as String,
                 verified = values["verified"] as Boolean,
+                chatThreadId = values["chat_thread_id"] as? String ?: "",
             )
         }
     },
@@ -119,6 +125,7 @@ fun ProfileSheet(
     loadProfile: suspend (String) -> Profile,
     onDismiss: () -> Unit,
     onViewAvatar: (String) -> Unit,
+    onChangeChatTheme: (() -> Unit)? = null,
 ) {
     // A new open re-queries even for the same account: friendship flags can
     // change while the sheet is closed.
@@ -153,28 +160,52 @@ fun ProfileSheet(
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
         val motion = MaterialTheme.motionScheme
-        AnimatedContent(
-            targetState = state,
-            transitionSpec = {
-                fadeIn(motion.defaultEffectsSpec()) togetherWith fadeOut(motion.fastEffectsSpec())
-            },
-            label = "profileState",
-        ) { uiState ->
-            when (uiState) {
-                ProfileUiState.Loading -> ProfileLoading(
-                    target = target,
-                    onViewAvatar = onViewAvatar,
-                )
+        val bottomSpacer = if (onChangeChatTheme != null) 16.dp else 80.dp
+        Column(modifier = Modifier.fillMaxWidth()) {
+            AnimatedContent(
+                targetState = state,
+                transitionSpec = {
+                    fadeIn(motion.defaultEffectsSpec()) togetherWith fadeOut(motion.fastEffectsSpec())
+                },
+                label = "profileState",
+            ) { uiState ->
+                when (uiState) {
+                    ProfileUiState.Loading -> ProfileLoading(
+                        target = target,
+                        onViewAvatar = onViewAvatar,
+                        bottomSpacer = bottomSpacer,
+                    )
 
-                is ProfileUiState.Loaded -> ProfileContent(
-                    profile = uiState.profile,
-                    onViewAvatar = onViewAvatar,
-                )
+                    is ProfileUiState.Loaded -> ProfileContent(
+                        profile = uiState.profile,
+                        onViewAvatar = onViewAvatar,
+                        bottomSpacer = bottomSpacer,
+                    )
 
-                is ProfileUiState.Failed -> ProfileFailed(
-                    message = uiState.message,
-                    onRetry = { retryToken++ },
-                )
+                    is ProfileUiState.Failed -> ProfileFailed(
+                        message = uiState.message,
+                        onRetry = { retryToken++ },
+                        bottomSpacer = bottomSpacer,
+                    )
+                }
+            }
+            if (onChangeChatTheme != null) {
+                FilledTonalButton(
+                    onClick = onChangeChatTheme,
+                    shapes = ButtonDefaults.shapes(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 24.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Palette,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(R.string.chat_theme_title))
+                }
+                Spacer(Modifier.height(28.dp))
             }
         }
     }
@@ -185,6 +216,7 @@ fun ProfileSheet(
 private fun ProfileLoading(
     target: ProfileTarget,
     onViewAvatar: (String) -> Unit,
+    bottomSpacer: androidx.compose.ui.unit.Dp,
 ) {
     Column(
         modifier = Modifier
@@ -203,7 +235,7 @@ private fun ProfileLoading(
         Spacer(Modifier.height(24.dp))
         val loading = stringResource(R.string.profile_loading)
         LoadingIndicator(modifier = Modifier.semantics { contentDescription = loading })
-        Spacer(Modifier.height(80.dp))
+        Spacer(Modifier.height(bottomSpacer))
     }
 }
 
@@ -211,6 +243,7 @@ private fun ProfileLoading(
 private fun ProfileContent(
     profile: Profile,
     onViewAvatar: (String) -> Unit,
+    bottomSpacer: androidx.compose.ui.unit.Dp,
 ) {
     Column(
         modifier = Modifier
@@ -228,7 +261,7 @@ private fun ProfileContent(
             blocking = profile.blocking,
             isRestricted = profile.isRestricted,
         )
-        Spacer(Modifier.height(80.dp))
+        Spacer(Modifier.height(bottomSpacer))
     }
 }
 
@@ -237,6 +270,7 @@ private fun ProfileContent(
 private fun ProfileFailed(
     message: String,
     onRetry: () -> Unit,
+    bottomSpacer: androidx.compose.ui.unit.Dp,
 ) {
     Column(
         modifier = Modifier
@@ -269,7 +303,7 @@ private fun ProfileFailed(
         Button(onClick = onRetry, shapes = ButtonDefaults.shapes()) {
             Text(stringResource(R.string.profile_retry))
         }
-        Spacer(Modifier.height(80.dp))
+        Spacer(Modifier.height(bottomSpacer))
     }
 }
 

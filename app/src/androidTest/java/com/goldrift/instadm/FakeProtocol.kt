@@ -66,6 +66,8 @@ internal class FakeProtocol(
 
     override suspend fun profile(igid: String): JSONObject = unsupported()
 
+    override suspend fun setUserBlocked(igId: String, blocked: Boolean): JSONObject = unsupported()
+
     override suspend fun loadNotesTray(): JSONObject =
         JSONObject()
             .put("protocol_version", "1")
@@ -183,6 +185,15 @@ internal class FakeProtocol(
 
     override suspend fun setPinned(threadId: String, pinned: Boolean): JSONObject =
         JSONObject().put("thread_id", threadId).put("pinned", pinned)
+
+    override suspend fun loadChatThemes(threadFbid: String): JSONObject =
+        JSONObject().put("thread_fbid", threadFbid).put("themes", org.json.JSONArray())
+
+    override suspend fun setChatTheme(threadIgid: String, themeId: String): JSONObject =
+        JSONObject().put("thread_fbid", threadIgid).put("theme_data", JSONObject.NULL)
+
+    override suspend fun clearChatTheme(threadIgid: String): JSONObject =
+        JSONObject().put("thread_fbid", threadIgid).put("theme_data", JSONObject.NULL)
 
     override suspend fun deleteThread(threadId: String, markAsSpam: Boolean): JSONObject =
         JSONObject().put("thread_id", threadId).put("mark_as_spam", markAsSpam)

@@ -1,7 +1,9 @@
 package com.goldrift.instadm
 
+import android.media.AudioManager
 import com.goldrift.instadm.ui.chat.PrepareAction
 import com.goldrift.instadm.ui.chat.VoicePrepareGate
+import com.goldrift.instadm.ui.chat.shouldPauseVoiceForFocusChange
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -52,5 +54,14 @@ class VoiceLifecycleTest {
         gate.onPause()
         gate.onResume()
         assertEquals(PrepareAction.Ready(startPlayback = true, seekToMs = null), gate.onPrepared(gen))
+    }
+
+    @Test
+    fun notificationDuckDoesNotPauseVoiceNote() {
+        assertFalse(
+            shouldPauseVoiceForFocusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK),
+        )
+        assertTrue(shouldPauseVoiceForFocusChange(AudioManager.AUDIOFOCUS_LOSS))
+        assertTrue(shouldPauseVoiceForFocusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT))
     }
 }

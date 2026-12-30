@@ -60,6 +60,10 @@ class GoClient(cookiesJson: String) : Closeable {
     fun profile(igid: String, timeoutSeconds: Int = 90): JSONObject =
         JSONObject(client.profileJSON(igid, timeoutSeconds))
 
+    /** Blocks or unblocks an account by its Instagram profile ID. */
+    fun blockUser(igId: String, blocked: Boolean, timeoutSeconds: Int = 90): JSONObject =
+        JSONObject(client.blockUserJSON(igId, blocked, timeoutSeconds))
+
     /** Fetches the Instagram Notes tray for the signed-in account. */
     fun notesTray(timeoutSeconds: Int = 90): JSONObject =
         JSONObject(client.notesTrayJSON(timeoutSeconds))
@@ -237,6 +241,23 @@ class GoClient(cookiesJson: String) : Closeable {
         pin: Boolean = true,
         timeoutSeconds: Int = 90,
     ): JSONObject = JSONObject(client.pinJSON(threadId, pin, timeoutSeconds))
+
+    /** Fetches selectable chat themes plus this thread's active theme. */
+    fun chatThemes(
+        threadFbid: String,
+        timeoutSeconds: Int = 90,
+    ): JSONObject = JSONObject(client.chatThemesJSON(threadFbid, timeoutSeconds))
+
+    fun setChatTheme(
+        threadIgid: String,
+        themeId: String,
+        timeoutSeconds: Int = 90,
+    ): JSONObject = JSONObject(client.setChatThemeJSON(threadIgid, themeId, timeoutSeconds))
+
+    fun clearChatTheme(
+        threadIgid: String,
+        timeoutSeconds: Int = 90,
+    ): JSONObject = JSONObject(client.clearChatThemeJSON(threadIgid, timeoutSeconds))
 
     fun pinMessage(
         threadId: String,

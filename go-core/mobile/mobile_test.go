@@ -108,6 +108,9 @@ func TestValidationBeforeNetwork(t *testing.T) {
 	if _, err := client.ProfileJSON("  ", 1); err == nil || !strings.Contains(err.Error(), "profile IG ID is required") {
 		t.Errorf("profile error = %v", err)
 	}
+	if _, err := client.BlockUserJSON("  ", true, 1); err == nil || !strings.Contains(err.Error(), "target IG ID is required") {
+		t.Errorf("block error = %v", err)
+	}
 	if _, err := client.EditJSON("thread-id", "message-id", " ", "", 1); err == nil || !strings.Contains(err.Error(), "text is required") {
 		t.Errorf("edit error = %v", err)
 	}
@@ -185,6 +188,18 @@ func TestValidationBeforeNetwork(t *testing.T) {
 	}
 	if _, err := client.RemoveAdminsJSON("", `["2001"]`, 1); err == nil || !strings.Contains(err.Error(), "thread ID is required") {
 		t.Errorf("remove admins thread error = %v", err)
+	}
+	if _, err := client.ChatThemesJSON("  ", 1); err == nil || !strings.Contains(err.Error(), "thread ID is required") {
+		t.Errorf("chat themes thread error = %v", err)
+	}
+	if _, err := client.SetChatThemeJSON("", "theme-id", 1); err == nil || !strings.Contains(err.Error(), "thread IGID is required") {
+		t.Errorf("set chat theme thread error = %v", err)
+	}
+	if _, err := client.SetChatThemeJSON("123", "  ", 1); err == nil || !strings.Contains(err.Error(), "theme ID is required") {
+		t.Errorf("set chat theme id error = %v", err)
+	}
+	if _, err := client.ClearChatThemeJSON(" ", 1); err == nil || !strings.Contains(err.Error(), "thread IGID is required") {
+		t.Errorf("clear chat theme thread error = %v", err)
 	}
 }
 

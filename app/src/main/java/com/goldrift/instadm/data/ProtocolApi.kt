@@ -31,6 +31,9 @@ interface ProtocolApi {
     /** Fetches an account profile by its Instagram profile ID. */
     suspend fun profile(igid: String): JSONObject
 
+    /** Blocks or unblocks an account by its Instagram profile ID. */
+    suspend fun setUserBlocked(igId: String, blocked: Boolean): JSONObject
+
     /** Fetches the Instagram Notes tray for the signed-in account. */
     suspend fun loadNotesTray(): JSONObject
 
@@ -132,6 +135,15 @@ interface ProtocolApi {
 
     /** Pins or unpins a thread in the inbox. */
     suspend fun setPinned(threadId: String, pinned: Boolean): JSONObject
+
+    /** Fetches the selectable chat themes and this conversation's active theme. */
+    suspend fun loadChatThemes(threadFbid: String): JSONObject
+
+    /** Applies a chat theme to a conversation by its numeric thread IGID. */
+    suspend fun setChatTheme(threadIgid: String, themeId: String): JSONObject
+
+    /** Restores a conversation's default chat appearance. */
+    suspend fun clearChatTheme(threadIgid: String): JSONObject
 
     /** Deletes a thread from the viewer's inbox. */
     suspend fun deleteThread(threadId: String, markAsSpam: Boolean = false): JSONObject

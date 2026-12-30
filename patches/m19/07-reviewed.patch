@@ -1,0 +1,938 @@
+diff --git a/app/src/main/java/com/goldrift/instadm/ui/inbox/BlockedUsersSheet.kt b/app/src/main/java/com/goldrift/instadm/ui/inbox/BlockedUsersSheet.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..9a63b41897374443314cd82c94b7ce55df921324
+--- /dev/null
++++ b/app/src/main/java/com/goldrift/instadm/ui/inbox/BlockedUsersSheet.kt
+@@ -0,0 +1,317 @@
++package com.goldrift.instadm.ui.inbox
++
++import androidx.compose.animation.AnimatedVisibility
++import androidx.compose.animation.expandVertically
++import androidx.compose.animation.fadeIn
++import androidx.compose.animation.fadeOut
++import androidx.compose.animation.shrinkVertically
++import androidx.compose.foundation.background
++import androidx.compose.foundation.layout.Arrangement
++import androidx.compose.foundation.layout.Box
++import androidx.compose.foundation.layout.Column
++import androidx.compose.foundation.layout.PaddingValues
++import androidx.compose.foundation.layout.Row
++import androidx.compose.foundation.layout.Spacer
++import androidx.compose.foundation.layout.fillMaxWidth
++import androidx.compose.foundation.layout.height
++import androidx.compose.foundation.layout.heightIn
++import androidx.compose.foundation.layout.padding
++import androidx.compose.foundation.layout.size
++import androidx.compose.foundation.layout.width
++import androidx.compose.foundation.lazy.LazyColumn
++import androidx.compose.foundation.lazy.items
++import androidx.compose.foundation.shape.CircleShape
++import androidx.compose.material.icons.Icons
++import androidx.compose.material.icons.rounded.Block
++import androidx.compose.material.icons.rounded.ErrorOutline
++import androidx.compose.material3.AlertDialog
++import androidx.compose.material3.Button
++import androidx.compose.material3.ButtonDefaults
++import androidx.compose.material3.ExperimentalMaterial3Api
++import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
++import androidx.compose.material3.Icon
++import androidx.compose.material3.ListItemDefaults
++import androidx.compose.material3.LoadingIndicator
++import androidx.compose.material3.MaterialShapes
++import androidx.compose.material3.MaterialTheme
++import androidx.compose.material3.ModalBottomSheet
++import androidx.compose.material3.SegmentedListItem
++import androidx.compose.material3.Text
++import androidx.compose.material3.TextButton
++import androidx.compose.material3.toShape
++import androidx.compose.runtime.Composable
++import androidx.compose.runtime.getValue
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.runtime.remember
++import androidx.compose.runtime.rememberCoroutineScope
++import androidx.compose.runtime.setValue
++import androidx.compose.ui.Alignment
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.draw.clip
++import androidx.compose.ui.platform.LocalHapticFeedback
++import androidx.compose.ui.res.stringResource
++import androidx.compose.ui.semantics.heading
++import androidx.compose.ui.semantics.semantics
++import androidx.compose.ui.text.style.TextOverflow
++import androidx.compose.ui.unit.dp
++import com.goldrift.instadm.R
++import com.goldrift.instadm.ui.chat.BlockedUser
++import com.goldrift.instadm.ui.chat.initialsOf
++import com.goldrift.instadm.ui.components.Avatar
++import com.goldrift.instadm.ui.components.ExpressiveStateBadge
++import com.goldrift.instadm.ui.components.InlineBanner
++import com.goldrift.instadm.ui.components.confirm
++import kotlinx.coroutines.launch
++
++@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
++@Composable
++internal fun BlockedUsersSheet(
++    blockedUsers: List<BlockedUser>,
++    onUnblockUser: suspend (String) -> String?,
++    onDismiss: () -> Unit,
++) {
++    var busyIgId by remember { mutableStateOf<String?>(null) }
++    var errorMessage by remember { mutableStateOf<String?>(null) }
++    var confirmTarget by remember { mutableStateOf<BlockedUser?>(null) }
++    val scope = rememberCoroutineScope()
++    val haptic = LocalHapticFeedback.current
++    val motion = MaterialTheme.motionScheme
++
++    ModalBottomSheet(
++        onDismissRequest = { if (busyIgId == null) onDismiss() },
++        shape = MaterialTheme.shapes.extraLarge,
++        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
++    ) {
++        Column(
++            modifier = Modifier
++                .fillMaxWidth()
++                .padding(bottom = 24.dp),
++        ) {
++            Row(
++                modifier = Modifier
++                    .fillMaxWidth()
++                    .padding(horizontal = 24.dp, vertical = 8.dp),
++                verticalAlignment = Alignment.CenterVertically,
++            ) {
++                Box(
++                    modifier = Modifier
++                        .size(48.dp)
++                        .clip(CircleShape)
++                        .background(MaterialTheme.colorScheme.errorContainer),
++                    contentAlignment = Alignment.Center,
++                ) {
++                    Icon(
++                        imageVector = Icons.Rounded.Block,
++                        contentDescription = null,
++                        tint = MaterialTheme.colorScheme.onErrorContainer,
++                        modifier = Modifier.size(24.dp),
++                    )
++                }
++                Spacer(Modifier.width(16.dp))
++                Column(modifier = Modifier.weight(1f)) {
++                    Text(
++                        text = stringResource(R.string.blocked_users_title),
++                        style = MaterialTheme.typography.titleLargeEmphasized,
++                        modifier = Modifier.semantics { heading() },
++                    )
++                    Text(
++                        text = stringResource(R.string.account_blocked_users_supporting),
++                        style = MaterialTheme.typography.bodyMedium,
++                        color = MaterialTheme.colorScheme.onSurfaceVariant,
++                    )
++                }
++                if (busyIgId != null) {
++                    Spacer(Modifier.width(12.dp))
++                    LoadingIndicator(modifier = Modifier.size(28.dp))
++                }
++            }
++
++            AnimatedVisibility(
++                visible = errorMessage != null,
++                enter = expandVertically(motion.defaultSpatialSpec()) +
++                    fadeIn(motion.defaultEffectsSpec()),
++                exit = shrinkVertically(motion.defaultSpatialSpec()) +
++                    fadeOut(motion.defaultEffectsSpec()),
++            ) {
++                val message = errorMessage ?: return@AnimatedVisibility
++                InlineBanner(
++                    text = message,
++                    icon = Icons.Rounded.ErrorOutline,
++                    containerColor = MaterialTheme.colorScheme.errorContainer,
++                    contentColor = MaterialTheme.colorScheme.onErrorContainer,
++                    onDismiss = { errorMessage = null },
++                )
++            }
++
++            Spacer(Modifier.height(8.dp))
++
++            if (blockedUsers.isEmpty()) {
++                Column(
++                    modifier = Modifier
++                        .fillMaxWidth()
++                        .padding(horizontal = 32.dp, vertical = 24.dp),
++                    horizontalAlignment = Alignment.CenterHorizontally,
++                ) {
++                    ExpressiveStateBadge(
++                        shape = MaterialShapes.Clover4Leaf.toShape(),
++                        icon = Icons.Rounded.Block,
++                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
++                        iconTint = MaterialTheme.colorScheme.onSecondaryContainer,
++                        size = 64.dp,
++                        iconSize = 28.dp,
++                    )
++                    Spacer(Modifier.height(16.dp))
++                    Text(
++                        text = stringResource(R.string.blocked_users_empty_title),
++                        style = MaterialTheme.typography.titleMedium,
++                        modifier = Modifier.semantics { heading() },
++                    )
++                    Spacer(Modifier.height(4.dp))
++                    Text(
++                        text = stringResource(R.string.blocked_users_empty_body),
++                        style = MaterialTheme.typography.bodyMedium,
++                        color = MaterialTheme.colorScheme.onSurfaceVariant,
++                    )
++                }
++            } else {
++                val rowColors = ListItemDefaults.segmentedColors(
++                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
++                    supportingContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
++                )
++                LazyColumn(
++                    modifier = Modifier
++                        .fillMaxWidth()
++                        .heightIn(max = 420.dp),
++                    contentPadding = PaddingValues(horizontal = 16.dp),
++                    verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
++                ) {
++                    items(
++                        items = blockedUsers,
++                        key = { it.igId },
++                    ) { user ->
++                        val displayName = user.name.ifBlank {
++                            user.username.ifBlank { user.igId }
++                        }
++                        val busy = busyIgId == user.igId
++                        SegmentedListItem(
++                            shapes = ListItemDefaults.segmentedShapes(
++                                index = blockedUsers.indexOf(user),
++                                count = blockedUsers.size,
++                            ),
++                            colors = rowColors,
++                            leadingContent = {
++                                Avatar(
++                                    initials = initialsOf(displayName),
++                                    size = 40.dp,
++                                    imageUrl = user.avatarUrl,
++                                    colorSeed = displayName,
++                                )
++                            },
++                            content = {
++                                Text(
++                                    text = displayName,
++                                    style = MaterialTheme.typography.titleMedium,
++                                    maxLines = 1,
++                                    overflow = TextOverflow.Ellipsis,
++                                )
++                            },
++                            supportingContent = if (user.username.isNotBlank()) {
++                                {
++                                    Text(
++                                        text = "@${user.username}",
++                                        maxLines = 1,
++                                        overflow = TextOverflow.Ellipsis,
++                                    )
++                                }
++                            } else {
++                                null
++                            },
++                            trailingContent = if (busy) {
++                                {
++                                    LoadingIndicator(modifier = Modifier.size(24.dp))
++                                }
++                            } else {
++                                {
++                                    TextButton(
++                                        onClick = {
++                                            errorMessage = null
++                                            confirmTarget = user
++                                        },
++                                        enabled = busyIgId == null,
++                                        shapes = ButtonDefaults.shapes(),
++                                    ) {
++                                        Text(stringResource(R.string.blocked_users_unblock))
++                                    }
++                                }
++                            },
++                        )
++                    }
++                }
++            }
++        }
++    }
++
++    val target = confirmTarget
++    if (target != null) {
++        UnblockDialog(
++            name = target.name.ifBlank { target.username },
++            busy = busyIgId != null,
++            onConfirm = {
++                confirmTarget = null
++                busyIgId = target.igId
++                errorMessage = null
++                scope.launch {
++                    val error = onUnblockUser(target.igId)
++                    busyIgId = null
++                    if (error == null) haptic.confirm() else errorMessage = error
++                }
++            },
++            onDismiss = { if (busyIgId == null) confirmTarget = null },
++        )
++    }
++}
++
++@OptIn(ExperimentalMaterial3ExpressiveApi::class)
++@Composable
++private fun UnblockDialog(
++    name: String,
++    busy: Boolean,
++    onConfirm: () -> Unit,
++    onDismiss: () -> Unit,
++) {
++    val title = if (name.isNotBlank()) {
++        stringResource(R.string.blocked_users_unblock_title, name)
++    } else {
++        stringResource(R.string.blocked_users_unblock_title_fallback)
++    }
++    AlertDialog(
++        onDismissRequest = onDismiss,
++        icon = {
++            Icon(
++                imageVector = Icons.Rounded.Block,
++                contentDescription = null,
++                tint = MaterialTheme.colorScheme.primary,
++            )
++        },
++        title = { Text(title) },
++        text = { Text(stringResource(R.string.blocked_users_unblock_body)) },
++        confirmButton = {
++            Button(
++                enabled = !busy,
++                shapes = ButtonDefaults.shapes(),
++                onClick = onConfirm,
++            ) {
++                Text(stringResource(R.string.blocked_users_unblock_confirm))
++            }
++        },
++        dismissButton = {
++            TextButton(
++                enabled = !busy,
++                shapes = ButtonDefaults.shapes(),
++                onClick = onDismiss,
++            ) {
++                Text(stringResource(R.string.chat_cancel))
++            }
++        },
++    )
++}
+diff --git a/app/src/main/java/com/goldrift/instadm/ui/inbox/InboxScreen.kt b/app/src/main/java/com/goldrift/instadm/ui/inbox/InboxScreen.kt
+index 02679b0936bdff7143a52f87ec6efcc915c73ab4..8a0071b682d63da41a6bcee5b1baf6aa1b477b2f 100644
+--- a/app/src/main/java/com/goldrift/instadm/ui/inbox/InboxScreen.kt
++++ b/app/src/main/java/com/goldrift/instadm/ui/inbox/InboxScreen.kt
+@@ -52,6 +52,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+ import androidx.compose.material.icons.automirrored.rounded.Logout
+ import androidx.compose.material.icons.rounded.CloudOff
+ import androidx.compose.material.icons.rounded.Add
++import androidx.compose.material.icons.rounded.Block
+ import androidx.compose.material.icons.rounded.DeleteOutline
+ import androidx.compose.material.icons.rounded.Edit
+ import androidx.compose.material.icons.rounded.ErrorOutline
+@@ -161,6 +162,7 @@ import androidx.lifecycle.Lifecycle
+ import androidx.lifecycle.LifecycleEventObserver
+ import coil.compose.AsyncImage
+ import com.goldrift.instadm.R
++import com.goldrift.instadm.ui.chat.BlockedUser
+ import com.goldrift.instadm.ui.chat.Conversation
+ import com.goldrift.instadm.ui.chat.ConversationOptionsSheet
+ import com.goldrift.instadm.ui.chat.ConversationParticipant
+@@ -226,6 +228,8 @@ fun InboxScreen(
+     onSetMuted: suspend (threadId: String, muteSeconds: Int) -> String? = { _, _ -> null },
+     onSetPinned: suspend (threadId: String, pinned: Boolean) -> String? = { _, _ -> null },
+     onDeleteThread: suspend (threadId: String, markAsSpam: Boolean) -> String? = { _, _ -> null },
++    onBlockUser: suspend (threadId: String) -> String? = { null },
++    onUnblockUser: suspend (igId: String) -> String? = { null },
+     onAcceptRequest: suspend (threadId: String) -> String? = { null },
+     selectedFolder: InboxFolder = InboxFolder.Inbox,
+     pendingRequestCount: Int = 0,
+@@ -234,6 +238,7 @@ fun InboxScreen(
+     /** Space for a player bar floating over the bottom of the list. */
+     listBottomInset: Dp = 0.dp,
+     notes: List<InboxNote> = emptyList(),
++    blockedUsers: List<BlockedUser> = emptyList(),
+     notesEnabled: Boolean = false,
+     onNoteClick: (InboxNote) -> Unit = {},
+     onReplyNote: (InboxNote, String, () -> Unit, (String) -> Unit) -> Unit = { _, _, _, _ -> },
+@@ -331,6 +336,8 @@ fun InboxScreen(
+                         pendingRequestCount = pendingRequestCount,
+                         spamRequestCount = spamRequestCount,
+                         onSelectFolder = onSelectFolder,
++                        blockedUsers = blockedUsers,
++                        onUnblockUser = onUnblockUser,
+                         onSettings = onSettings,
+                         onLogout = onLogout,
+                     )
+@@ -670,6 +677,7 @@ fun InboxScreen(
+             onSetPinned = { pinned -> onSetPinned(optionsTarget.id, pinned) },
+             onSetMuted = { seconds -> onSetMuted(optionsTarget.id, seconds) },
+             onDeleteThread = { markAsSpam -> onDeleteThread(optionsTarget.id, markAsSpam) },
++            onBlockUser = { onBlockUser(optionsTarget.id) },
+             onAcceptRequest = { onAcceptRequest(optionsTarget.id) },
+             onDismiss = { optionsTargetId = null },
+         )
+@@ -970,10 +978,13 @@ private fun AccountMenu(
+     pendingRequestCount: Int,
+     spamRequestCount: Int,
+     onSelectFolder: (InboxFolder) -> Unit,
++    blockedUsers: List<BlockedUser> = emptyList(),
++    onUnblockUser: suspend (String) -> String? = { null },
+     onSettings: () -> Unit,
+     onLogout: () -> Unit,
+ ) {
+     var expanded by remember { mutableStateOf(false) }
++    var showBlockedUsers by remember { mutableStateOf(false) }
+     var updateDialog by remember { mutableStateOf<UpdateState.Available?>(null) }
+     IconButton(
+         onClick = {
+@@ -1036,10 +1047,15 @@ private fun AccountMenu(
+                 selectedFolder = selectedFolder,
+                 pendingRequestCount = pendingRequestCount,
+                 spamRequestCount = spamRequestCount,
++                blockedUserCount = blockedUsers.size,
+                 onSelectFolder = { folder ->
+                     expanded = false
+                     onSelectFolder(folder)
+                 },
++                onBlockedUsers = {
++                    expanded = false
++                    showBlockedUsers = true
++                },
+                 onUpdate = {
+                     expanded = false
+                     updateDialog = pendingUpdate
+@@ -1056,6 +1072,14 @@ private fun AccountMenu(
+         }
+     }
+ 
++    if (showBlockedUsers) {
++        BlockedUsersSheet(
++            blockedUsers = blockedUsers,
++            onUnblockUser = onUnblockUser,
++            onDismiss = { showBlockedUsers = false },
++        )
++    }
++
+     updateDialog?.let { available ->
+         val context = LocalContext.current
+         var canInstall by remember { mutableStateOf(UpdateInstaller.canInstall(context)) }
+@@ -1094,7 +1118,9 @@ private fun AccountSheetContent(
+     selectedFolder: InboxFolder,
+     pendingRequestCount: Int,
+     spamRequestCount: Int,
++    blockedUserCount: Int,
+     onSelectFolder: (InboxFolder) -> Unit,
++    onBlockedUsers: () -> Unit,
+     onUpdate: () -> Unit,
+     onSettings: () -> Unit,
+     onLogout: () -> Unit,
+@@ -1185,7 +1211,7 @@ private fun AccountSheetContent(
+                 } else {
+                     MaterialTheme.colorScheme.onSurfaceVariant
+                 },
+-                shapes = ListItemDefaults.segmentedShapes(index = 0, count = 2),
++                shapes = ListItemDefaults.segmentedShapes(index = 0, count = 3),
+                 onClick = { onSelectFolder(InboxFolder.Requests) },
+             )
+             AccountAction(
+@@ -1202,9 +1228,30 @@ private fun AccountSheetContent(
+                 } else {
+                     MaterialTheme.colorScheme.onSurfaceVariant
+                 },
+-                shapes = ListItemDefaults.segmentedShapes(index = 1, count = 2),
++                shapes = ListItemDefaults.segmentedShapes(index = 1, count = 3),
+                 onClick = { onSelectFolder(InboxFolder.Spam) },
+             )
++            AccountAction(
++                icon = Icons.Rounded.Block,
++                label = stringResource(R.string.account_blocked_users),
++                supporting = if (blockedUserCount > 0) {
++                    stringResource(R.string.account_blocked_users_count, blockedUserCount)
++                } else {
++                    stringResource(R.string.account_blocked_users_supporting)
++                },
++                iconContainerColor = if (blockedUserCount > 0) {
++                    MaterialTheme.colorScheme.errorContainer
++                } else {
++                    MaterialTheme.colorScheme.surfaceContainerHighest
++                },
++                iconContentColor = if (blockedUserCount > 0) {
++                    MaterialTheme.colorScheme.onErrorContainer
++                } else {
++                    MaterialTheme.colorScheme.onSurfaceVariant
++                },
++                shapes = ListItemDefaults.segmentedShapes(index = 2, count = 3),
++                onClick = onBlockedUsers,
++            )
+         }
+         Spacer(Modifier.height(12.dp))
+         val actionCount = if (pendingUpdate != null) 3 else 2
+diff --git a/app/src/main/java/com/goldrift/instadm/ui/profile/ProfileSheet.kt b/app/src/main/java/com/goldrift/instadm/ui/profile/ProfileSheet.kt
+index e5aeedafaf8fdacec5b14b65418c8e322dbec075..bc0b216ba750218c928fecd720177f662a19862b 100644
+--- a/app/src/main/java/com/goldrift/instadm/ui/profile/ProfileSheet.kt
++++ b/app/src/main/java/com/goldrift/instadm/ui/profile/ProfileSheet.kt
+@@ -20,12 +20,14 @@ import androidx.compose.foundation.shape.CircleShape
+ import androidx.compose.foundation.shape.RoundedCornerShape
+ import androidx.compose.material.icons.Icons
+ import androidx.compose.material.icons.rounded.CloudOff
++import androidx.compose.material.icons.rounded.Palette
+ import androidx.compose.material.icons.rounded.Person
+ import androidx.compose.material.icons.rounded.Verified
+ import androidx.compose.material3.Button
+ import androidx.compose.material3.ButtonDefaults
+ import androidx.compose.material3.ExperimentalMaterial3Api
+ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
++import androidx.compose.material3.FilledTonalButton
+ import androidx.compose.material3.Icon
+ import androidx.compose.material3.LoadingIndicator
+ import androidx.compose.material3.MaterialShapes
+@@ -69,6 +71,8 @@ data class ProfileTarget(
+     val name: String = "",
+     val avatarUrl: String = "",
+     val verified: Boolean = false,
++    /** Set when opened from a chat whose theme can be customized. */
++    val chatThreadId: String = "",
+ )
+ 
+ internal val ProfileTargetSaver: Saver<ProfileTarget?, Any> = mapSaver(
+@@ -82,6 +86,7 @@ internal val ProfileTargetSaver: Saver<ProfileTarget?, Any> = mapSaver(
+                 "name" to target.name,
+                 "avatar" to target.avatarUrl,
+                 "verified" to target.verified,
++                "chat_thread_id" to target.chatThreadId,
+             )
+         }
+     },
+@@ -95,6 +100,7 @@ internal val ProfileTargetSaver: Saver<ProfileTarget?, Any> = mapSaver(
+                 name = values["name"] as String,
+                 avatarUrl = values["avatar"] as String,
+                 verified = values["verified"] as Boolean,
++                chatThreadId = values["chat_thread_id"] as? String ?: "",
+             )
+         }
+     },
+@@ -119,6 +125,7 @@ fun ProfileSheet(
+     loadProfile: suspend (String) -> Profile,
+     onDismiss: () -> Unit,
+     onViewAvatar: (String) -> Unit,
++    onChangeChatTheme: (() -> Unit)? = null,
+ ) {
+     // A new open re-queries even for the same account: friendship flags can
+     // change while the sheet is closed.
+@@ -153,28 +160,52 @@ fun ProfileSheet(
+         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+     ) {
+         val motion = MaterialTheme.motionScheme
+-        AnimatedContent(
+-            targetState = state,
+-            transitionSpec = {
+-                fadeIn(motion.defaultEffectsSpec()) togetherWith fadeOut(motion.fastEffectsSpec())
+-            },
+-            label = "profileState",
+-        ) { uiState ->
+-            when (uiState) {
+-                ProfileUiState.Loading -> ProfileLoading(
+-                    target = target,
+-                    onViewAvatar = onViewAvatar,
+-                )
++        val bottomSpacer = if (onChangeChatTheme != null) 16.dp else 80.dp
++        Column(modifier = Modifier.fillMaxWidth()) {
++            AnimatedContent(
++                targetState = state,
++                transitionSpec = {
++                    fadeIn(motion.defaultEffectsSpec()) togetherWith fadeOut(motion.fastEffectsSpec())
++                },
++                label = "profileState",
++            ) { uiState ->
++                when (uiState) {
++                    ProfileUiState.Loading -> ProfileLoading(
++                        target = target,
++                        onViewAvatar = onViewAvatar,
++                        bottomSpacer = bottomSpacer,
++                    )
+ 
+-                is ProfileUiState.Loaded -> ProfileContent(
+-                    profile = uiState.profile,
+-                    onViewAvatar = onViewAvatar,
+-                )
++                    is ProfileUiState.Loaded -> ProfileContent(
++                        profile = uiState.profile,
++                        onViewAvatar = onViewAvatar,
++                        bottomSpacer = bottomSpacer,
++                    )
+ 
+-                is ProfileUiState.Failed -> ProfileFailed(
+-                    message = uiState.message,
+-                    onRetry = { retryToken++ },
+-                )
++                    is ProfileUiState.Failed -> ProfileFailed(
++                        message = uiState.message,
++                        onRetry = { retryToken++ },
++                        bottomSpacer = bottomSpacer,
++                    )
++                }
++            }
++            if (onChangeChatTheme != null) {
++                FilledTonalButton(
++                    onClick = onChangeChatTheme,
++                    shapes = ButtonDefaults.shapes(),
++                    modifier = Modifier
++                        .fillMaxWidth()
++                        .padding(horizontal = 24.dp),
++                ) {
++                    Icon(
++                        imageVector = Icons.Rounded.Palette,
++                        contentDescription = null,
++                        modifier = Modifier.size(18.dp),
++                    )
++                    Spacer(Modifier.width(8.dp))
++                    Text(stringResource(R.string.chat_theme_title))
++                }
++                Spacer(Modifier.height(28.dp))
+             }
+         }
+     }
+@@ -185,6 +216,7 @@ fun ProfileSheet(
+ private fun ProfileLoading(
+     target: ProfileTarget,
+     onViewAvatar: (String) -> Unit,
++    bottomSpacer: androidx.compose.ui.unit.Dp,
+ ) {
+     Column(
+         modifier = Modifier
+@@ -203,7 +235,7 @@ private fun ProfileLoading(
+         Spacer(Modifier.height(24.dp))
+         val loading = stringResource(R.string.profile_loading)
+         LoadingIndicator(modifier = Modifier.semantics { contentDescription = loading })
+-        Spacer(Modifier.height(80.dp))
++        Spacer(Modifier.height(bottomSpacer))
+     }
+ }
+ 
+@@ -211,6 +243,7 @@ private fun ProfileLoading(
+ private fun ProfileContent(
+     profile: Profile,
+     onViewAvatar: (String) -> Unit,
++    bottomSpacer: androidx.compose.ui.unit.Dp,
+ ) {
+     Column(
+         modifier = Modifier
+@@ -228,7 +261,7 @@ private fun ProfileContent(
+             blocking = profile.blocking,
+             isRestricted = profile.isRestricted,
+         )
+-        Spacer(Modifier.height(80.dp))
++        Spacer(Modifier.height(bottomSpacer))
+     }
+ }
+ 
+@@ -237,6 +270,7 @@ private fun ProfileContent(
+ private fun ProfileFailed(
+     message: String,
+     onRetry: () -> Unit,
++    bottomSpacer: androidx.compose.ui.unit.Dp,
+ ) {
+     Column(
+         modifier = Modifier
+@@ -269,7 +303,7 @@ private fun ProfileFailed(
+         Button(onClick = onRetry, shapes = ButtonDefaults.shapes()) {
+             Text(stringResource(R.string.profile_retry))
+         }
+-        Spacer(Modifier.height(80.dp))
++        Spacer(Modifier.height(bottomSpacer))
+     }
+ }
+ 
+diff --git a/app/src/main/java/com/goldrift/instadm/ui/settings/SettingsScreen.kt b/app/src/main/java/com/goldrift/instadm/ui/settings/SettingsScreen.kt
+index 533777d6b7251b3f2cd1a865689dcf8231507524..e237726389cb453bd064418212a00c5feb610b3b 100644
+--- a/app/src/main/java/com/goldrift/instadm/ui/settings/SettingsScreen.kt
++++ b/app/src/main/java/com/goldrift/instadm/ui/settings/SettingsScreen.kt
+@@ -291,6 +291,42 @@ fun SettingsScreen(
+                     scope = this,
+                     installedVersion = installedVersion,
+                 )
++                item(key = "privacy") {
++                    SettingsSectionHeader(R.string.settings_section_privacy)
++                }
++                item(key = "privacy-group") {
++                    Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
++                        SettingSwitchRow(
++                            checked = settings.sendTypingIndicators,
++                            onCheckedChange = onSendTypingChange,
++                            icon = Icons.Rounded.Keyboard,
++                            label = stringResource(R.string.settings_send_typing),
++                            supporting = stringResource(R.string.settings_send_typing_supporting),
++                            shapes = ListItemDefaults.segmentedShapes(index = 0, count = 3),
++                        )
++                        SettingSwitchRow(
++                            checked = settings.sendReadReceipts,
++                            onCheckedChange = onSendReadReceiptsChange,
++                            icon = Icons.Rounded.DoneAll,
++                            label = stringResource(R.string.settings_send_read_receipts),
++                            supporting = stringResource(
++                                R.string.settings_send_read_receipts_supporting,
++                            ),
++                            shapes = ListItemDefaults.segmentedShapes(index = 1, count = 3),
++                        )
++                        SettingSwitchRow(
++                            checked = settings.showOnlineStatus,
++                            onCheckedChange = onShowOnlineStatusChange,
++                            icon = Icons.Rounded.Visibility,
++                            label = stringResource(R.string.settings_show_online_status),
++                            supporting = stringResource(
++                                R.string.settings_show_online_status_supporting,
++                            ),
++                            shapes = ListItemDefaults.segmentedShapes(index = 2, count = 3),
++                        )
++                    }
++                }
++
+                 item(key = "chats") {
+                     SettingsSectionHeader(R.string.settings_section_chats)
+                 }
+@@ -304,7 +340,7 @@ fun SettingsScreen(
+                                 R.string.settings_double_tap_emoji_supporting,
+                                 settings.doubleTapEmoji,
+                             ),
+-                            shapes = ListItemDefaults.segmentedShapes(index = 0, count = 6),
++                            shapes = ListItemDefaults.segmentedShapes(index = 0, count = 2),
+                             trailing = {
+                                 Row(verticalAlignment = Alignment.CenterVertically) {
+                                     Text(
+@@ -322,33 +358,23 @@ fun SettingsScreen(
+                             },
+                         )
+                         SettingSwitchRow(
+-                            checked = settings.sendTypingIndicators,
+-                            onCheckedChange = onSendTypingChange,
+-                            icon = Icons.Rounded.Keyboard,
+-                            label = stringResource(R.string.settings_send_typing),
+-                            supporting = stringResource(R.string.settings_send_typing_supporting),
+-                            shapes = ListItemDefaults.segmentedShapes(index = 1, count = 6),
+-                        )
+-                        SettingSwitchRow(
+-                            checked = settings.sendReadReceipts,
+-                            onCheckedChange = onSendReadReceiptsChange,
+-                            icon = Icons.Rounded.DoneAll,
+-                            label = stringResource(R.string.settings_send_read_receipts),
+-                            supporting = stringResource(
+-                                R.string.settings_send_read_receipts_supporting,
+-                            ),
+-                            shapes = ListItemDefaults.segmentedShapes(index = 2, count = 6),
+-                        )
+-                        SettingSwitchRow(
+-                            checked = settings.showOnlineStatus,
+-                            onCheckedChange = onShowOnlineStatusChange,
+-                            icon = Icons.Rounded.Visibility,
+-                            label = stringResource(R.string.settings_show_online_status),
++                            checked = settings.notesEnabled,
++                            onCheckedChange = onNotesEnabledChange,
++                            icon = Icons.Rounded.EditNote,
++                            label = stringResource(R.string.settings_notes),
+                             supporting = stringResource(
+-                                R.string.settings_show_online_status_supporting,
++                                R.string.settings_notes_supporting,
+                             ),
+-                            shapes = ListItemDefaults.segmentedShapes(index = 3, count = 6),
++                            shapes = ListItemDefaults.segmentedShapes(index = 1, count = 2),
+                         )
++                    }
++                }
++
++                item(key = "media") {
++                    SettingsSectionHeader(R.string.settings_section_media)
++                }
++                item(key = "media-group") {
++                    Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
+                         SettingSwitchRow(
+                             checked = settings.voiceBackgroundPlayback,
+                             onCheckedChange = onVoiceBackgroundPlaybackChange,
+@@ -357,17 +383,22 @@ fun SettingsScreen(
+                             supporting = stringResource(
+                                 R.string.settings_voice_background_supporting,
+                             ),
+-                            shapes = ListItemDefaults.segmentedShapes(index = 4, count = 6),
++                            shapes = ListItemDefaults.segmentedShapes(index = 0, count = 3),
+                         )
+-                        SettingSwitchRow(
+-                            checked = settings.notesEnabled,
+-                            onCheckedChange = onNotesEnabledChange,
+-                            icon = Icons.Rounded.EditNote,
+-                            label = stringResource(R.string.settings_notes),
+-                            supporting = stringResource(
+-                                R.string.settings_notes_supporting,
+-                            ),
+-                            shapes = ListItemDefaults.segmentedShapes(index = 5, count = 6),
++                        fork.ForkCacheLimitSetting(
++                            shapes = ListItemDefaults.segmentedShapes(index = 1, count = 3),
++                        )
++                        SettingActionRow(
++                            onClick = { confirmClearCache = true },
++                            icon = Icons.Rounded.DeleteSweep,
++                            label = stringResource(R.string.settings_clear_cache),
++                            supporting = stringResource(R.string.settings_clear_cache_supporting),
++                            shapes = ListItemDefaults.segmentedShapes(index = 2, count = 3),
++                            trailing = {
++                                SettingsTrailingPill(
++                                    text = stringResource(R.string.settings_clear_cache_confirm),
++                                )
++                            },
+                         )
+                     }
+                 }
+@@ -419,10 +450,10 @@ fun SettingsScreen(
+                     }
+                 }
+ 
+-                item(key = "updates") {
+-                    SettingsSectionHeader(R.string.settings_section_updates)
++                item(key = "about") {
++                    SettingsSectionHeader(R.string.settings_section_about)
+                 }
+-                item(key = "updates-group") {
++                item(key = "about-group") {
+                     Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
+                         SettingSwitchRow(
+                             checked = settings.autoCheckUpdates,
+@@ -432,7 +463,7 @@ fun SettingsScreen(
+                             supporting = stringResource(
+                                 R.string.settings_auto_check_updates_supporting,
+                             ),
+-                            shapes = ListItemDefaults.segmentedShapes(index = 0, count = 2),
++                            shapes = ListItemDefaults.segmentedShapes(index = 0, count = 3),
+                         )
+                         SettingActionRow(
+                             onClick = {
+@@ -450,7 +481,7 @@ fun SettingsScreen(
+                                 installedVersion,
+                                 updateStateLabel(updateState),
+                             ),
+-                            shapes = ListItemDefaults.segmentedShapes(index = 1, count = 2),
++                            shapes = ListItemDefaults.segmentedShapes(index = 1, count = 3),
+                             trailing = {
+                                 when (val current = updateState) {
+                                     is UpdateState.Downloading -> {
+@@ -486,51 +517,22 @@ fun SettingsScreen(
+                                 }
+                             },
+                         )
+-                    }
+-                }
+-
+-                item(key = "storage") {
+-                    SettingsSectionHeader(R.string.settings_section_storage)
+-                }
+-                item(key = "storage-group") {
+-                    Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
+-                        fork.ForkCacheLimitSetting(
+-                            shapes = ListItemDefaults.segmentedShapes(index = 0, count = 2),
+-                        )
+                         SettingActionRow(
+-                            onClick = { confirmClearCache = true },
+-                            icon = Icons.Rounded.DeleteSweep,
+-                            label = stringResource(R.string.settings_clear_cache),
+-                            supporting = stringResource(R.string.settings_clear_cache_supporting),
+-                            shapes = ListItemDefaults.segmentedShapes(index = 1, count = 2),
++                            onClick = onOpenDiagnostics,
++                            icon = Icons.Rounded.BugReport,
++                            label = stringResource(R.string.settings_diagnostics),
++                            supporting = stringResource(R.string.settings_diagnostics_supporting),
++                            shapes = ListItemDefaults.segmentedShapes(index = 2, count = 3),
+                             trailing = {
+-                                SettingsTrailingPill(
+-                                    text = stringResource(R.string.settings_clear_cache_confirm),
++                                Icon(
++                                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
++                                    contentDescription = null,
++                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                 )
+                             },
+                         )
+                     }
+                 }
+-
+-                item(key = "troubleshooting") {
+-                    SettingsSectionHeader(R.string.settings_section_troubleshooting)
+-                }
+-                item(key = "troubleshooting-group") {
+-                    SettingActionRow(
+-                        onClick = onOpenDiagnostics,
+-                        icon = Icons.Rounded.BugReport,
+-                        label = stringResource(R.string.settings_diagnostics),
+-                        supporting = stringResource(R.string.settings_diagnostics_supporting),
+-                        shapes = ListItemDefaults.segmentedShapes(index = 0, count = 1),
+-                        trailing = {
+-                            Icon(
+-                                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+-                                contentDescription = null,
+-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+-                            )
+-                        },
+-                    )
+-                }
+             }
+         }
+     }
+diff --git a/app/src/main/java/com/goldrift/instadm/ui/share/SharePickerScreen.kt b/app/src/main/java/com/goldrift/instadm/ui/share/SharePickerScreen.kt
+index 616ace1af7376be727f4d69f7d470c642968fd32..9a28df3c32233453291aaf4fbd11b8e72ade06b8 100644
+--- a/app/src/main/java/com/goldrift/instadm/ui/share/SharePickerScreen.kt
++++ b/app/src/main/java/com/goldrift/instadm/ui/share/SharePickerScreen.kt
+@@ -3,7 +3,6 @@ package com.goldrift.instadm.ui.share
+ import android.graphics.Bitmap
+ import android.media.MediaMetadataRetriever
+ import android.net.Uri
+-import androidx.activity.compose.BackHandler
+ import androidx.compose.animation.AnimatedVisibility
+ import androidx.compose.animation.animateColorAsState
+ import androidx.compose.animation.expandVertically
+@@ -175,6 +174,7 @@ fun SharePickerScreen(
+     onShareSent: (ShareEnqueueResult) -> Unit,
+     onDismiss: () -> Unit,
+     modifier: Modifier = Modifier,
++    onSendingChanged: (Boolean) -> Unit = {},
+ ) {
+     val context = LocalContext.current
+     val haptic = LocalHapticFeedback.current
+@@ -243,7 +243,7 @@ fun SharePickerScreen(
+         isSending = isSending,
+     )
+ 
+-    BackHandler(enabled = !isSending) { onDismiss() }
++    LaunchedEffect(isSending) { onSendingChanged(isSending) }
+ 
+     Scaffold(
+         modifier = modifier.fillMaxSize(),
+diff --git a/app/src/main/java/com/goldrift/instadm/ui/theme/Theme.kt b/app/src/main/java/com/goldrift/instadm/ui/theme/Theme.kt
+index c722879ef8c78727b0ecf3c237983d42d95f4c46..a363132d2c789944102aae531b909592b68556df 100644
+--- a/app/src/main/java/com/goldrift/instadm/ui/theme/Theme.kt
++++ b/app/src/main/java/com/goldrift/instadm/ui/theme/Theme.kt
+@@ -15,6 +15,7 @@ import androidx.compose.material3.dynamicLightColorScheme
+ import androidx.compose.runtime.Composable
+ import androidx.compose.runtime.CompositionLocalProvider
+ import androidx.compose.runtime.remember
++import androidx.compose.runtime.staticCompositionLocalOf
+ import androidx.compose.ui.platform.LocalContext
+ import androidx.compose.ui.unit.dp
+ 
+@@ -33,6 +34,9 @@ val InstaDMShapes = Shapes(
+     extraExtraLarge = RoundedCornerShape(44.dp),
+ )
+ 
++/** Whether the active [InstaDMTheme] is rendering in dark mode, including in-app overrides. */
++val LocalDarkTheme = staticCompositionLocalOf { false }
++
+ /**
+  * Dynamic color is on by default: on Android 12+ the OS generates the scheme
+  * from the user's wallpaper, so the app shares the exact palette every other
+@@ -70,6 +74,7 @@ fun InstaDMTheme(
+         typography = Typography,
+     ) {
+         CompositionLocalProvider(
++            LocalDarkTheme provides darkTheme,
+             LocalChatAppearance provides chatAppearance,
+             LocalMessageBubbleColors provides bubbles,
+             content = content,

@@ -40,6 +40,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.PersonRemove
 import androidx.compose.material.icons.rounded.Search
@@ -133,6 +134,7 @@ internal fun GroupMembersSheet(
     onChangeGroupAvatar: suspend (Uri) -> String? = { null },
     onRemoveGroupAvatar: suspend () -> String? = { null },
     onSetAdmin: suspend (ConversationParticipant, Boolean) -> String? = { _, _ -> null },
+    onChangeChatTheme: (() -> Unit)? = null,
 ) {
     val sheetState = rememberBottomSheetState(
         initialValue = SheetValue.Hidden,
@@ -219,6 +221,7 @@ internal fun GroupMembersSheet(
                             }
                         }
                     },
+                    onChangeChatTheme = onChangeChatTheme,
                 )
 
                 GroupSheetMode.AddMembers -> AddMembersContent(
@@ -375,6 +378,7 @@ private fun GroupMembersContent(
     onChangePhotoClick: () -> Unit = {},
     onRemovePhotoClick: () -> Unit = {},
     onRequestAdminChange: (ConversationParticipant, Boolean) -> Unit = { _, _ -> },
+    onChangeChatTheme: (() -> Unit)? = null,
 ) {
     val canEditInfo = conversation.viewerIsAdmin
     var photoMenuOpen by remember(conversation.id) { mutableStateOf(false) }
@@ -498,21 +502,50 @@ private fun GroupMembersContent(
             }
         }
 
-        FilledTonalButton(
-            onClick = onAddMembersClick,
-            enabled = !busy,
-            shapes = ButtonDefaults.shapes(),
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Icon(
-                imageVector = Icons.Rounded.PersonAdd,
-                contentDescription = null,
-                modifier = Modifier.size(18.dp),
-            )
-            Spacer(Modifier.width(8.dp))
-            Text(stringResource(R.string.group_add_member))
+            FilledTonalButton(
+                onClick = onAddMembersClick,
+                enabled = !busy,
+                shapes = ButtonDefaults.shapes(),
+                modifier = Modifier.weight(1f),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.PersonAdd,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = stringResource(R.string.group_add_member),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (onChangeChatTheme != null) {
+                FilledTonalButton(
+                    onClick = onChangeChatTheme,
+                    enabled = !busy,
+                    shapes = ButtonDefaults.shapes(),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Palette,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = stringResource(R.string.chat_theme_title),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
         }
 
         Text(

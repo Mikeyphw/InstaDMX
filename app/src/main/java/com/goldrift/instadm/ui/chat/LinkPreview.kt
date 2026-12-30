@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Place
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -46,6 +47,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
@@ -53,6 +55,7 @@ import coil.compose.AsyncImagePainter
 import com.goldrift.instadm.R
 import com.goldrift.instadm.data.LiveLocation
 import com.goldrift.instadm.data.MessageMedia
+import com.goldrift.instadm.data.ShareComment
 import com.goldrift.instadm.data.parseLiveLocation
 import io.github.mikeyphw.instadmx.appearance.LocalChatAppearance
 import io.github.mikeyphw.instadmx.appearance.appearanceAttachmentCorner
@@ -120,7 +123,7 @@ fun ShareCard(
     onOpenReel: () -> Unit,
     onLongClick: (() -> Unit)? = null,
     fillWidth: Boolean = false,
-    shape: Shape = RoundedCornerShape(appearanceAttachmentCorner(LocalChatAppearance.current.bubbleRadius).dp),
+    shape: Shape = RoundedCornerShape(appearanceAttachmentCorner(effectiveBubbleRadius(LocalChatThemePalette.current, LocalChatAppearance.current.bubbleRadius)).dp),
     modifier: Modifier = Modifier,
 ) {
     val shareUrl = media.shareUrl
@@ -181,6 +184,8 @@ fun ShareCard(
             }
         }
 
+        media.shareComment?.let { ShareCommentBlock(it) }
+
         if (hasLink) {
             LinkTargetRow(
                 url = shareUrl,
@@ -189,6 +194,48 @@ fun ShareCard(
                 onLongClick = onLongClick,
                 onOpen = openLink,
             )
+        }
+    }
+}
+
+/** Author and text of a reel shared from a comment, shown between cover and link. */
+@Composable
+private fun ShareCommentBlock(comment: ShareComment) {
+    val palette = LocalChatThemePalette.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(palette.nestedCardContainer)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.ChatBubbleOutline,
+            contentDescription = null,
+            tint = palette.nestedCardSecondary,
+            modifier = Modifier.size(18.dp),
+        )
+        Spacer(Modifier.width(8.dp))
+        Column(Modifier.weight(1f)) {
+            if (comment.author.isNotBlank()) {
+                Text(
+                    text = comment.author,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = palette.nestedCardSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (comment.text.isNotBlank()) {
+                if (comment.author.isNotBlank()) Spacer(Modifier.height(2.dp))
+                Text(
+                    text = comment.text,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = palette.nestedCardContent,
+                    maxLines = 6,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }
@@ -205,7 +252,7 @@ fun LocationCard(
     fromViewer: Boolean = false,
     onLongClick: (() -> Unit)? = null,
     fillWidth: Boolean = false,
-    shape: Shape = RoundedCornerShape(appearanceAttachmentCorner(LocalChatAppearance.current.bubbleRadius).dp),
+    shape: Shape = RoundedCornerShape(appearanceAttachmentCorner(effectiveBubbleRadius(LocalChatThemePalette.current, LocalChatAppearance.current.bubbleRadius)).dp),
     modifier: Modifier = Modifier,
 ) {
     val location = parseLiveLocation(media.url.ifBlank { media.targetUrl }) ?: return
@@ -220,6 +267,7 @@ fun LocationCard(
         }
     }
 
+    val palette = LocalChatThemePalette.current
     Column(
         modifier = modifier
             .then(
@@ -231,7 +279,7 @@ fun LocationCard(
             )
             // Rounding all corners matches a preview without a link strip.
             .clip(shape)
-            .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+            .background(palette.nestedCardContainer)
             .combinedClickable(
                 onClickLabel = stringResource(R.string.chat_location_open),
                 onLongClickLabel = stringResource(R.string.chat_message_actions),
@@ -255,7 +303,7 @@ fun LocationCard(
             Icon(
                 imageVector = Icons.Rounded.Place,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                tint = palette.nestedCardSecondary,
                 modifier = Modifier.size(20.dp),
             )
             Spacer(Modifier.width(8.dp))
@@ -263,7 +311,7 @@ fun LocationCard(
                 Text(
                     text = stringResource(R.string.chat_live_location),
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    color = palette.nestedCardContent,
                 )
                 val subtitle = when {
                     fromViewer -> stringResource(R.string.chat_location_sharing_you)
@@ -275,7 +323,7 @@ fun LocationCard(
                     Text(
                         text = subtitle,
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = palette.nestedCardSecondary,
                     )
                 }
             }
@@ -294,9 +342,10 @@ fun LocationEndedCard(
     fromViewer: Boolean = false,
     onLongClick: (() -> Unit)? = null,
     fillWidth: Boolean = false,
-    shape: Shape = RoundedCornerShape(appearanceAttachmentCorner(LocalChatAppearance.current.bubbleRadius).dp),
+    shape: Shape = RoundedCornerShape(appearanceAttachmentCorner(effectiveBubbleRadius(LocalChatThemePalette.current, LocalChatAppearance.current.bubbleRadius)).dp),
     modifier: Modifier = Modifier,
 ) {
+    val palette = LocalChatThemePalette.current
     Column(
         modifier = modifier
             .then(
@@ -307,7 +356,7 @@ fun LocationEndedCard(
                 },
             )
             .clip(shape)
-            .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+            .background(palette.nestedCardContainer)
             .combinedClickable(
                 onLongClickLabel = stringResource(R.string.chat_message_actions),
                 onLongClick = onLongClick,
@@ -321,7 +370,7 @@ fun LocationEndedCard(
             Icon(
                 imageVector = Icons.Rounded.Place,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                tint = palette.nestedCardSecondary,
                 modifier = Modifier.size(20.dp),
             )
             Spacer(Modifier.width(8.dp))
@@ -329,7 +378,7 @@ fun LocationEndedCard(
                 Text(
                     text = stringResource(R.string.chat_location_expired),
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    color = palette.nestedCardContent,
                 )
                 val subtitle = when {
                     fromViewer -> stringResource(R.string.chat_location_stopped_you)
@@ -341,7 +390,7 @@ fun LocationEndedCard(
                     Text(
                         text = subtitle,
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = palette.nestedCardSecondary,
                     )
                 }
             }

@@ -110,9 +110,16 @@ internal object DemoData {
     private val promoBot = DemoPerson(
         200_000_000_000_010L, "Boost Reach Studio", "boost.reach.studio", following = false,
     )
+    private val blockedAccount = DemoPerson(
+        200_000_000_000_011L, "Tessa Brooks", "tessa.brooks", following = false,
+    )
+
+    /** Accounts already blocked when the demo starts, shown in the account menu. */
+    val initiallyBlocked = listOf(blockedAccount)
 
     /** Accounts the demo can find in search without having a conversation yet. */
     val searchOnly = listOf(
+        blockedAccount,
         DemoPerson(200_000_000_000_101L, "Jo Whitfield", "jo.whitfield"),
         DemoPerson(200_000_000_000_102L, "Nadia Cruz", "nadia.cruz"),
     )
@@ -571,7 +578,17 @@ internal object DemoData {
             now - 270 * MINUTE,
             "this is the vibe",
             kind = "reel",
-            media = listOf(reel("reel_cover.jpg", "DEMO123", "demo_reel_1", 1080, 1920)),
+            media = listOf(
+                reel(
+                    "reel_cover.jpg",
+                    "DEMO123",
+                    "demo_reel_1",
+                    1080,
+                    1920,
+                    title = "maya.chen",
+                    subtitle = "the light at the end is unreal",
+                ),
+            ),
             reply = quote(great),
         )
         val sharedPost = message(
@@ -983,6 +1000,8 @@ internal object DemoData {
         targetId: String,
         width: Int,
         height: Int,
+        title: String = "",
+        subtitle: String = "",
     ): JSONObject = JSONObject()
         .put("type", "reel")
         .put("preview_url", ASSET + cover)
@@ -990,6 +1009,10 @@ internal object DemoData {
         .put("height", height)
         .put("shortcode", shortcode)
         .put("target_id", targetId)
+        .apply {
+            if (title.isNotBlank()) put("title", title)
+            if (subtitle.isNotBlank()) put("subtitle", subtitle)
+        }
 
     private fun post(
         cover: String,

@@ -18,7 +18,7 @@ import (
 // ProtocolVersion identifies the pinned upstream implementation used to
 // produce a response. Record it alongside fixtures so a doc-ID or parser
 // change is easy to correlate.
-const ProtocolVersion = "mautrix-meta@0e6bf6c054c0675176a93ee168333355fbd6a372"
+const ProtocolVersion = "mautrix-meta@v0.2612.0"
 
 // UserAgent matches the browser UA sent by pinned mautrix-meta so login
 // cookies and subsequent protocol requests share one fingerprint.
@@ -1167,6 +1167,33 @@ func isNumericID(value string) bool {
 	return err == nil
 }
 
+// Instagram shortcodes encode the numeric media ID in base64 with a URL-safe
+// alphabet. The DM payload omits target_id for some shares, leaving only the
+// shortcode in the public URL.
+const instagramShortcodeAlphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+
+func decodeInstagramShortcode(shortcode string) (string, bool) {
+	if shortcode == "" {
+		return "", false
+	}
+	const maxInt64Value = uint64(1<<63 - 1)
+	var value uint64
+	for _, r := range shortcode {
+		index := strings.IndexRune(instagramShortcodeAlphabet, r)
+		if index < 0 {
+			return "", false
+		}
+		if value > (maxInt64Value-uint64(index))/64 {
+			return "", false
+		}
+		value = value*64 + uint64(index)
+	}
+	if value == 0 {
+		return "", false
+	}
+	return strconv.FormatUint(value, 10), true
+}
+
 // sharedReelTarget recognizes a native reel share. The DM payload carries the
 // media ID and a public reel URL, but no playable video URL.
 func sharedReelTarget(xma *slidetypes.XMAContent) (targetID, shortcode string, ok bool) {
@@ -1174,15 +1201,18 @@ func sharedReelTarget(xma *slidetypes.XMAContent) (targetID, shortcode string, o
 		return "", "", false
 	}
 	targetID = strings.TrimSpace(xma.TargetID)
-	if !isNumericID(targetID) {
-		return "", "", false
-	}
-
 	targetURL := unwrapInstagramRedirect(strings.TrimSpace(xma.TargetURL))
 	if parsed, err := url.Parse(targetURL); err == nil {
 		if match := sharedReelPathPattern.FindStringSubmatch(parsed.Path); len(match) > 1 {
 			shortcode = match[1]
 		}
+	}
+	if !isNumericID(targetID) {
+		decoded, ok := decodeInstagramShortcode(shortcode)
+		if !ok {
+			return "", "", false
+		}
+		targetID = decoded
 	}
 	if shortcode == "" && !strings.Contains(strings.ToLower(xma.Typename), "reel") {
 		return "", "", false
@@ -1196,14 +1226,18 @@ func sharedPostTarget(xma *slidetypes.XMAContent) (targetID, shortcode string, o
 		return "", "", false
 	}
 	targetID = strings.TrimSpace(xma.TargetID)
-	if !isNumericID(targetID) {
-		return "", "", false
-	}
 	targetURL := unwrapInstagramRedirect(strings.TrimSpace(xma.TargetURL))
 	if parsed, err := url.Parse(targetURL); err == nil {
 		if match := sharedPostPathPattern.FindStringSubmatch(parsed.Path); len(match) > 1 {
 			shortcode = match[1]
 		}
+	}
+	if !isNumericID(targetID) {
+		decoded, ok := decodeInstagramShortcode(shortcode)
+		if !ok {
+			return "", "", false
+		}
+		targetID = decoded
 	}
 	if shortcode == "" && !strings.Contains(strings.ToLower(xma.Typename), "mediashare") {
 		return "", "", false
@@ -1266,6 +1300,7 @@ func sharedMedia(content *slidetypes.MessageContentXMA) (MediaView, bool) {
 			TargetURL: xmaTargetURL(content),
 			Shortcode: shortcode,
 		}
+		applyXMAShareText(&view, content.XMA)
 		applyXMAPreview(&view, content.XMA)
 		return view, true
 	}
@@ -1276,6 +1311,7 @@ func sharedMedia(content *slidetypes.MessageContentXMA) (MediaView, bool) {
 			TargetURL: xmaTargetURL(content),
 			Shortcode: shortcode,
 		}
+		applyXMAShareText(&view, content.XMA)
 		applyXMAPreview(&view, content.XMA)
 		return view, true
 	}
@@ -1285,6 +1321,7 @@ func sharedMedia(content *slidetypes.MessageContentXMA) (MediaView, bool) {
 			TargetID:  targetID,
 			TargetURL: xmaTargetURL(content),
 		}
+		applyXMAShareText(&view, content.XMA)
 		applyXMAPreview(&view, content.XMA)
 		return view, true
 	}
@@ -1428,6 +1465,20 @@ func hasTerminalPunctuation(text string) bool {
 	return strings.HasSuffix(text, ".") ||
 		strings.HasSuffix(text, "!") ||
 		strings.HasSuffix(text, "?")
+}
+
+// applyXMAShareText carries the XMA headline and caption onto a shared item.
+// Instagram puts a commenter and comment there when a reel is shared from a
+// comment: xmaTitle is the author and subtitle_text is the comment.
+func applyXMAShareText(view *MediaView, xma *slidetypes.XMAContent) {
+	if view == nil || xma == nil {
+		return
+	}
+	view.Title = strings.TrimSpace(xma.TitleText)
+	if view.Title == "" {
+		view.Title = strings.TrimSpace(xma.XMATitle)
+	}
+	view.Subtitle = strings.TrimSpace(xma.SubtitleText)
 }
 
 func applyXMAPreview(view *MediaView, xma *slidetypes.XMAContent) {

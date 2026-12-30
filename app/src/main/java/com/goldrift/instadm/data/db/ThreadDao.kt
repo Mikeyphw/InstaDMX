@@ -165,6 +165,12 @@ interface ThreadDao {
     suspend fun updatePinned(threadId: String, isPinned: Boolean, now: Long)
 
     @Query(
+        "UPDATE threads SET chat_theme_id = :themeId, chat_theme_json = :themeJson, " +
+            "updated_at = :now WHERE id = :threadId",
+    )
+    suspend fun updateChatTheme(threadId: String, themeId: String, themeJson: String, now: Long)
+
+    @Query(
         "UPDATE threads SET system_folder = :systemFolder, " +
             "folder = CASE WHEN :folder != '' THEN :folder ELSE folder END, " +
             "updated_at = :now WHERE id = :threadId",
